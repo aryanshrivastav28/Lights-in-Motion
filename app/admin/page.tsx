@@ -36,31 +36,89 @@ export default function ShopifyAdminDashboard() {
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [isSavingDiscount, setIsSavingDiscount] = useState(false);
 
-  // Fetch orders from API
+  // Fetch orders with persistent cross-deployment auto-restoration
   const fetchOrders = async () => {
     try {
       const res = await fetch("/api/order");
       const data = await res.json();
       if (data.success && Array.isArray(data.orders)) {
-        setOrders(data.orders);
+        if (data.orders.length > 0) {
+          setOrders(data.orders);
+          // Persist orders to local storage backup
+          try {
+            localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(data.orders));
+          } catch {}
+        } else {
+          // If server returned 0 orders (e.g. fresh Vercel deployment cold restart)
+          // restore saved orders from persistent storage!
+          try {
+            const saved = localStorage.getItem("lim_persisted_orders_v1");
+            if (saved) {
+              const parsed = JSON.parse(saved);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setOrders(parsed);
+                // Re-hydrate the serverless function state so the whole app is synced
+                fetch("/api/order", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ orders: parsed }),
+                }).catch(() => {});
+              }
+            }
+          } catch {}
+        }
       }
     } catch (err) {
       console.error("Error fetching orders:", err);
+      try {
+        const saved = localStorage.getItem("lim_persisted_orders_v1");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) setOrders(parsed);
+        }
+      } catch {}
     } finally {
       setIsLoading(false);
     }
   };
 
-  // Fetch discounts from API
+  // Fetch discounts with persistent cross-deployment auto-restoration
   const fetchDiscounts = async () => {
     try {
       const res = await fetch("/api/discounts");
       const data = await res.json();
       if (data.success && Array.isArray(data.discounts)) {
-        setDiscounts(data.discounts);
+        if (data.discounts.length > 0) {
+          setDiscounts(data.discounts);
+          try {
+            localStorage.setItem("lim_persisted_discounts_v1", JSON.stringify(data.discounts));
+          } catch {}
+        } else {
+          try {
+            const saved = localStorage.getItem("lim_persisted_discounts_v1");
+            if (saved) {
+              const parsed = JSON.parse(saved);
+              if (Array.isArray(parsed) && parsed.length > 0) {
+                setDiscounts(parsed);
+                fetch("/api/discounts", {
+                  method: "PUT",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ discounts: parsed }),
+                }).catch(() => {});
+              }
+            }
+          } catch {}
+        }
       }
     } catch (err) {
       console.error("Error fetching discounts:", err);
+      try {
+        const saved = localStorage.getItem("lim_persisted_discounts_v1");
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) setDiscounts(parsed);
+        }
+      } catch {}
     }
   };
 
@@ -111,6 +169,11 @@ export default function ShopifyAdminDashboard() {
         setNewDiscountDesc("");
         setNewDiscountValue("10");
         setNewDiscountMin("0");
+        const updatedDiscounts = [data.discount, ...discounts];
+        setDiscounts(updatedDiscounts);
+        try {
+          localStorage.setItem("lim_persisted_discounts_v1", JSON.stringify(updatedDiscounts));
+        } catch {}
         fetchDiscounts();
       } else {
         setDiscountError(data.error || "Failed to create discount.");
@@ -127,6 +190,11 @@ export default function ShopifyAdminDashboard() {
     if (!confirm("Are you sure you want to delete this discount coupon?")) return;
     try {
       await fetch(`/api/discounts?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const updated = discounts.filter((d) => d.id !== id);
+      setDiscounts(updated);
+      try {
+        localStorage.setItem("lim_persisted_discounts_v1", JSON.stringify(updated));
+      } catch {}
       fetchDiscounts();
     } catch (err) {
       console.error("Failed to delete discount:", err);
@@ -276,7 +344,13 @@ export default function ShopifyAdminDashboard() {
       });
       const data = await res.json();
       if (data.success && data.order) {
-        setOrders((prev) => prev.map((o) => (o.id === orderId ? data.order : o)));
+        setOrders((prev) => {
+          const updated = prev.map((o) => (o.id === orderId ? data.order : o));
+          try {
+            localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(updated));
+          } catch {}
+          return updated;
+        });
         if (selectedOrder?.id === orderId) {
           setSelectedOrder(data.order);
         }

@@ -55,6 +55,21 @@ export function getOrders(): StoreOrder[] {
   return ordersStore;
 }
 
+export function syncOrders(incomingOrders: StoreOrder[]): StoreOrder[] {
+  const existingIds = new Set(ordersStore.map((o) => o.id));
+  const newOrders = incomingOrders.filter((o) => !existingIds.has(o.id));
+  if (newOrders.length > 0) {
+    ordersStore = [...newOrders, ...ordersStore].sort(
+      (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+  }
+  return ordersStore;
+}
+
+export function clearAllOrders(): void {
+  ordersStore = [];
+}
+
 export function addOrder(newOrder: Omit<StoreOrder, "orderNumber">): StoreOrder {
   const nextOrderNumber = (ordersStore[0]?.orderNumber || 1000) + 1;
   const order: StoreOrder = {

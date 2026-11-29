@@ -4,6 +4,7 @@ import {
   addDiscount,
   deleteDiscount,
   validateCoupon,
+  syncDiscounts,
 } from "@/lib/data/discounts-store";
 
 export async function GET(req: NextRequest) {
@@ -86,6 +87,20 @@ export async function DELETE(req: NextRequest) {
     });
   } catch (error) {
     console.error("Failed to delete discount:", error);
+    return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json();
+    if (Array.isArray(body.discounts)) {
+      const synced = syncDiscounts(body.discounts);
+      return NextResponse.json({ success: true, count: synced.length, discounts: synced });
+    }
+    return NextResponse.json({ success: false, error: "Invalid discounts array" }, { status: 400 });
+  } catch (error) {
+    console.error("Failed to sync discounts:", error);
     return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
   }
 }

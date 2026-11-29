@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrders, addOrder, updateOrderStatus } from "@/lib/data/orders-store";
+import { getOrders, addOrder, updateOrderStatus, syncOrders, clearAllOrders } from "@/lib/data/orders-store";
 import { incrementDiscountUsage } from "@/lib/data/discounts-store";
 
 export async function GET() {
@@ -124,5 +124,23 @@ export async function PATCH(req: NextRequest) {
   } catch (error) {
     console.error("Failed to update order:", error);
     return NextResponse.json({ success: false, error: "Failed to update order" }, { status: 500 });
+  }
+}
+
+export async function PUT(req: NextRequest) {
+  try {
+    const body = await req.json();
+    if (body.clear === true) {
+      clearAllOrders();
+      return NextResponse.json({ success: true, count: 0, orders: [] });
+    }
+    if (Array.isArray(body.orders)) {
+      const synced = syncOrders(body.orders);
+      return NextResponse.json({ success: true, count: synced.length, orders: synced });
+    }
+    return NextResponse.json({ success: false, error: "Invalid orders payload" }, { status: 400 });
+  } catch (error) {
+    console.error("Failed to sync orders:", error);
+    return NextResponse.json({ success: false, error: "Failed to sync orders" }, { status: 500 });
   }
 }

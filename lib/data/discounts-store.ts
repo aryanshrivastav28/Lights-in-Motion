@@ -51,6 +51,15 @@ export function getDiscounts(): DiscountCoupon[] {
   return discountsStore;
 }
 
+export function syncDiscounts(incomingDiscounts: DiscountCoupon[]): DiscountCoupon[] {
+  const existingCodes = new Set(discountsStore.map((d) => d.code.toUpperCase()));
+  const toAdd = incomingDiscounts.filter((d) => !existingCodes.has(d.code.toUpperCase()));
+  if (toAdd.length > 0) {
+    discountsStore = [...toAdd, ...discountsStore];
+  }
+  return discountsStore;
+}
+
 export function addDiscount(input: {
   code: string;
   type: "percentage" | "fixed";
