@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrders, addOrder, updateOrderStatus } from "@/lib/data/orders-store";
+import { incrementDiscountUsage } from "@/lib/data/discounts-store";
 
 export async function GET() {
   try {
@@ -64,6 +65,10 @@ export async function POST(req: NextRequest) {
       shipping: 0,
       total: total || subtotal || 0,
     });
+
+    if (discountCode) {
+      incrementDiscountUsage(discountCode);
+    }
 
     console.log(`[NEW STORE ORDER PLACED] [${orderId}]`, {
       orderId,

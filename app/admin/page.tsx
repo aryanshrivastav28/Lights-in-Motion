@@ -24,6 +24,18 @@ export default function ShopifyAdminDashboard() {
   const [trackingCarrier, setTrackingCarrier] = useState("BlueDart Express");
   const [trackingNumber, setTrackingNumber] = useState("");
 
+  // Discounts Management State
+  const [discounts, setDiscounts] = useState<any[]>([]);
+  const [isCreatingDiscount, setIsCreatingDiscount] = useState(false);
+  const [discountMethod, setDiscountMethod] = useState<"code" | "automatic">("code");
+  const [newDiscountCode, setNewDiscountCode] = useState("");
+  const [newDiscountType, setNewDiscountType] = useState<"percentage" | "fixed">("percentage");
+  const [newDiscountValue, setNewDiscountValue] = useState<string>("10");
+  const [newDiscountDesc, setNewDiscountDesc] = useState("");
+  const [newDiscountMin, setNewDiscountMin] = useState<string>("0");
+  const [discountError, setDiscountError] = useState<string | null>(null);
+  const [isSavingDiscount, setIsSavingDiscount] = useState(false);
+
   // Fetch orders from API
   const fetchOrders = async () => {
     try {
@@ -39,8 +51,91 @@ export default function ShopifyAdminDashboard() {
     }
   };
 
+  // Fetch discounts from API
+  const fetchDiscounts = async () => {
+    try {
+      const res = await fetch("/api/discounts");
+      const data = await res.json();
+      if (data.success && Array.isArray(data.discounts)) {
+        setDiscounts(data.discounts);
+      }
+    } catch (err) {
+      console.error("Error fetching discounts:", err);
+    }
+  };
+
+  // Generate random readable discount code matching Shopify
+  const handleGenerateRandomCode = () => {
+    const prefixes = ["LIGHT", "SYNC", "GLOW", "NEON", "MOTION", "SAVE", "DEAL"];
+    const prefix = prefixes[Math.floor(Math.random() * prefixes.length)];
+    const val = newDiscountValue ? parseInt(newDiscountValue) || 15 : 15;
+    const randomSuffix = Math.floor(10 + Math.random() * 90);
+    setNewDiscountCode(`${prefix}${val}_${randomSuffix}`);
+  };
+
+  // Handle Save Discount
+  const handleCreateDiscount = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newDiscountCode.trim()) {
+      setDiscountError("Please enter or generate a discount code.");
+      return;
+    }
+    const val = parseFloat(newDiscountValue);
+    if (isNaN(val) || val <= 0) {
+      setDiscountError("Please enter a valid discount value greater than 0.");
+      return;
+    }
+    if (newDiscountType === "percentage" && val > 100) {
+      setDiscountError("Percentage discount cannot exceed 100%.");
+      return;
+    }
+
+    setDiscountError(null);
+    setIsSavingDiscount(true);
+    try {
+      const res = await fetch("/api/discounts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: newDiscountCode.trim().toUpperCase(),
+          type: newDiscountType,
+          value: val,
+          description: newDiscountDesc.trim() || undefined,
+          minSubtotal: parseFloat(newDiscountMin) || 0,
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setIsCreatingDiscount(false);
+        setNewDiscountCode("");
+        setNewDiscountDesc("");
+        setNewDiscountValue("10");
+        setNewDiscountMin("0");
+        fetchDiscounts();
+      } else {
+        setDiscountError(data.error || "Failed to create discount.");
+      }
+    } catch {
+      setDiscountError("Network error while creating discount.");
+    } finally {
+      setIsSavingDiscount(false);
+    }
+  };
+
+  // Handle Delete Discount
+  const handleDeleteDiscount = async (id: string) => {
+    if (!confirm("Are you sure you want to delete this discount coupon?")) return;
+    try {
+      await fetch(`/api/discounts?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      fetchDiscounts();
+    } catch (err) {
+      console.error("Failed to delete discount:", err);
+    }
+  };
+
   useEffect(() => {
     fetchOrders();
+    fetchDiscounts();
     // Poll every 15 seconds for incoming live orders from storefront checkout
     const interval = setInterval(fetchOrders, 15000);
     return () => clearInterval(interval);
@@ -988,30 +1083,260 @@ export default function ShopifyAdminDashboard() {
 
         {/* Tab 6: Discounts View */}
         {activeTab === "discounts" && (
-          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
-            <div>
-              <h1 className="text-xl font-bold text-black">Discount Coupons</h1>
-              <p className="text-xs text-neutral-500">Active promotional codes valid at checkout</p>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {[
-                { code: "LIGHT10", discount: "10% OFF", desc: "Official launch coupon on all cart sizes", used: "0 times" },
-                { code: "DIWALI10", discount: "10% OFF", desc: "Diwali festival ambient kit special deal", used: "0 times" },
-                { code: "WELCOME10", discount: "10% OFF", desc: "New customer first lighting order", used: "0 times" },
-              ].map((c) => (
-                <div key={c.code} className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs space-y-2">
-                  <div className="flex justify-between items-baseline">
-                    <span className="font-mono font-black text-sm text-black bg-neutral-100 px-2 py-1 rounded border border-neutral-300">
-                      {c.code}
-                    </span>
-                    <span className="text-xs font-bold text-emerald-600">{c.discount}</span>
+          <div className="p-6 sm:p-8 space-y-6 max-w-5xl mx-auto w-full animate-in fade-in duration-200">
+            {isCreatingDiscount ? (
+              /* Create Discount Form matching user's Shopify reference screenshot */
+              <div className="space-y-6">
+                {/* Header */}
+                <div className="flex items-center justify-between pb-2 border-b border-neutral-200">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsCreatingDiscount(false);
+                        setDiscountError(null);
+                      }}
+                      className="text-neutral-500 hover:text-black font-semibold text-xs flex items-center gap-1 cursor-pointer"
+                    >
+                      ← Back
+                    </button>
+                    <h1 className="text-xl font-extrabold text-neutral-900">Create discount</h1>
                   </div>
-                  <p className="text-xs text-neutral-600">{c.desc}</p>
-                  <span className="text-[11px] text-neutral-400 block pt-1">Used {c.used}</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setIsCreatingDiscount(false)}
+                      className="px-3.5 py-1.5 rounded-lg border border-neutral-300 text-xs font-semibold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateDiscount}
+                      disabled={isSavingDiscount}
+                      className="px-4 py-1.5 rounded-lg bg-black hover:bg-neutral-800 text-xs font-bold text-white shadow-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {isSavingDiscount ? "Saving..." : "Save discount"}
+                    </button>
+                  </div>
                 </div>
-              ))}
-            </div>
+
+                {discountError && (
+                  <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-xs text-red-600 font-semibold animate-in fade-in">
+                    {discountError}
+                  </div>
+                )}
+
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-neutral-900">Amount off products</h2>
+                  <p className="text-xs text-neutral-500">Create a discount code that applies automatically or via code entry at checkout.</p>
+                </div>
+
+                {/* 1. Method Card from Screenshot */}
+                <div className="bg-white rounded-2xl border border-neutral-200 p-5 space-y-4 shadow-2xs">
+                  <div>
+                    <label className="text-xs font-bold text-neutral-800 block mb-2">Method</label>
+                    <div className="inline-flex p-1 bg-neutral-100 rounded-xl gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setDiscountMethod("code")}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          discountMethod === "code"
+                            ? "bg-white text-black shadow-xs"
+                            : "text-neutral-600 hover:text-black"
+                        }`}
+                      >
+                        Discount code
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDiscountMethod("automatic")}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                          discountMethod === "automatic"
+                            ? "bg-white text-black shadow-xs"
+                            : "text-neutral-600 hover:text-black"
+                        }`}
+                      >
+                        Automatic discount
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-neutral-800">Discount code</label>
+                      <button
+                        type="button"
+                        onClick={handleGenerateRandomCode}
+                        className="text-xs font-semibold text-[#005bd3] hover:underline cursor-pointer"
+                      >
+                        Generate random code
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="e.g. FESTIVE20, WELCOME10, FLASH15"
+                      value={newDiscountCode}
+                      onChange={(e) => setNewDiscountCode(e.target.value.toUpperCase().replace(/\s+/g, ""))}
+                      className="w-full text-sm font-mono font-bold px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:border-black outline-none text-black bg-neutral-50/50"
+                    />
+                    <p className="text-[11px] text-neutral-500">
+                      Customers must enter this code at checkout to claim the offer.
+                    </p>
+                  </div>
+                </div>
+
+                {/* 2. Discount Value Card from Screenshot */}
+                <div className="bg-white rounded-2xl border border-neutral-200 p-5 space-y-4 shadow-2xs">
+                  <label className="text-xs font-bold text-neutral-800 block">Discount value</label>
+                  
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-1">
+                      <label className="text-[11px] font-semibold text-neutral-500 block mb-1">Type</label>
+                      <select
+                        value={newDiscountType}
+                        onChange={(e) => setNewDiscountType(e.target.value as "percentage" | "fixed")}
+                        className="w-full text-xs font-semibold px-3 py-2.5 rounded-xl border border-neutral-300 bg-white outline-none cursor-pointer text-black"
+                      >
+                        <option value="percentage">Percentage (%)</option>
+                        <option value="fixed">Fixed amount (₹)</option>
+                      </select>
+                    </div>
+
+                    <div className="sm:col-span-2">
+                      <label className="text-[11px] font-semibold text-neutral-500 block mb-1">
+                        {newDiscountType === "percentage" ? "Percentage Off (%)" : "Amount in INR (₹)"}
+                      </label>
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="1"
+                          max={newDiscountType === "percentage" ? "100" : undefined}
+                          value={newDiscountValue}
+                          onChange={(e) => setNewDiscountValue(e.target.value)}
+                          placeholder={newDiscountType === "percentage" ? "15" : "200"}
+                          className="w-full text-sm font-bold px-3.5 py-2.5 rounded-xl border border-neutral-300 focus:border-black outline-none text-black"
+                        />
+                        <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs font-bold text-neutral-400">
+                          {newDiscountType === "percentage" ? "%" : "₹"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-neutral-100">
+                    <label className="text-[11px] font-semibold text-neutral-500 block mb-1">
+                      Minimum order amount (optional)
+                    </label>
+                    <div className="relative max-w-xs">
+                      <input
+                        type="number"
+                        min="0"
+                        value={newDiscountMin}
+                        onChange={(e) => setNewDiscountMin(e.target.value)}
+                        placeholder="0 (no minimum)"
+                        className="w-full text-xs font-semibold px-3.5 py-2 rounded-xl border border-neutral-300 focus:border-black outline-none text-black"
+                      />
+                      <span className="absolute right-3.5 top-1/2 -translate-y-1/2 text-xs text-neutral-400">
+                        ₹
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="pt-2 border-t border-neutral-100">
+                    <label className="text-[11px] font-semibold text-neutral-500 block mb-1">
+                      Description / Note
+                    </label>
+                    <input
+                      type="text"
+                      value={newDiscountDesc}
+                      onChange={(e) => setNewDiscountDesc(e.target.value)}
+                      placeholder="e.g. Special festival coupon for gaming setups"
+                      className="w-full text-xs px-3.5 py-2 rounded-xl border border-neutral-300 focus:border-black outline-none text-black"
+                    />
+                  </div>
+                </div>
+
+                {/* Bottom Actions */}
+                <div className="flex justify-end gap-3 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => setIsCreatingDiscount(false)}
+                    className="px-4 py-2 rounded-xl border border-neutral-300 text-xs font-bold text-neutral-700 hover:bg-neutral-50 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleCreateDiscount}
+                    disabled={isSavingDiscount}
+                    className="px-6 py-2 rounded-xl bg-black hover:bg-neutral-800 text-xs font-bold text-white shadow-md cursor-pointer disabled:opacity-50"
+                  >
+                    {isSavingDiscount ? "Saving Discount..." : "Save Discount"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Discounts List View */
+              <div className="space-y-6">
+                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                  <div>
+                    <h1 className="text-xl font-bold text-black">Discount Coupons</h1>
+                    <p className="text-xs text-neutral-500">Manage promotional coupons directly linked to your checkout</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCreatingDiscount(true);
+                      setNewDiscountCode("");
+                      setNewDiscountValue("10");
+                      setDiscountError(null);
+                    }}
+                    className="bg-[#005bd3] hover:bg-[#004bb5] text-white font-bold text-xs px-4 py-2 rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
+                  >
+                    <span>+ Create discount</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {discounts.length === 0 ? (
+                    <div className="col-span-full py-12 text-center text-neutral-400 text-xs bg-white rounded-2xl border border-neutral-200">
+                      No discount codes created yet. Click &quot;+ Create discount&quot; to make your first coupon!
+                    </div>
+                  ) : (
+                    discounts.map((c) => (
+                      <div key={c.id} className="bg-white p-5 rounded-2xl border border-neutral-200 shadow-2xs space-y-3 relative group">
+                        <div className="flex justify-between items-baseline">
+                          <span className="font-mono font-black text-sm text-black bg-neutral-100 px-2.5 py-1 rounded-lg border border-neutral-200 tracking-wider">
+                            {c.code}
+                          </span>
+                          <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                            {c.type === "percentage" ? `${c.value}% OFF` : `₹${c.value} OFF`}
+                          </span>
+                        </div>
+
+                        <p className="text-xs text-neutral-600 line-clamp-2 min-h-[32px]">
+                          {c.description || `${c.type === "percentage" ? `${c.value}%` : `₹${c.value}`} off cart`}
+                        </p>
+
+                        <div className="pt-2 border-t border-neutral-100 flex items-center justify-between text-[11px]">
+                          <span className="text-neutral-500 font-medium">
+                            Used <strong className="text-black font-bold">{c.usedCount || 0}</strong> times
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteDiscount(c.id)}
+                            className="text-red-500 hover:text-red-700 hover:underline font-semibold cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

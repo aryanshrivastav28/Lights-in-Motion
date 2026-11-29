@@ -355,17 +355,38 @@ export default function CheckoutPage() {
     }
   };
 
-  const handleApplyDiscount = (e: React.FormEvent) => {
+  const [isApplyingDiscount, setIsApplyingDiscount] = useState(false);
+
+  const handleApplyDiscount = async (e: React.FormEvent) => {
     e.preventDefault();
     const code = discountCode.trim().toUpperCase();
-    if (code === "DIWALI10" || code === "LIGHT10" || code === "WELCOME10") {
-      const discount = Math.round(cartTotal * 0.1);
-      setAppliedDiscount(discount);
-      setDiscountMessage(`Coupon "${code}" applied (-10%)!`);
-    } else if (code === "FREESHIP") {
-      setDiscountMessage(`Coupon "${code}" applied: Free Priority Air Shipping!`);
-    } else {
-      setDiscountMessage("Invalid discount code. Try LIGHT10 for 10% off.");
+    if (!code) {
+      setDiscountMessage("Please enter a discount code.");
+      return;
+    }
+
+    setIsApplyingDiscount(true);
+    try {
+      const res = await fetch(`/api/discounts?code=${encodeURIComponent(code)}&amount=${cartTotal}`);
+      const data = await res.json();
+      if (data.valid) {
+        setAppliedDiscount(data.discountAmount);
+        setDiscountMessage(data.message);
+      } else {
+        setAppliedDiscount(0);
+        setDiscountMessage(data.message || "Invalid discount code.");
+      }
+    } catch {
+      // Fallback check
+      if (code === "DIWALI10" || code === "LIGHT10" || code === "WELCOME10") {
+        const discount = Math.round(cartTotal * 0.1);
+        setAppliedDiscount(discount);
+        setDiscountMessage(`Coupon "${code}" applied (-10%)!`);
+      } else {
+        setDiscountMessage("Invalid discount code. Try LIGHT10 for 10% off.");
+      }
+    } finally {
+      setIsApplyingDiscount(false);
     }
   };
 
@@ -1145,9 +1166,10 @@ export default function CheckoutPage() {
             />
             <button
               type="submit"
-              className="px-5 py-2.5 rounded-lg bg-neutral-200 hover:bg-neutral-300 text-xs font-bold text-neutral-800 transition-colors cursor-pointer"
+              disabled={isApplyingDiscount}
+              className="px-5 py-2.5 rounded-lg bg-neutral-200 hover:bg-neutral-300 text-xs font-bold text-neutral-800 transition-colors cursor-pointer disabled:opacity-50"
             >
-              Apply
+              {isApplyingDiscount ? "Applying..." : "Apply"}
             </button>
           </form>
 
