@@ -261,10 +261,10 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
               closeReelModal();
             }}
             aria-label="Close reel and return to page"
-            className="fixed top-5 right-5 sm:top-8 sm:right-8 z-[60] px-4 py-2 rounded-full bg-white text-black hover:bg-neutral-200 border border-black/20 flex items-center gap-2 text-xs sm:text-sm font-extrabold cursor-pointer transition-all shadow-[0_8px_30px_rgba(0,0,0,0.5)] hover:scale-105 active:scale-95"
+            className="fixed top-4 right-4 sm:top-6 sm:right-6 z-[100] px-4 py-2.5 rounded-full bg-white text-black hover:bg-neutral-200 border-2 border-black flex items-center gap-2 text-xs sm:text-sm font-black cursor-pointer transition-all shadow-[0_8px_30px_rgba(0,0,0,0.8)] hover:scale-105 active:scale-95"
           >
-            <span className="text-base leading-none">✕</span>
-            <span>Close & Return</span>
+            <span className="text-base font-black leading-none">✕</span>
+            <span>Close</span>
           </button>
 
           {/* Previous Reel Navigation Button (desktop) */}

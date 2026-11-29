@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter } from "next/navigation";
 import { Drawer } from "@/components/ui/Drawer";
 import { CartIcon } from "@/components/ui/Icons";
 import { useCart } from "@/context/CartContext";
@@ -15,6 +16,7 @@ export interface CartDrawerProps {
 }
 
 export const CartDrawer: React.FC<CartDrawerProps> = () => {
+  const router = useRouter();
   const { cart, cartCount, cartTotal, isCartOpen, closeCart, updateQuantity, removeFromCart, clearCart } = useCart();
   const { formatPrice } = useLocalization();
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
@@ -115,7 +117,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = () => {
               <div className="space-y-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => setCheckoutModalOpen(true)}
+                  onClick={() => {
+                    closeCart();
+                    router.push("/checkout");
+                  }}
                   className="w-full bg-black hover:bg-neutral-800 text-white font-extrabold text-sm py-3.5 px-6 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.15)] transition-all active:scale-[0.98] cursor-pointer text-center"
                 >
                   Checkout • {formatPrice(cartTotal)}

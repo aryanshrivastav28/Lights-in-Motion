@@ -3,6 +3,7 @@
 import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   DetailedProduct,
   ProductVariant,
@@ -19,6 +20,7 @@ interface ProductDetailViewProps {
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product }) => {
+  const router = useRouter();
   const { t, formatPrice } = useLocalization();
   const { addToCart, openCart } = useCart();
 
@@ -111,7 +113,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     openCart();
   };
 
-  // Buy it now handler
+  // Buy it now handler -> Navigate straight to Checkout
   const handleBuyNow = () => {
     addToCart({
       productId: product.id,
@@ -124,7 +126,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       image: (product.images && product.images[0]) || "/images/products/sync-controller-1.png",
       quantity: quantity,
     });
-    openCart();
+    router.push("/checkout");
   };
 
   // Handle Review Submission
