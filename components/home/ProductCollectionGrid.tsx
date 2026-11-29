@@ -87,16 +87,6 @@ const PRODUCTS: CollectionProduct[] = [
     category: "TV Sync Set",
     slug: "sync-box",
   },
-  {
-    id: "ambient-uplighter",
-    badgeKey: "sale",
-    titleKey: "ambientUplighterTitle",
-    price: 2499.0,
-    compareAtPrice: 3299.0,
-    image: "/products/apex/apex-uplighter.png",
-    category: "LIGHTINMOTION Collection",
-    slug: "ambient-uplighter",
-  },
 ];
 
 export const ProductCollectionGrid: React.FC = () => {
