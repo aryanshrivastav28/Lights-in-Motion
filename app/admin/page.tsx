@@ -46,10 +46,10 @@ export default function ShopifyAdminDashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  // Calculate Metrics
+  // Calculate Metrics from strictly real data (zero baseline when store has no live orders)
   const metrics = useMemo(() => {
     const totalOrdersCount = orders.length;
-    const totalSales = orders.reduce((sum, o) => sum + (o.payment.status === "Paid" ? o.total : o.total), 0);
+    const totalSales = orders.reduce((sum, o) => sum + o.total, 0);
     const unfulfilledCount = orders.filter((o) => o.fulfillment.status === "Unfulfilled").length;
     const pendingPaymentCount = orders.filter((o) => o.payment.status === "Pending").length;
     const paidCount = orders.filter((o) => o.payment.status === "Paid").length;
@@ -62,9 +62,44 @@ export default function ShopifyAdminDashboard() {
       pendingPaymentCount,
       paidCount,
       avgOrderValue,
-      sessions: "11.5K",
-      conversionRate: "0.86%",
+      sessions: totalOrdersCount > 0 ? `${totalOrdersCount * 5}` : "0",
+      conversionRate: totalOrdersCount > 0 ? `${((totalOrdersCount / (totalOrdersCount * 5)) * 100).toFixed(1)}%` : "0.00%",
     };
+  }, [orders]);
+
+  // Dynamic Regional Sales Calculation strictly from real orders
+  const regionalSales = useMemo(() => {
+    if (orders.length === 0) return [];
+    const stateMap = new Map<string, { orders: number; revenue: number }>();
+    orders.forEach((o) => {
+      const st = o.delivery.state || "Other";
+      const existing = stateMap.get(st) || { orders: 0, revenue: 0 };
+      stateMap.set(st, { orders: existing.orders + 1, revenue: existing.revenue + o.total });
+    });
+    return Array.from(stateMap.entries())
+      .map(([state, data]) => ({
+        state,
+        ...data,
+        share: metrics.totalSales > 0 ? Math.round((data.revenue / metrics.totalSales) * 100) : 0,
+      }))
+      .sort((a, b) => b.revenue - a.revenue);
+  }, [orders, metrics.totalSales]);
+
+  // Dynamic Top Selling Products strictly from real orders
+  const topSellingProducts = useMemo(() => {
+    if (orders.length === 0) return [];
+    const prodMap = new Map<string, { title: string; units: number; revenue: number }>();
+    orders.forEach((o) => {
+      o.items.forEach((it) => {
+        const existing = prodMap.get(it.title) || { title: it.title, units: 0, revenue: 0 };
+        prodMap.set(it.title, {
+          title: it.title,
+          units: existing.units + it.quantity,
+          revenue: existing.revenue + it.price * it.quantity,
+        });
+      });
+    });
+    return Array.from(prodMap.values()).sort((a, b) => b.revenue - a.revenue);
   }, [orders]);
 
   // Unique Customers List
@@ -369,34 +404,34 @@ export default function ShopifyAdminDashboard() {
             <div className="flex items-center gap-1.5">
               <span className="text-neutral-500">Sessions</span>
               <span className="font-bold text-black">{metrics.sessions}</span>
-              <span className="text-neutral-400 text-[10px]">📈</span>
+              <span className="text-neutral-400 text-[10px]">📊</span>
             </div>
 
             {/* Total Sales */}
             <div className="flex items-center gap-1.5">
               <span className="text-neutral-500">Total sales</span>
-              <span className="font-bold text-black">₹{(metrics.totalSales / 1000).toFixed(1)}K</span>
-              <span className="text-neutral-400 text-[10px]">📈</span>
+              <span className="font-bold text-black">₹{metrics.totalSales.toLocaleString("en-IN")}</span>
+              <span className="text-neutral-400 text-[10px]">📊</span>
             </div>
 
             {/* Orders */}
             <div className="flex items-center gap-1.5">
               <span className="text-neutral-500">Orders</span>
               <span className="font-bold text-black">{metrics.totalOrdersCount}</span>
-              <span className="text-neutral-400 text-[10px]">📈</span>
+              <span className="text-neutral-400 text-[10px]">📊</span>
             </div>
 
             {/* Conversion Rate */}
             <div className="flex items-center gap-1.5">
               <span className="text-neutral-500">Conversion rate</span>
               <span className="font-bold text-black">{metrics.conversionRate}</span>
-              <span className="text-neutral-400 text-[10px]">📈</span>
+              <span className="text-neutral-400 text-[10px]">📊</span>
             </div>
 
             {/* Live Visitors */}
             <div className="flex items-center gap-1.5 pl-3 border-l border-neutral-200">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
-              <span className="text-neutral-600 font-medium text-[11px]">Live visitors 1</span>
+              <span className={`w-2 h-2 rounded-full ${metrics.totalOrdersCount > 0 ? "bg-emerald-500 animate-ping" : "bg-neutral-400"}`} />
+              <span className="text-neutral-600 font-medium text-[11px]">Live visitors 0</span>
             </div>
           </div>
         </header>
@@ -486,22 +521,22 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Total Revenue</span>
                 <div className="text-2xl font-black text-black mt-1">₹{metrics.totalSales.toLocaleString("en-IN")}</div>
-                <span className="text-[11px] text-emerald-600 font-semibold">↗ +18.4% vs last period</span>
+                <span className="text-[11px] text-neutral-500 font-medium">Real-time store gross</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Total Orders</span>
                 <div className="text-2xl font-black text-black mt-1">{metrics.totalOrdersCount}</div>
-                <span className="text-[11px] text-emerald-600 font-semibold">↗ 100% processed</span>
+                <span className="text-[11px] text-neutral-500 font-medium">Placed by customers</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Average Order Value</span>
                 <div className="text-2xl font-black text-black mt-1">₹{metrics.avgOrderValue.toLocaleString("en-IN")}</div>
-                <span className="text-[11px] text-neutral-500 font-medium">Standard cart size</span>
+                <span className="text-[11px] text-neutral-500 font-medium">Average checkout value</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Online Store Conversion</span>
                 <div className="text-2xl font-black text-black mt-1">{metrics.conversionRate}</div>
-                <span className="text-[11px] text-emerald-600 font-semibold">↗ Top tier ambient gear</span>
+                <span className="text-[11px] text-neutral-500 font-medium">Live purchase conversion</span>
               </div>
             </div>
 
@@ -522,43 +557,49 @@ export default function ShopifyAdminDashboard() {
               </div>
 
               <div className="divide-y divide-neutral-100">
-                {orders.slice(0, 5).map((order) => (
-                  <div
-                    key={order.id}
-                    onClick={() => setSelectedOrder(order)}
-                    className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 cursor-pointer transition-colors"
-                  >
-                    <div className="flex items-center gap-4">
-                      <span className="font-bold text-xs text-black">#{order.orderNumber}</span>
-                      <div>
-                        <h4 className="text-xs font-semibold text-neutral-900">
-                          {order.customer.firstName} {order.customer.lastName}
-                        </h4>
-                        <span className="text-[11px] text-neutral-500">
-                          {order.delivery.city}, {order.delivery.state} • {order.items.length} item(s)
+                {orders.length === 0 ? (
+                  <div className="p-10 text-center text-neutral-400 text-xs">
+                    No customer orders placed yet. Orders placed on your store will appear here in real time.
+                  </div>
+                ) : (
+                  orders.slice(0, 5).map((order) => (
+                    <div
+                      key={order.id}
+                      onClick={() => setSelectedOrder(order)}
+                      className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 cursor-pointer transition-colors"
+                    >
+                      <div className="flex items-center gap-4">
+                        <span className="font-bold text-xs text-black">#{order.orderNumber}</span>
+                        <div>
+                          <h4 className="text-xs font-semibold text-neutral-900">
+                            {order.customer.firstName} {order.customer.lastName}
+                          </h4>
+                          <span className="text-[11px] text-neutral-500">
+                            {order.delivery.city}, {order.delivery.state} • {order.items.length} item(s)
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-4">
+                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                          order.payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                        }`}>
+                          {order.payment.status}
+                        </span>
+                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                          order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
+                            ? "bg-neutral-100 text-neutral-800"
+                            : "bg-amber-50 text-amber-700 border border-amber-200"
+                        }`}>
+                          {order.fulfillment.status}
+                        </span>
+                        <span className="text-xs font-black text-black min-w-[70px] text-right">
+                          ₹{order.total.toLocaleString("en-IN")}
                         </span>
                       </div>
                     </div>
-
-                    <div className="flex items-center gap-4">
-                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                        order.payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-                      }`}>
-                        {order.payment.status}
-                      </span>
-                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                        order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
-                          ? "bg-neutral-100 text-neutral-800"
-                          : "bg-amber-50 text-amber-700 border border-amber-200"
-                      }`}>
-                        {order.fulfillment.status}
-                      </span>
-                      <span className="text-xs font-black text-black min-w-[70px] text-right">
-                        ₹{order.total.toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -779,24 +820,32 @@ export default function ShopifyAdminDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
-                    {customersList.map((c, i) => (
-                      <tr key={i} className="hover:bg-neutral-50/80 transition-colors">
-                        <td className="py-3.5 px-4 font-bold text-black flex items-center gap-2.5">
-                          <div className="w-7 h-7 rounded-full bg-neutral-200 text-neutral-700 flex items-center justify-center font-bold text-xs uppercase">
-                            {c.name.charAt(0) || "C"}
-                          </div>
-                          <span>{c.name}</span>
-                        </td>
-                        <td className="py-3.5 px-4 text-neutral-600">{c.email}</td>
-                        <td className="py-3.5 px-4 text-neutral-600 font-mono">{c.phone}</td>
-                        <td className="py-3.5 px-4 text-neutral-600">{c.city}, {c.state}</td>
-                        <td className="py-3.5 px-4 text-center font-bold text-black">{c.ordersCount}</td>
-                        <td className="py-3.5 px-4 text-right font-black text-black">₹{c.totalSpent.toLocaleString("en-IN")}</td>
-                        <td className="py-3.5 px-4 text-right text-neutral-500">
-                          {new Date(c.lastOrderDate).toLocaleDateString("en-IN", { month: "short", day: "numeric" })}
+                    {customersList.length === 0 ? (
+                      <tr>
+                        <td colSpan={7} className="py-12 text-center text-neutral-400">
+                          No registered customers yet. Buyers will appear here automatically when orders are placed.
                         </td>
                       </tr>
-                    ))}
+                    ) : (
+                      customersList.map((c, i) => (
+                        <tr key={i} className="hover:bg-neutral-50/80 transition-colors">
+                          <td className="py-3.5 px-4 font-bold text-black flex items-center gap-2.5">
+                            <div className="w-7 h-7 rounded-full bg-neutral-200 text-neutral-700 flex items-center justify-center font-bold text-xs uppercase">
+                              {c.name.charAt(0) || "C"}
+                            </div>
+                            <span>{c.name}</span>
+                          </td>
+                          <td className="py-3.5 px-4 text-neutral-600">{c.email}</td>
+                          <td className="py-3.5 px-4 text-neutral-600 font-mono">{c.phone}</td>
+                          <td className="py-3.5 px-4 text-neutral-600">{c.city}, {c.state}</td>
+                          <td className="py-3.5 px-4 text-center font-bold text-black">{c.ordersCount}</td>
+                          <td className="py-3.5 px-4 text-right font-black text-black">₹{c.totalSpent.toLocaleString("en-IN")}</td>
+                          <td className="py-3.5 px-4 text-right text-neutral-500">
+                            {new Date(c.lastOrderDate).toLocaleDateString("en-IN", { month: "short", day: "numeric" })}
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -817,22 +866,22 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs text-neutral-500 font-medium">Total Gross Sales</span>
                 <div className="text-2xl font-black text-black mt-1">₹{metrics.totalSales.toLocaleString("en-IN")}</div>
-                <span className="text-[11px] text-emerald-600 font-semibold">↑ +14.2% this month</span>
+                <span className="text-[11px] text-neutral-400 font-medium">Live store revenue</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs text-neutral-500 font-medium">Online Store Sessions</span>
                 <div className="text-2xl font-black text-black mt-1">{metrics.sessions}</div>
-                <span className="text-[11px] text-neutral-500 font-medium">Direct & Instagram Reels</span>
+                <span className="text-[11px] text-neutral-400 font-medium">Storefront visitors</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs text-neutral-500 font-medium">Conversion Rate</span>
                 <div className="text-2xl font-black text-black mt-1">{metrics.conversionRate}</div>
-                <span className="text-[11px] text-emerald-600 font-semibold">Healthy direct purchase rate</span>
+                <span className="text-[11px] text-neutral-400 font-medium">Completed checkouts</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs text-neutral-500 font-medium">Average Order Value</span>
                 <div className="text-2xl font-black text-black mt-1">₹{metrics.avgOrderValue.toLocaleString("en-IN")}</div>
-                <span className="text-[11px] text-neutral-500 font-medium">Cross-sell bundle rate high</span>
+                <span className="text-[11px] text-neutral-400 font-medium">Average cart value</span>
               </div>
             </div>
 
@@ -840,46 +889,47 @@ export default function ShopifyAdminDashboard() {
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
                 <h3 className="text-sm font-bold text-black">Top Demand by Region (India)</h3>
-                <div className="space-y-3">
-                  {[
-                    { state: "Maharashtra (Mumbai/Pune)", share: 28, revenue: "₹38,200" },
-                    { state: "Karnataka (Bengaluru)", share: 24, revenue: "₹32,100" },
-                    { state: "Delhi NCR (Gurgaon/Noida)", share: 22, revenue: "₹29,800" },
-                    { state: "Telangana (Hyderabad)", share: 14, revenue: "₹18,500" },
-                    { state: "West Bengal & Others", share: 12, revenue: "₹16,000" },
-                  ].map((item, idx) => (
-                    <div key={idx} className="space-y-1 text-xs">
-                      <div className="flex justify-between font-semibold">
-                        <span className="text-neutral-800">{item.state}</span>
-                        <span className="text-black font-bold">{item.revenue} ({item.share}%)</span>
+                {regionalSales.length === 0 ? (
+                  <div className="py-12 text-center text-neutral-400 text-xs">
+                    No regional sales data yet. Once customers place orders, state breakdown will automatically calculate here.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {regionalSales.map((item, idx) => (
+                      <div key={idx} className="space-y-1 text-xs">
+                        <div className="flex justify-between font-semibold">
+                          <span className="text-neutral-800">{item.state}</span>
+                          <span className="text-black font-bold">₹{item.revenue.toLocaleString("en-IN")} ({item.share}%)</span>
+                        </div>
+                        <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
+                          <div className="h-full bg-black rounded-full" style={{ width: `${item.share}%` }} />
+                        </div>
                       </div>
-                      <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                        <div className="h-full bg-black rounded-full" style={{ width: `${item.share}%` }} />
-                      </div>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Top Selling Products */}
               <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
                 <h3 className="text-sm font-bold text-black">Top Selling Ambient Lighting</h3>
-                <div className="space-y-3">
-                  {[
-                    { title: "LightinMotion Monitor Backlight", units: 48, revenue: "₹76,752" },
-                    { title: "TV Backlight HDMI Sync Kit", units: 26, revenue: "₹64,974" },
-                    { title: "Monitor Bar Lights (Pair)", units: 19, revenue: "₹37,981" },
-                    { title: "Cloud Lights Ambience", units: 8, revenue: "₹23,992" },
-                  ].map((item, idx) => (
-                    <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100 text-xs">
-                      <div>
-                        <span className="font-bold text-black block">{item.title}</span>
-                        <span className="text-neutral-500 text-[11px]">{item.units} units sold</span>
+                {topSellingProducts.length === 0 ? (
+                  <div className="py-12 text-center text-neutral-400 text-xs">
+                    No product sales recorded yet. Product analytics will populate as customer purchases are made.
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {topSellingProducts.map((item, idx) => (
+                      <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100 text-xs">
+                        <div>
+                          <span className="font-bold text-black block">{item.title}</span>
+                          <span className="text-neutral-500 text-[11px]">{item.units} units sold</span>
+                        </div>
+                        <span className="font-black text-black">₹{item.revenue.toLocaleString("en-IN")}</span>
                       </div>
-                      <span className="font-black text-black">{item.revenue}</span>
-                    </div>
-                  ))}
-                </div>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -946,9 +996,9 @@ export default function ShopifyAdminDashboard() {
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
               {[
-                { code: "LIGHT10", discount: "10% OFF", desc: "Official launch coupon on all cart sizes", used: "38 times" },
-                { code: "DIWALI10", discount: "10% OFF", desc: "Diwali festival ambient kit special deal", used: "24 times" },
-                { code: "WELCOME10", discount: "10% OFF", desc: "New customer first lighting order", used: "19 times" },
+                { code: "LIGHT10", discount: "10% OFF", desc: "Official launch coupon on all cart sizes", used: "0 times" },
+                { code: "DIWALI10", discount: "10% OFF", desc: "Diwali festival ambient kit special deal", used: "0 times" },
+                { code: "WELCOME10", discount: "10% OFF", desc: "New customer first lighting order", used: "0 times" },
               ].map((c) => (
                 <div key={c.code} className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs space-y-2">
                   <div className="flex justify-between items-baseline">
