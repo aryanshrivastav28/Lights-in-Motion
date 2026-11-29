@@ -81,8 +81,8 @@ export const SiteFooter: React.FC = () => {
     }
   };
 
-  // On checkout page, suppress the site footer completely
-  if (pathname === "/checkout") return null;
+  // On checkout or admin pages, suppress the site footer completely
+  if (pathname === "/checkout" || pathname?.startsWith("/admin")) return null;
 
   return (
     <footer className="relative w-full bg-transparent text-black select-none overflow-hidden border-t border-black/10">

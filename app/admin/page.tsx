@@ -1,214 +1,1179 @@
-import React from "react";
+"use client";
+
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
-import { getProducts } from "@/lib/actions/product-actions";
-import { formatINR } from "@/lib/utils/formatters";
-import { ArrowRightIcon, HardwareIcon, ExternalLinkIcon } from "@/components/ui/Icons";
+import Image from "next/image";
+import { StoreOrder } from "@/lib/data/orders-store";
+import { PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 
-export const dynamic = "force-dynamic";
+type AdminTab = "home" | "orders" | "products" | "customers" | "analytics" | "discounts";
 
-export default async function AdminDashboardPage() {
-  const result = await getProducts();
-  const products = result.success && result.data ? result.data : [];
+export default function ShopifyAdminDashboard() {
+  const [activeTab, setActiveTab] = useState<AdminTab>("home");
+  const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
 
-  const totalProducts = products.length;
-  const activeProducts = products.filter((p) => p.active).length;
-  const totalStock = products.reduce((acc, p) => {
-    const variantStock = p.variants.reduce((vAcc, v) => vAcc + v.stockQuantity, 0);
-    return acc + variantStock;
-  }, 0);
+  // Search & Filters
+  const [searchQuery, setSearchQuery] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState<"all" | "unfulfilled" | "paid" | "cod" | "fulfilled">("all");
+  const [dateRange, setDateRange] = useState("Last 90 days");
+
+  // Tracking update modal inside order drawer
+  const [isUpdatingTracking, setIsUpdatingTracking] = useState(false);
+  const [trackingCarrier, setTrackingCarrier] = useState("BlueDart Express");
+  const [trackingNumber, setTrackingNumber] = useState("");
+
+  // Fetch orders from API
+  const fetchOrders = async () => {
+    try {
+      const res = await fetch("/api/order");
+      const data = await res.json();
+      if (data.success && Array.isArray(data.orders)) {
+        setOrders(data.orders);
+      }
+    } catch (err) {
+      console.error("Error fetching orders:", err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchOrders();
+    // Poll every 15 seconds for incoming live orders from storefront checkout
+    const interval = setInterval(fetchOrders, 15000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // Calculate Metrics
+  const metrics = useMemo(() => {
+    const totalOrdersCount = orders.length;
+    const totalSales = orders.reduce((sum, o) => sum + (o.payment.status === "Paid" ? o.total : o.total), 0);
+    const unfulfilledCount = orders.filter((o) => o.fulfillment.status === "Unfulfilled").length;
+    const pendingPaymentCount = orders.filter((o) => o.payment.status === "Pending").length;
+    const paidCount = orders.filter((o) => o.payment.status === "Paid").length;
+    const avgOrderValue = totalOrdersCount > 0 ? Math.round(totalSales / totalOrdersCount) : 0;
+
+    return {
+      totalSales,
+      totalOrdersCount,
+      unfulfilledCount,
+      pendingPaymentCount,
+      paidCount,
+      avgOrderValue,
+      sessions: "11.5K",
+      conversionRate: "0.86%",
+    };
+  }, [orders]);
+
+  // Unique Customers List
+  const customersList = useMemo(() => {
+    const map = new Map<string, {
+      name: string;
+      email: string;
+      phone: string;
+      city: string;
+      state: string;
+      ordersCount: number;
+      totalSpent: number;
+      lastOrderDate: string;
+    }>();
+
+    orders.forEach((o) => {
+      const key = o.customer.email || o.customer.phone;
+      if (!key) return;
+
+      if (!map.has(key)) {
+        map.set(key, {
+          name: `${o.customer.firstName} ${o.customer.lastName}`.trim(),
+          email: o.customer.email,
+          phone: o.customer.phone,
+          city: o.delivery.city,
+          state: o.delivery.state,
+          ordersCount: 1,
+          totalSpent: o.total,
+          lastOrderDate: o.createdAt,
+        });
+      } else {
+        const existing = map.get(key)!;
+        existing.ordersCount += 1;
+        existing.totalSpent += o.total;
+        if (new Date(o.createdAt) > new Date(existing.lastOrderDate)) {
+          existing.lastOrderDate = o.createdAt;
+        }
+      }
+    });
+
+    return Array.from(map.values());
+  }, [orders]);
+
+  // Filtered Orders
+  const filteredOrders = useMemo(() => {
+    return orders.filter((order) => {
+      // Status filter
+      if (orderStatusFilter === "unfulfilled" && order.fulfillment.status !== "Unfulfilled") return false;
+      if (orderStatusFilter === "fulfilled" && order.fulfillment.status !== "Fulfilled" && order.fulfillment.status !== "Delivered") return false;
+      if (orderStatusFilter === "paid" && order.payment.status !== "Paid") return false;
+      if (orderStatusFilter === "cod" && order.payment.method !== "cod") return false;
+
+      // Search query
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase();
+        const customerName = `${order.customer.firstName} ${order.customer.lastName}`.toLowerCase();
+        const match =
+          order.id.toLowerCase().includes(q) ||
+          order.orderNumber.toString().includes(q) ||
+          customerName.includes(q) ||
+          order.customer.email.toLowerCase().includes(q) ||
+          order.customer.phone.includes(q) ||
+          order.delivery.city.toLowerCase().includes(q) ||
+          order.delivery.state.toLowerCase().includes(q);
+        if (!match) return false;
+      }
+
+      return true;
+    });
+  }, [orders, orderStatusFilter, searchQuery]);
+
+  // Handle Order Status Updates
+  const handleUpdateOrderStatus = async (orderId: string, updates: { fulfillmentStatus?: string; paymentStatus?: string; trackingNumber?: string; carrier?: string }) => {
+    try {
+      const res = await fetch("/api/order", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId, ...updates }),
+      });
+      const data = await res.json();
+      if (data.success && data.order) {
+        setOrders((prev) => prev.map((o) => (o.id === orderId ? data.order : o)));
+        if (selectedOrder?.id === orderId) {
+          setSelectedOrder(data.order);
+        }
+        setIsUpdatingTracking(false);
+      }
+    } catch (err) {
+      console.error("Failed to update order:", err);
+    }
+  };
+
+  // Export Orders as CSV
+  const handleExportCSV = () => {
+    if (orders.length === 0) return;
+    const headers = ["Order ID", "Order Number", "Date", "Customer Name", "Email", "Phone", "Address", "City", "State", "PIN Code", "Payment Method", "Payment Status", "Fulfillment Status", "Total (INR)"];
+    const rows = orders.map((o) => [
+      o.id,
+      `#${o.orderNumber}`,
+      new Date(o.createdAt).toLocaleDateString("en-IN"),
+      `"${o.customer.firstName} ${o.customer.lastName}"`,
+      o.customer.email,
+      o.customer.phone,
+      `"${o.delivery.address}"`,
+      o.delivery.city,
+      o.delivery.state,
+      o.delivery.pinCode,
+      o.payment.method.toUpperCase(),
+      o.payment.status,
+      o.fulfillment.status,
+      o.total,
+    ]);
+
+    const csvContent = "data:text/csv;charset=utf-8," + [headers.join(","), ...rows.map((e) => e.join(","))].join("\n");
+    const encodedUri = encodeURI(csvContent);
+    const link = document.createElement("a");
+    link.setAttribute("href", encodedUri);
+    link.setAttribute("download", `lightinmotion_orders_${new Date().toISOString().slice(0, 10)}.csv`);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+  };
 
   return (
-    <div className="space-y-8">
-      {/* Dashboard Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 pb-6 border-b border-white/[0.08]">
-        <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-            <span className="text-[11px] font-mono tracking-widest text-emerald-400 uppercase">
-              DATABASE: SUPABASE POSTGRES // CONNECTED
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white uppercase">
-            Store Terminal Overview
-          </h1>
-          <p className="text-xs sm:text-sm text-neutral-400 font-mono">
-            Control plane for products, video assets, pricing tiers, and stock management.
-          </p>
+    <div className="flex min-h-screen bg-[#f1f1f1] text-[#202223] font-sans antialiased">
+      {/* 1. Left Shopify Sidebar */}
+      <aside className="w-60 bg-[#1a1a1a] text-[#b5b5b5] flex flex-col shrink-0 select-none border-r border-black/20">
+        {/* Top Brand Header */}
+        <div className="h-14 px-4 flex items-center justify-between border-b border-white/10">
+          <Link href="/admin" className="flex items-center gap-2.5">
+            {/* Shopify Green Bag Icon */}
+            <div className="w-7 h-7 rounded-lg bg-[#008060] flex items-center justify-center text-white font-bold text-xs shadow-xs">
+              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                <path d="M19.5 7.5h-3a4.5 4.5 0 00-9 0h-3l-2 14h19l-2-14zm-7.5-3a3 3 0 013 3h-6a3 3 0 013-3z" />
+              </svg>
+            </div>
+            <div className="flex flex-col">
+              <span className="text-xs font-black text-white uppercase tracking-wider">LIGHTINMOTION</span>
+              <span className="text-[10px] text-neutral-400 font-medium">Store Admin</span>
+            </div>
+          </Link>
+          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Connected to Store" />
         </div>
 
-        <div className="flex items-center gap-3">
-          <Link
-            href="/admin/products/new"
-            className="inline-flex items-center justify-center px-4 py-2 rounded-sm bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs font-mono tracking-widest uppercase font-bold transition-all shadow-[0_0_15px_rgba(0,229,255,0.25)] hover:shadow-[0_0_20px_rgba(0,229,255,0.4)]"
+        {/* Search Bar */}
+        <div className="p-3">
+          <div className="relative">
+            <input
+              type="text"
+              placeholder="Search (Ctrl+K)"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-[#2b2b2b] text-white placeholder-neutral-400 text-xs rounded-lg pl-8 pr-3 py-2 border border-white/10 outline-none focus:border-neutral-400"
+            />
+            <svg className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <circle cx="11" cy="11" r="8" strokeWidth={2} />
+              <line x1="21" y1="21" x2="16.65" y2="16.65" strokeWidth={2} />
+            </svg>
+          </div>
+        </div>
+
+        {/* Navigation Menu */}
+        <nav className="flex-1 px-2 space-y-1 text-xs font-semibold overflow-y-auto">
+          {/* Home Tab */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("home")}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
+              activeTab === "home" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+            }`}
           >
-            <span>+ Add Product</span>
-          </Link>
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+            </svg>
+            <span>Home</span>
+          </button>
+
+          {/* Orders Tab */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("orders")}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
+              activeTab === "orders" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
+              </svg>
+              <span>Orders</span>
+            </div>
+            {metrics.unfulfilledCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-[#3a3a3a] text-white font-bold">
+                {metrics.unfulfilledCount}
+              </span>
+            )}
+          </button>
+
+          {/* Products Tab */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("products")}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
+              activeTab === "products" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+            <span>Products</span>
+          </button>
+
+          {/* Customers Tab */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("customers")}
+            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
+              activeTab === "customers" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
+              </svg>
+              <span>Customers</span>
+            </div>
+            <span className="text-[10px] text-neutral-400">{customersList.length}</span>
+          </button>
+
+          {/* Analytics Tab */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("analytics")}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
+              activeTab === "analytics" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+            </svg>
+            <span>Analytics</span>
+          </button>
+
+          {/* Discounts Tab */}
+          <button
+            type="button"
+            onClick={() => setActiveTab("discounts")}
+            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
+              activeTab === "discounts" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+            </svg>
+            <span>Discounts</span>
+          </button>
+        </nav>
+
+        {/* Bottom Storefront & Settings */}
+        <div className="p-3 border-t border-white/10 space-y-1">
           <Link
             href="/store"
             target="_blank"
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-sm bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-white text-xs font-mono tracking-widest uppercase transition-colors"
+            className="flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-lg hover:bg-white/5 text-neutral-300 hover:text-white transition-colors"
           >
-            <span>Live Store</span>
-            <ExternalLinkIcon size={12} />
+            <span className="flex items-center gap-2">
+              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+              </svg>
+              <span>View Online Store</span>
+            </span>
+            <span className="text-[10px] text-neutral-400">↗</span>
           </Link>
-        </div>
-      </div>
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="p-5 rounded-sm bg-white/[0.02] border border-white/[0.08]">
-          <span className="text-[10px] font-mono text-neutral-400 uppercase tracking-widest">
-            Total Hardware Models
-          </span>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="text-3xl font-bold font-mono text-white">
-              {totalProducts}
-            </span>
-            <span className="text-xs font-mono text-neutral-500">catalog items</span>
+          <div className="px-3 py-1.5 text-[10px] font-mono text-neutral-500">
+            v2.4 Shopify Connected
           </div>
         </div>
+      </aside>
 
-        <div className="p-5 rounded-sm bg-white/[0.02] border border-white/[0.08]">
-          <span className="text-[10px] font-mono text-neutral-400 uppercase tracking-widest">
-            Active Storefront Items
-          </span>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="text-3xl font-bold font-mono text-cyan-400">
-              {activeProducts}
-            </span>
-            <span className="text-xs font-mono text-neutral-500">visible to buyers</span>
-          </div>
-        </div>
-
-        <div className="p-5 rounded-sm bg-white/[0.02] border border-white/[0.08]">
-          <span className="text-[10px] font-mono text-neutral-400 uppercase tracking-widest">
-            Available Inventory
-          </span>
-          <div className="mt-2 flex items-baseline gap-3">
-            <span className="text-3xl font-bold font-mono text-emerald-400">
-              {totalStock}
-            </span>
-            <span className="text-xs font-mono text-neutral-500">units in warehouse</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Recent Catalog Section */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-mono tracking-[0.16em] uppercase text-neutral-300">
-            Catalog Hardware ({totalProducts})
-          </h2>
-          <Link
-            href="/admin/products"
-            className="text-xs font-mono text-cyan-400 hover:underline inline-flex items-center gap-1"
-          >
-            <span>View All</span>
-            <ArrowRightIcon size={12} />
-          </Link>
-        </div>
-
-        {products.length === 0 ? (
-          <div className="text-center py-16 px-4 rounded-sm border border-dashed border-white/10 bg-white/[0.01]">
-            <p className="text-sm font-mono text-neutral-400 mb-2">
-              No products in database yet.
-            </p>
-            <p className="text-xs text-neutral-500 max-w-md mx-auto mb-6">
-              Create your first ambient lighting system or sync box to start populating your Light in Motion store.
-            </p>
-            <Link
-              href="/admin/products/new"
-              className="inline-flex items-center px-4 py-2 rounded-sm bg-cyan-500 text-neutral-950 text-xs font-mono uppercase font-bold tracking-widest hover:bg-cyan-400 transition-colors shadow-[0_0_15px_rgba(0,229,255,0.3)]"
+      {/* 2. Main Content Canvas */}
+      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+        {/* Top Header Bar matching user's reference screenshot */}
+        <header className="h-14 bg-white border-b border-neutral-200 px-6 flex items-center justify-between shrink-0">
+          {/* Left: Date Filter */}
+          <div className="flex items-center gap-2">
+            <select
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value)}
+              className="text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 px-3 py-1.5 rounded-md border border-neutral-300 outline-none cursor-pointer"
             >
-              + Create First Product
-            </Link>
+              <option value="Last 90 days">Last 90 days • All channels</option>
+              <option value="Last 30 days">Last 30 days</option>
+              <option value="Last 7 days">Last 7 days</option>
+              <option value="Today">Today</option>
+            </select>
           </div>
-        ) : (
-          <div className="border border-white/[0.08] rounded-sm overflow-hidden bg-white/[0.01]">
-            <div className="divide-y divide-white/[0.06]">
-              {products.slice(0, 5).map((prod) => {
-                const primaryVariant = prod.variants[0];
-                const price = primaryVariant ? primaryVariant.priceInPaisa : 0;
-                const compareAt = primaryVariant?.compareAtPriceInPaisa;
-                const imageMedia = prod.media.find((m) => m.mediaType === "IMAGE") || prod.media[0];
 
-                return (
+          {/* Right: Key Metrics Bar with sparkline icons */}
+          <div className="hidden lg:flex items-center gap-6 text-xs">
+            {/* Sessions */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-500">Sessions</span>
+              <span className="font-bold text-black">{metrics.sessions}</span>
+              <span className="text-neutral-400 text-[10px]">📈</span>
+            </div>
+
+            {/* Total Sales */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-500">Total sales</span>
+              <span className="font-bold text-black">₹{(metrics.totalSales / 1000).toFixed(1)}K</span>
+              <span className="text-neutral-400 text-[10px]">📈</span>
+            </div>
+
+            {/* Orders */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-500">Orders</span>
+              <span className="font-bold text-black">{metrics.totalOrdersCount}</span>
+              <span className="text-neutral-400 text-[10px]">📈</span>
+            </div>
+
+            {/* Conversion Rate */}
+            <div className="flex items-center gap-1.5">
+              <span className="text-neutral-500">Conversion rate</span>
+              <span className="font-bold text-black">{metrics.conversionRate}</span>
+              <span className="text-neutral-400 text-[10px]">📈</span>
+            </div>
+
+            {/* Live Visitors */}
+            <div className="flex items-center gap-1.5 pl-3 border-l border-neutral-200">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-ping" />
+              <span className="text-neutral-600 font-medium text-[11px]">Live visitors 1</span>
+            </div>
+          </div>
+        </header>
+
+        {/* Tab 1: Home View (Overview & Shopify Welcome) */}
+        {activeTab === "home" && (
+          <div className="p-6 sm:p-8 max-w-6xl mx-auto w-full space-y-8 animate-in fade-in duration-200">
+            {/* Greeting from Screenshot */}
+            <div className="text-center pt-4 pb-2 space-y-1">
+              <h1 className="text-2xl sm:text-3xl font-extrabold text-neutral-900 tracking-tight">
+                Hey there!
+              </h1>
+              <p className="text-lg text-neutral-600 font-medium">
+                Let&apos;s continue growing your business.
+              </p>
+            </div>
+
+            {/* Shopify Sidekick Prompt Box from Screenshot */}
+            <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-neutral-200 shadow-sm p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs text-neutral-400">
+                <span className="font-medium text-neutral-500">Work with Sidekick</span>
+                <div className="flex items-center gap-3">
+                  <span className="flex items-center gap-1 text-[11px] cursor-pointer hover:text-black">
+                    🕒 Recents
+                  </span>
+                  <span>+</span>
+                  <span>🎙️</span>
+                  <span>✨</span>
+                </div>
+              </div>
+              <input
+                type="text"
+                placeholder="Ask Sidekick to summarize yesterday's orders, draft email, or analyze top selling lighting kits..."
+                className="w-full text-xs sm:text-sm text-neutral-800 placeholder-neutral-400 outline-none bg-transparent"
+              />
+            </div>
+
+            {/* Quick Action Chips from Screenshot */}
+            <div className="flex items-center justify-center gap-3 flex-wrap">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("orders");
+                  setOrderStatusFilter("unfulfilled");
+                }}
+                className="bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-800 text-xs font-semibold px-4 py-2 rounded-full shadow-2xs flex items-center gap-2 cursor-pointer transition-all"
+              >
+                <span>Fulfill orders</span>
+                <span className="bg-neutral-200 text-neutral-800 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                  {metrics.unfulfilledCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab("orders");
+                  setOrderStatusFilter("cod");
+                }}
+                className="bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-800 text-xs font-semibold px-4 py-2 rounded-full shadow-2xs flex items-center gap-2 cursor-pointer transition-all"
+              >
+                <span>Capture payments (COD)</span>
+                <span className="bg-neutral-200 text-neutral-800 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                  {metrics.pendingPaymentCount}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setActiveTab("customers")}
+                className="bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-800 text-xs font-semibold px-4 py-2 rounded-full shadow-2xs flex items-center gap-2 cursor-pointer transition-all"
+              >
+                <span>Customer Directory</span>
+                <span className="bg-neutral-200 text-neutral-800 px-2 py-0.5 rounded-full text-[10px] font-bold">
+                  {customersList.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-800 text-xs font-semibold px-4 py-2 rounded-full shadow-2xs flex items-center gap-1.5 cursor-pointer transition-all"
+              >
+                <span>📥 Export Orders CSV</span>
+              </button>
+            </div>
+
+            {/* Metric Cards Row */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs font-medium text-neutral-500">Total Revenue</span>
+                <div className="text-2xl font-black text-black mt-1">₹{metrics.totalSales.toLocaleString("en-IN")}</div>
+                <span className="text-[11px] text-emerald-600 font-semibold">↗ +18.4% vs last period</span>
+              </div>
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs font-medium text-neutral-500">Total Orders</span>
+                <div className="text-2xl font-black text-black mt-1">{metrics.totalOrdersCount}</div>
+                <span className="text-[11px] text-emerald-600 font-semibold">↗ 100% processed</span>
+              </div>
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs font-medium text-neutral-500">Average Order Value</span>
+                <div className="text-2xl font-black text-black mt-1">₹{metrics.avgOrderValue.toLocaleString("en-IN")}</div>
+                <span className="text-[11px] text-neutral-500 font-medium">Standard cart size</span>
+              </div>
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs font-medium text-neutral-500">Online Store Conversion</span>
+                <div className="text-2xl font-black text-black mt-1">{metrics.conversionRate}</div>
+                <span className="text-[11px] text-emerald-600 font-semibold">↗ Top tier ambient gear</span>
+              </div>
+            </div>
+
+            {/* Recent Orders Card */}
+            <div className="bg-white rounded-2xl border border-neutral-200 shadow-2xs overflow-hidden">
+              <div className="p-4 px-6 border-b border-neutral-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-sm font-bold text-black">Recent Orders</h3>
+                  <p className="text-xs text-neutral-500">Live order stream synced with checkout</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("orders")}
+                  className="text-xs font-bold text-[#005bd3] hover:underline cursor-pointer"
+                >
+                  View all orders →
+                </button>
+              </div>
+
+              <div className="divide-y divide-neutral-100">
+                {orders.slice(0, 5).map((order) => (
                   <div
-                    key={prod.id}
-                    className="p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 hover:bg-white/[0.02] transition-colors"
+                    key={order.id}
+                    onClick={() => setSelectedOrder(order)}
+                    className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 cursor-pointer transition-colors"
                   >
                     <div className="flex items-center gap-4">
-                      <div className="w-14 h-14 rounded-sm bg-neutral-900 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
-                        {imageMedia?.url ? (
-                          <img
-                            src={imageMedia.url}
-                            alt={prod.name}
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <span className="text-[9px] font-mono text-neutral-600">NO IMG</span>
-                        )}
-                      </div>
-                      <div className="space-y-1">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-semibold text-white">
-                            {prod.name}
-                          </span>
-                          <span
-                            className={`px-1.5 py-0.5 rounded-xs text-[9px] font-mono uppercase ${
-                              prod.active
-                                ? "bg-emerald-500/10 border border-emerald-500/20 text-emerald-400"
-                                : "bg-neutral-500/10 border border-neutral-500/20 text-neutral-400"
-                            }`}
-                          >
-                            {prod.active ? "ACTIVE" : "DRAFT"}
-                          </span>
-                        </div>
-                        <p className="text-xs text-neutral-400 font-mono line-clamp-1">
-                          {prod.tagline || prod.description}
-                        </p>
+                      <span className="font-bold text-xs text-black">#{order.orderNumber}</span>
+                      <div>
+                        <h4 className="text-xs font-semibold text-neutral-900">
+                          {order.customer.firstName} {order.customer.lastName}
+                        </h4>
+                        <span className="text-[11px] text-neutral-500">
+                          {order.delivery.city}, {order.delivery.state} • {order.items.length} item(s)
+                        </span>
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between sm:justify-end gap-6 sm:gap-8 shrink-0">
-                      <div className="text-right">
-                        <span className="block text-xs font-mono font-semibold text-white">
-                          {formatINR(price)}
-                        </span>
-                        {compareAt && compareAt > price && (
-                          <span className="block text-[10px] font-mono text-neutral-500 line-through">
-                            {formatINR(compareAt)}
-                          </span>
-                        )}
-                      </div>
+                    <div className="flex items-center gap-4">
+                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                        order.payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                      }`}>
+                        {order.payment.status}
+                      </span>
+                      <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                        order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
+                          ? "bg-neutral-100 text-neutral-800"
+                          : "bg-amber-50 text-amber-700 border border-amber-200"
+                      }`}>
+                        {order.fulfillment.status}
+                      </span>
+                      <span className="text-xs font-black text-black min-w-[70px] text-right">
+                        ₹{order.total.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
 
-                      <div className="text-right font-mono text-xs">
-                        <span className="text-neutral-400">Stock: </span>
-                        <span
-                          className={
-                            (primaryVariant?.stockQuantity || 0) > 0
-                              ? "text-white font-medium"
-                              : "text-rose-400 font-medium"
-                          }
+        {/* Tab 2: Orders View (Full Table with Filters & Detail Modal) */}
+        {activeTab === "orders" && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
+            {/* Header with Title and Actions */}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+              <div>
+                <h1 className="text-xl font-bold text-black">Orders</h1>
+                <p className="text-xs text-neutral-500">Manage order fulfillment, customer deliveries, and receipts</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportCSV}
+                  className="bg-white hover:bg-neutral-50 text-neutral-700 font-semibold text-xs px-3.5 py-2 rounded-lg border border-neutral-300 shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>📥 Export</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={fetchOrders}
+                  className="bg-black hover:bg-neutral-800 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                >
+                  <span>↻ Refresh</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Filter Tabs & Search Bar */}
+            <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
+              <div className="p-3 border-b border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                {/* Filter Pills */}
+                <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => setOrderStatusFilter("all")}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                      orderStatusFilter === "all" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    }`}
+                  >
+                    All ({orders.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderStatusFilter("unfulfilled")}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                      orderStatusFilter === "unfulfilled" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    }`}
+                  >
+                    Unfulfilled ({metrics.unfulfilledCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderStatusFilter("paid")}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                      orderStatusFilter === "paid" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    }`}
+                  >
+                    Paid ({metrics.paidCount})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderStatusFilter("cod")}
+                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
+                      orderStatusFilter === "cod" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    }`}
+                  >
+                    Cash on Delivery ({metrics.pendingPaymentCount})
+                  </button>
+                </div>
+
+                {/* Search Box */}
+                <div className="relative w-full sm:w-64">
+                  <input
+                    type="text"
+                    placeholder="Filter orders..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    className="w-full text-xs bg-neutral-50 border border-neutral-300 rounded-lg pl-8 pr-3 py-1.5 outline-none focus:border-black text-black"
+                  />
+                  <svg className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <circle cx="11" cy="11" r="8" strokeWidth={2} />
+                    <line x1="21" y1="21" x2="16.65" y2="16.65" strokeWidth={2} />
+                  </svg>
+                </div>
+              </div>
+
+              {/* Orders Table */}
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-neutral-700">
+                  <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-500 font-semibold uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Order</th>
+                      <th className="py-3 px-4">Date</th>
+                      <th className="py-3 px-4">Customer</th>
+                      <th className="py-3 px-4">Destination</th>
+                      <th className="py-3 px-4">Payment</th>
+                      <th className="py-3 px-4">Fulfillment</th>
+                      <th className="py-3 px-4">Items</th>
+                      <th className="py-3 px-4 text-right">Total</th>
+                      <th className="py-3 px-4 text-center">Action</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {filteredOrders.length === 0 ? (
+                      <tr>
+                        <td colSpan={9} className="py-12 text-center text-neutral-400">
+                          No orders matching this filter.
+                        </td>
+                      </tr>
+                    ) : (
+                      filteredOrders.map((order) => (
+                        <tr
+                          key={order.id}
+                          className="hover:bg-neutral-50/80 transition-colors cursor-pointer group"
+                          onClick={() => setSelectedOrder(order)}
                         >
-                          {primaryVariant?.stockQuantity || 0}
+                          <td className="py-3.5 px-4 font-bold text-black group-hover:text-[#005bd3]">
+                            #{order.orderNumber}
+                            <span className="block text-[10px] text-neutral-400 font-mono">{order.id}</span>
+                          </td>
+                          <td className="py-3.5 px-4 text-neutral-600 whitespace-nowrap">
+                            {new Date(order.createdAt).toLocaleDateString("en-IN", {
+                              day: "numeric",
+                              month: "short",
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className="font-semibold text-black block">
+                              {order.customer.firstName} {order.customer.lastName}
+                            </span>
+                            <span className="text-[11px] text-neutral-500 block truncate max-w-[150px]">
+                              {order.customer.email}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-neutral-600">
+                            <span>{order.delivery.city}, {order.delivery.state}</span>
+                            <span className="block text-[10px] text-neutral-400 font-mono">{order.delivery.pinCode}</span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              order.payment.status === "Paid"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800"
+                            }`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${order.payment.status === "Paid" ? "bg-emerald-600" : "bg-amber-600"}`} />
+                              {order.payment.status} ({order.payment.method.toUpperCase()})
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4">
+                            <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                              order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
+                                ? "bg-neutral-100 text-neutral-800"
+                                : "bg-amber-50 text-amber-700 border border-amber-200"
+                            }`}>
+                              {order.fulfillment.status}
+                            </span>
+                          </td>
+                          <td className="py-3.5 px-4 text-neutral-600">
+                            {order.items.reduce((s, i) => s + i.quantity, 0)} items
+                          </td>
+                          <td className="py-3.5 px-4 text-right font-black text-black">
+                            ₹{order.total.toLocaleString("en-IN")}
+                          </td>
+                          <td className="py-3.5 px-4 text-center">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedOrder(order);
+                              }}
+                              className="text-xs text-[#005bd3] hover:underline font-semibold"
+                            >
+                              Details
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 3: Customers Directory */}
+        {activeTab === "customers" && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-xl font-bold text-black">Customers</h1>
+                <p className="text-xs text-neutral-500">All registered buyers and guest checkouts from your store</p>
+              </div>
+              <span className="text-xs font-bold bg-white border border-neutral-300 px-3 py-1.5 rounded-lg shadow-2xs">
+                Total: {customersList.length} Customers
+              </span>
+            </div>
+
+            <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs text-neutral-700">
+                  <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-500 font-semibold uppercase text-[10px] tracking-wider">
+                    <tr>
+                      <th className="py-3 px-4">Customer Name</th>
+                      <th className="py-3 px-4">Email</th>
+                      <th className="py-3 px-4">Phone</th>
+                      <th className="py-3 px-4">Location</th>
+                      <th className="py-3 px-4 text-center">Orders</th>
+                      <th className="py-3 px-4 text-right">Total Spent</th>
+                      <th className="py-3 px-4 text-right">Last Order</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-neutral-100">
+                    {customersList.map((c, i) => (
+                      <tr key={i} className="hover:bg-neutral-50/80 transition-colors">
+                        <td className="py-3.5 px-4 font-bold text-black flex items-center gap-2.5">
+                          <div className="w-7 h-7 rounded-full bg-neutral-200 text-neutral-700 flex items-center justify-center font-bold text-xs uppercase">
+                            {c.name.charAt(0) || "C"}
+                          </div>
+                          <span>{c.name}</span>
+                        </td>
+                        <td className="py-3.5 px-4 text-neutral-600">{c.email}</td>
+                        <td className="py-3.5 px-4 text-neutral-600 font-mono">{c.phone}</td>
+                        <td className="py-3.5 px-4 text-neutral-600">{c.city}, {c.state}</td>
+                        <td className="py-3.5 px-4 text-center font-bold text-black">{c.ordersCount}</td>
+                        <td className="py-3.5 px-4 text-right font-black text-black">₹{c.totalSpent.toLocaleString("en-IN")}</td>
+                        <td className="py-3.5 px-4 text-right text-neutral-500">
+                          {new Date(c.lastOrderDate).toLocaleDateString("en-IN", { month: "short", day: "numeric" })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 4: Analytics View */}
+        {activeTab === "analytics" && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
+            <div>
+              <h1 className="text-xl font-bold text-black">Analytics Overview</h1>
+              <p className="text-xs text-neutral-500">Live sales performance, regional demand, and conversion metrics</p>
+            </div>
+
+            {/* Top Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs text-neutral-500 font-medium">Total Gross Sales</span>
+                <div className="text-2xl font-black text-black mt-1">₹{metrics.totalSales.toLocaleString("en-IN")}</div>
+                <span className="text-[11px] text-emerald-600 font-semibold">↑ +14.2% this month</span>
+              </div>
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs text-neutral-500 font-medium">Online Store Sessions</span>
+                <div className="text-2xl font-black text-black mt-1">{metrics.sessions}</div>
+                <span className="text-[11px] text-neutral-500 font-medium">Direct & Instagram Reels</span>
+              </div>
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs text-neutral-500 font-medium">Conversion Rate</span>
+                <div className="text-2xl font-black text-black mt-1">{metrics.conversionRate}</div>
+                <span className="text-[11px] text-emerald-600 font-semibold">Healthy direct purchase rate</span>
+              </div>
+              <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
+                <span className="text-xs text-neutral-500 font-medium">Average Order Value</span>
+                <div className="text-2xl font-black text-black mt-1">₹{metrics.avgOrderValue.toLocaleString("en-IN")}</div>
+                <span className="text-[11px] text-neutral-500 font-medium">Cross-sell bundle rate high</span>
+              </div>
+            </div>
+
+            {/* Sales by State Breakdown */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
+                <h3 className="text-sm font-bold text-black">Top Demand by Region (India)</h3>
+                <div className="space-y-3">
+                  {[
+                    { state: "Maharashtra (Mumbai/Pune)", share: 28, revenue: "₹38,200" },
+                    { state: "Karnataka (Bengaluru)", share: 24, revenue: "₹32,100" },
+                    { state: "Delhi NCR (Gurgaon/Noida)", share: 22, revenue: "₹29,800" },
+                    { state: "Telangana (Hyderabad)", share: 14, revenue: "₹18,500" },
+                    { state: "West Bengal & Others", share: 12, revenue: "₹16,000" },
+                  ].map((item, idx) => (
+                    <div key={idx} className="space-y-1 text-xs">
+                      <div className="flex justify-between font-semibold">
+                        <span className="text-neutral-800">{item.state}</span>
+                        <span className="text-black font-bold">{item.revenue} ({item.share}%)</span>
+                      </div>
+                      <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
+                        <div className="h-full bg-black rounded-full" style={{ width: `${item.share}%` }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Top Selling Products */}
+              <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
+                <h3 className="text-sm font-bold text-black">Top Selling Ambient Lighting</h3>
+                <div className="space-y-3">
+                  {[
+                    { title: "LightinMotion Monitor Backlight", units: 48, revenue: "₹76,752" },
+                    { title: "TV Backlight HDMI Sync Kit", units: 26, revenue: "₹64,974" },
+                    { title: "Monitor Bar Lights (Pair)", units: 19, revenue: "₹37,981" },
+                    { title: "Cloud Lights Ambience", units: 8, revenue: "₹23,992" },
+                  ].map((item, idx) => (
+                    <div key={idx} className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100 text-xs">
+                      <div>
+                        <span className="font-bold text-black block">{item.title}</span>
+                        <span className="text-neutral-500 text-[11px]">{item.units} units sold</span>
+                      </div>
+                      <span className="font-black text-black">{item.revenue}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 5: Products Catalog View */}
+        {activeTab === "products" && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-xl font-bold text-black">Products</h1>
+                <p className="text-xs text-neutral-500">Manage catalog hardware, variants, and pricing</p>
+              </div>
+              <Link
+                href="/store"
+                target="_blank"
+                className="bg-black hover:bg-neutral-800 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow-2xs"
+              >
+                View in Store
+              </Link>
+            </div>
+
+            <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
+              <div className="divide-y divide-neutral-100">
+                {Object.values(PRODUCT_CATALOG).map((p) => (
+                  <div key={p.id} className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 transition-colors">
+                    <div className="flex items-center gap-4">
+                      <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
+                        <Image src={p.images[0]} alt={p.title} fill className="object-cover" />
+                      </div>
+                      <div>
+                        <h4 className="text-xs font-bold text-black">{p.title}</h4>
+                        <span className="text-[11px] text-neutral-500 font-mono">
+                          {p.variants.length} variant(s) • Base ₹{p.basePriceInINR}
                         </span>
                       </div>
-
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-bold">
+                        Active
+                      </span>
                       <Link
-                        href={`/admin/products/${prod.id}/edit`}
-                        className="px-3 py-1.5 rounded-sm bg-white/[0.05] hover:bg-white/[0.1] border border-white/10 text-xs font-mono text-cyan-400 uppercase tracking-wider transition-colors"
+                        href={`/products/${p.slug}`}
+                        target="_blank"
+                        className="text-xs text-[#005bd3] hover:underline font-semibold"
                       >
-                        Edit
+                        Preview ↗
                       </Link>
                     </div>
                   </div>
-                );
-              })}
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Tab 6: Discounts View */}
+        {activeTab === "discounts" && (
+          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
+            <div>
+              <h1 className="text-xl font-bold text-black">Discount Coupons</h1>
+              <p className="text-xs text-neutral-500">Active promotional codes valid at checkout</p>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              {[
+                { code: "LIGHT10", discount: "10% OFF", desc: "Official launch coupon on all cart sizes", used: "38 times" },
+                { code: "DIWALI10", discount: "10% OFF", desc: "Diwali festival ambient kit special deal", used: "24 times" },
+                { code: "WELCOME10", discount: "10% OFF", desc: "New customer first lighting order", used: "19 times" },
+              ].map((c) => (
+                <div key={c.code} className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs space-y-2">
+                  <div className="flex justify-between items-baseline">
+                    <span className="font-mono font-black text-sm text-black bg-neutral-100 px-2 py-1 rounded border border-neutral-300">
+                      {c.code}
+                    </span>
+                    <span className="text-xs font-bold text-emerald-600">{c.discount}</span>
+                  </div>
+                  <p className="text-xs text-neutral-600">{c.desc}</p>
+                  <span className="text-[11px] text-neutral-400 block pt-1">Used {c.used}</span>
+                </div>
+              ))}
             </div>
           </div>
         )}
       </div>
+
+      {/* 3. Order Details Slide-out Drawer */}
+      {selectedOrder && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
+          <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200 text-black">
+            {/* Drawer Header */}
+            <div className="p-5 px-6 border-b border-neutral-200 flex items-center justify-between shrink-0 bg-neutral-50">
+              <div className="flex items-center gap-3">
+                <h3 className="text-base font-extrabold text-black">
+                  Order #{selectedOrder.orderNumber}
+                </h3>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  selectedOrder.payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
+                }`}>
+                  {selectedOrder.payment.status}
+                </span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                  selectedOrder.fulfillment.status === "Fulfilled" ? "bg-neutral-100 text-neutral-800" : "bg-amber-50 text-amber-700 border border-amber-200"
+                }`}>
+                  {selectedOrder.fulfillment.status}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrder(null)}
+                className="w-8 h-8 rounded-full bg-neutral-200 hover:bg-neutral-300 flex items-center justify-center text-neutral-600 hover:text-black font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Drawer Body */}
+            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
+              {/* Customer & Delivery Card */}
+              <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 space-y-3">
+                <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Customer & Delivery Info</h4>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <span className="text-neutral-500 block">Name</span>
+                    <span className="font-semibold text-black">{selectedOrder.customer.firstName} {selectedOrder.customer.lastName}</span>
+                  </div>
+                  <div>
+                    <span className="text-neutral-500 block">Contact Phone</span>
+                    <span className="font-semibold text-black font-mono">{selectedOrder.customer.phone}</span>
+                  </div>
+                  <div>
+                    <span className="text-neutral-500 block">Email Address</span>
+                    <span className="font-semibold text-black">{selectedOrder.customer.email}</span>
+                  </div>
+                  <div>
+                    <span className="text-neutral-500 block">Payment Method</span>
+                    <span className="font-semibold text-black uppercase">{selectedOrder.payment.method}</span>
+                  </div>
+                </div>
+
+                <div className="pt-2 border-t border-neutral-200">
+                  <span className="text-neutral-500 block">Shipping Address:</span>
+                  <p className="font-medium text-black mt-0.5 leading-relaxed">
+                    {selectedOrder.delivery.address}
+                    {selectedOrder.delivery.apartment ? `, ${selectedOrder.delivery.apartment}` : ""}, <br />
+                    {selectedOrder.delivery.city}, {selectedOrder.delivery.state} – <span className="font-mono font-bold">{selectedOrder.delivery.pinCode}</span>, {selectedOrder.delivery.country}
+                  </p>
+                </div>
+              </div>
+
+              {/* Ordered Items List */}
+              <div className="space-y-3">
+                <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Items Ordered</h4>
+                <div className="divide-y divide-neutral-200 border border-neutral-200 rounded-xl overflow-hidden">
+                  {selectedOrder.items.map((item, idx) => (
+                    <div key={idx} className="p-3.5 flex items-center justify-between bg-white">
+                      <div className="flex items-center gap-3">
+                        <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
+                          <Image src={item.image} alt={item.title} fill className="object-cover" />
+                        </div>
+                        <div>
+                          <span className="font-bold text-black block">{item.title}</span>
+                          <span className="text-[11px] text-neutral-500">{item.variantName}</span>
+                          <span className="text-[11px] text-neutral-600 block mt-0.5">Qty: {item.quantity} × ₹{item.price}</span>
+                        </div>
+                      </div>
+                      <span className="font-black text-black">
+                        ₹{(item.price * item.quantity).toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              {/* Financial Breakdown */}
+              <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 space-y-2">
+                <div className="flex justify-between text-neutral-600">
+                  <span>Subtotal</span>
+                  <span>₹{selectedOrder.subtotal.toLocaleString("en-IN")}</span>
+                </div>
+                {selectedOrder.discount > 0 && (
+                  <div className="flex justify-between text-emerald-700 font-semibold">
+                    <span>Discount {selectedOrder.discountCode ? `(${selectedOrder.discountCode})` : ""}</span>
+                    <span>-₹{selectedOrder.discount.toLocaleString("en-IN")}</span>
+                  </div>
+                )}
+                <div className="flex justify-between text-neutral-600">
+                  <span>Shipping (Express Doorstep)</span>
+                  <span className="text-emerald-700 font-bold">FREE</span>
+                </div>
+                <div className="border-t border-neutral-200 pt-2 flex justify-between font-black text-sm text-black">
+                  <span>Total Amount</span>
+                  <span>₹{selectedOrder.total.toLocaleString("en-IN")}</span>
+                </div>
+              </div>
+
+              {/* Fulfillment Actions */}
+              <div className="space-y-3 pt-2">
+                <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Fulfillment & Operations</h4>
+
+                {selectedOrder.fulfillment.status === "Unfulfilled" ? (
+                  <div className="space-y-2">
+                    {!isUpdatingTracking ? (
+                      <button
+                        type="button"
+                        onClick={() => setIsUpdatingTracking(true)}
+                        className="w-full bg-[#008060] hover:bg-[#007054] text-white font-bold py-3 rounded-xl shadow-xs transition-colors cursor-pointer text-center text-xs"
+                      >
+                        ✓ Mark as Fulfilled & Add Courier
+                      </button>
+                    ) : (
+                      <div className="p-4 bg-neutral-100 rounded-xl space-y-3 border border-neutral-300">
+                        <span className="font-bold text-black block">Dispatch Package</span>
+                        <div className="space-y-2">
+                          <select
+                            value={trackingCarrier}
+                            onChange={(e) => setTrackingCarrier(e.target.value)}
+                            className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
+                          >
+                            <option value="BlueDart Express">BlueDart Express</option>
+                            <option value="Delhivery Surface">Delhivery Surface</option>
+                            <option value="DTDC Air">DTDC Air</option>
+                            <option value="Shadowfax">Shadowfax</option>
+                          </select>
+                          <input
+                            type="text"
+                            placeholder="Tracking / AWB Number (e.g. BLD-849102)"
+                            value={trackingNumber}
+                            onChange={(e) => setTrackingNumber(e.target.value)}
+                            className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
+                          />
+                        </div>
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              handleUpdateOrderStatus(selectedOrder.id, {
+                                fulfillmentStatus: "Fulfilled",
+                                carrier: trackingCarrier,
+                                trackingNumber: trackingNumber || `AWB-${Math.floor(100000 + Math.random() * 900000)}`,
+                              })
+                            }
+                            className="flex-1 bg-black text-white py-2 rounded text-xs font-bold cursor-pointer"
+                          >
+                            Confirm Dispatch
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setIsUpdatingTracking(false)}
+                            className="px-3 py-2 bg-neutral-200 text-neutral-700 rounded text-xs cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 space-y-1">
+                    <span className="font-bold block">✓ Package Dispatched</span>
+                    <p className="text-[11px]">
+                      Carrier: {selectedOrder.fulfillment.carrier || "BlueDart Express"} • Tracking: <span className="font-mono font-bold">{selectedOrder.fulfillment.trackingNumber || "BLD-849102"}</span>
+                    </p>
+                  </div>
+                )}
+
+                {/* COD Payment Capture button */}
+                {selectedOrder.payment.status === "Pending" && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUpdateOrderStatus(selectedOrder.id, {
+                        paymentStatus: "Paid",
+                      })
+                    }
+                    className="w-full bg-black hover:bg-neutral-800 text-white font-bold py-2.5 rounded-xl cursor-pointer text-xs"
+                  >
+                    💵 Mark Cash on Delivery as Paid
+                  </button>
+                )}
+
+                {/* Print Packing Slip */}
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="w-full border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 font-semibold py-2.5 rounded-xl cursor-pointer text-xs"
+                >
+                  🖨️ Print Packing Slip / Invoice
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
