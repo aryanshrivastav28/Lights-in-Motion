@@ -371,6 +371,21 @@ export default function CheckoutPage() {
 
   const finalTotal = Math.max(0, cartTotal - appliedDiscount);
 
+  // Dynamically inject Razorpay Checkout SDK script
+  const loadRazorpayScript = (): Promise<boolean> => {
+    return new Promise((resolve) => {
+      if (typeof window !== "undefined" && (window as any).Razorpay) {
+        resolve(true);
+        return;
+      }
+      const script = document.createElement("script");
+      script.src = "https://checkout.razorpay.com/v1/checkout.js";
+      script.onload = () => resolve(true);
+      script.onerror = () => resolve(false);
+      document.body.appendChild(script);
+    });
+  };
+
   const handleSubmitOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !firstName || !address || !city || !pinCode || !phone) {
@@ -381,40 +396,181 @@ export default function CheckoutPage() {
     setFormError(null);
     setIsSubmitting(true);
 
+    // Flow 1: Cash on Delivery (COD)
+    if (paymentMethod === "cod") {
+      try {
+        const res = await fetch("/api/order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contact: { email, emailOffers },
+            delivery: { country, firstName, lastName, address, apartment, city, state, pinCode, phone },
+            paymentMethod: "cod",
+            paymentDetails: { status: "Pending" },
+            billingAddress: billingSame ? "Same as shipping" : diffBilling,
+            items: cart,
+            subtotal: cartTotal,
+            discount: appliedDiscount,
+            total: finalTotal,
+            discountCode,
+          }),
+        });
+
+        const data = await res.json();
+        if (data.success) {
+          setOrderConfirmed({
+            orderId: data.orderId,
+            name: `${firstName} ${lastName}`.trim(),
+            email,
+            total: finalTotal,
+            paymentMethod: "cod",
+            address: `${address}, ${city}, ${state} - ${pinCode}`,
+          });
+          clearCart();
+        } else {
+          setFormError(data.error || "Order could not be processed. Please try again.");
+        }
+      } catch {
+        setFormError("Network connection error. Please try again.");
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
+
+    // Flow 2: Razorpay Secure Payment (UPI, Cards, NetBanking, Wallets)
     try {
-      const res = await fetch("/api/order", {
+      // 1. Ensure Razorpay Checkout SDK is loaded
+      const scriptLoaded = await loadRazorpayScript();
+      if (!scriptLoaded) {
+        setFormError("Could not load Razorpay payment gateway. Please check your internet connection.");
+        setIsSubmitting(false);
+        return;
+      }
+
+      // 2. Create order on server via Razorpay API
+      const orderCreateRes = await fetch("/api/razorpay/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contact: { email, emailOffers },
-          delivery: { country, firstName, lastName, address, apartment, city, state, pinCode, phone },
-          paymentMethod,
-          billingAddress: billingSame ? "Same as shipping" : diffBilling,
-          items: cart,
-          subtotal: cartTotal,
-          discount: appliedDiscount,
-          total: finalTotal,
-          discountCode,
+          amount: finalTotal,
+          customerEmail: email,
+          customerPhone: phone,
+          notes: {
+            customerName: `${firstName} ${lastName}`.trim(),
+            city,
+            state,
+            pinCode,
+          },
         }),
       });
 
-      const data = await res.json();
-      if (data.success) {
-        setOrderConfirmed({
-          orderId: data.orderId,
-          name: `${firstName} ${lastName}`.trim(),
-          email,
-          total: finalTotal,
-          paymentMethod,
-          address: `${address}, ${city}, ${state} - ${pinCode}`,
-        });
-        clearCart();
-      } else {
-        setFormError(data.error || "Order could not be processed. Please try again.");
+      const orderCreateData = await orderCreateRes.json();
+      if (!orderCreateData.success || !orderCreateData.order) {
+        setFormError(orderCreateData.error || "Could not initialize payment with Razorpay. Please try again.");
+        setIsSubmitting(false);
+        return;
       }
-    } catch {
-      setFormError("Network connection error. Please try again.");
-    } finally {
+
+      // 3. Launch Razorpay Checkout Modal
+      const options = {
+        key: orderCreateData.keyId,
+        amount: orderCreateData.order.amount,
+        currency: orderCreateData.order.currency || "INR",
+        name: "LIGHTINMOTION",
+        description: "Official Ambient Lighting Gear",
+        image: "/icon.svg",
+        order_id: orderCreateData.order.id,
+        prefill: {
+          name: `${firstName} ${lastName}`.trim(),
+          email: email,
+          contact: phone,
+        },
+        theme: {
+          color: "#000000",
+        },
+        modal: {
+          ondismiss: () => {
+            setIsSubmitting(false);
+          },
+        },
+        handler: async (response: {
+          razorpay_payment_id: string;
+          razorpay_order_id: string;
+          razorpay_signature: string;
+        }) => {
+          try {
+            // 4. Verify HMAC SHA-256 signature on server
+            const verifyRes = await fetch("/api/razorpay/verify", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                razorpayOrderId: response.razorpay_order_id,
+                razorpayPaymentId: response.razorpay_payment_id,
+                razorpaySignature: response.razorpay_signature,
+              }),
+            });
+
+            const verifyData = await verifyRes.json();
+            if (!verifyData.success || !verifyData.verified) {
+              setFormError("Payment signature verification failed. Please contact support with payment ID: " + response.razorpay_payment_id);
+              setIsSubmitting(false);
+              return;
+            }
+
+            // 5. Store completed order in database with Paid status & real transaction ID
+            const orderRes = await fetch("/api/order", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                contact: { email, emailOffers },
+                delivery: { country, firstName, lastName, address, apartment, city, state, pinCode, phone },
+                paymentMethod: "razorpay",
+                paymentDetails: {
+                  transactionId: response.razorpay_payment_id,
+                  razorpayOrderId: response.razorpay_order_id,
+                  status: "Paid",
+                },
+                billingAddress: billingSame ? "Same as shipping" : diffBilling,
+                items: cart,
+                subtotal: cartTotal,
+                discount: appliedDiscount,
+                total: finalTotal,
+                discountCode,
+              }),
+            });
+
+            const orderData = await orderRes.json();
+            if (orderData.success) {
+              setOrderConfirmed({
+                orderId: orderData.orderId,
+                name: `${firstName} ${lastName}`.trim(),
+                email,
+                total: finalTotal,
+                paymentMethod: "razorpay",
+                address: `${address}, ${city}, ${state} - ${pinCode}`,
+              });
+              clearCart();
+            } else {
+              setFormError("Payment received but order record creation failed. Contact support with payment ID: " + response.razorpay_payment_id);
+            }
+          } catch {
+            setFormError("Network error while recording payment. Contact support with payment ID: " + response.razorpay_payment_id);
+          } finally {
+            setIsSubmitting(false);
+          }
+        },
+      };
+
+      const razorpayInstance = new (window as any).Razorpay(options);
+      razorpayInstance.on("payment.failed", (res: any) => {
+        setFormError(`Payment failed: ${res.error?.description || "Transaction was declined."}`);
+        setIsSubmitting(false);
+      });
+
+      razorpayInstance.open();
+    } catch (err: any) {
+      setFormError(err?.message || "An unexpected error occurred while launching Razorpay.");
       setIsSubmitting(false);
     }
   };

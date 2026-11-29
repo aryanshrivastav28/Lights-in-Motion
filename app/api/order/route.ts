@@ -18,7 +18,7 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { contact, delivery, paymentMethod, items, subtotal, discount, total, discountCode } = body;
+    const { contact, delivery, paymentMethod, items, subtotal, discount, total, discountCode, paymentDetails } = body;
 
     const orderId = `LIM-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -41,8 +41,8 @@ export async function POST(req: NextRequest) {
       },
       payment: {
         method: paymentMethod || "razorpay",
-        status: paymentMethod === "razorpay" ? "Paid" : "Pending",
-        transactionId: paymentMethod === "razorpay" ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}` : undefined,
+        status: paymentDetails?.status || (paymentMethod === "razorpay" ? "Paid" : "Pending"),
+        transactionId: paymentDetails?.transactionId || (paymentMethod === "razorpay" ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}` : undefined),
       },
       fulfillment: {
         status: "Unfulfilled",
