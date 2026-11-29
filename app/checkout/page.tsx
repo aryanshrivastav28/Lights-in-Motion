@@ -597,70 +597,131 @@ export default function CheckoutPage() {
   };
 
   // ==============================================================
-  // ORDER CONFIRMED SCREEN
+  // ORDER CONFIRMED SCREEN — "THE GOLDEN SOCIETY" / CINEMATIC LUXURY THEME
   // ==============================================================
   if (orderConfirmed) {
     return (
-      <div className="min-h-screen bg-white font-sans text-black py-16 px-4 sm:px-6">
-        <div className="max-w-2xl mx-auto space-y-8">
-          <Link href="/" className="inline-block">
-            <span className="text-2xl font-black tracking-tight text-black">LIGHTINMOTION</span>
-          </Link>
+      <div
+        className="min-h-screen relative font-sans text-[#FAF7F0] py-12 sm:py-20 px-4 sm:px-6 flex flex-col items-center justify-center overflow-hidden bg-[#12160F]"
+        style={{
+          backgroundImage: "radial-gradient(ellipse at 50% 15%, rgba(142, 133, 90, 0.32) 0%, rgba(20, 25, 18, 0.88) 60%, #0d110a 100%), url('/images/thankyou-bg.jpg')",
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+          backgroundAttachment: "fixed",
+        }}
+      >
+        {/* Subtle Ambient Darkness Overlay */}
+        <div className="absolute inset-0 bg-black/45 backdrop-blur-[1px] pointer-events-none" />
 
-          <div className="bg-neutral-50 rounded-2xl p-6 sm:p-8 border border-neutral-200 space-y-6">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xl font-bold">
-                ✓
+        <div className="relative z-10 w-full max-w-2xl mx-auto space-y-8 animate-in fade-in zoom-in-95 duration-500">
+          {/* Header Brand & Society Tag matching Golden Society reference */}
+          <div className="text-center space-y-2">
+            <Link href="/" className="inline-block group">
+              <span className="text-xl sm:text-2xl font-black tracking-[0.25em] text-[#E8D8B0] group-hover:text-white transition-colors uppercase">
+                LIGHTINMOTION
+              </span>
+            </Link>
+            <div className="flex items-center justify-center gap-3 pt-1">
+              <span className="h-[1px] w-12 bg-gradient-to-r from-transparent to-[#C5B382]/60" />
+              <span className="text-[10px] sm:text-[11px] font-serif uppercase tracking-[0.4em] text-[#C5B382]/90">
+                Enter The Society
+              </span>
+              <span className="h-[1px] w-12 bg-gradient-to-l from-transparent to-[#C5B382]/60" />
+            </div>
+          </div>
+
+          {/* Luxury Editorial Confirmation Card */}
+          <div className="relative bg-[#141811]/90 backdrop-blur-xl rounded-3xl p-6 sm:p-10 border border-[#C5B382]/35 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.85),0_0_40px_rgba(197,179,130,0.12)] space-y-8">
+            {/* Top Stamp / Badge */}
+            <div className="text-center space-y-3 pb-6 border-b border-[#C5B382]/20">
+              <div className="inline-flex items-center justify-center w-14 h-14 rounded-full border border-[#D4AF37]/50 bg-[#1e2419] text-[#E8D8B0] shadow-[0_0_20px_rgba(212,175,55,0.25)] mx-auto">
+                <svg className="w-6 h-6 stroke-[#E8D8B0]" fill="none" strokeWidth={2.2} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+                </svg>
               </div>
+
               <div>
-                <span className="text-xs font-mono text-neutral-500 uppercase">Order Confirmed</span>
-                <h1 className="text-2xl font-black text-black">Thank you, {orderConfirmed.name}!</h1>
+                <span className="inline-block text-[10px] sm:text-[11px] font-serif uppercase tracking-[0.35em] text-[#C5B382] font-semibold">
+                  Official Society Receipt • Order Confirmed
+                </span>
+                <h1 className="text-3xl sm:text-4xl font-serif text-[#FAF7F0] font-normal tracking-tight pt-1">
+                  Thank you, <span className="italic text-[#E8D8B0]">{orderConfirmed.name}</span>!
+                </h1>
               </div>
             </div>
 
-            <div className="border-t border-b border-neutral-200 py-4 space-y-2 text-sm">
-              <div className="flex justify-between">
-                <span className="text-neutral-500">Order Number</span>
-                <span className="font-mono font-bold text-black">{orderConfirmed.orderId}</span>
+            {/* Order Specification Ledger */}
+            <div className="space-y-3 text-xs sm:text-sm font-sans divide-y divide-[#C5B382]/15">
+              <div className="flex justify-between items-center py-2 text-[#D2C9B8]">
+                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium">Order Number</span>
+                <span className="font-mono font-bold text-[#FAF7F0] bg-white/5 border border-white/10 px-2.5 py-1 rounded-md tracking-wider">
+                  {orderConfirmed.orderId}
+                </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-500">Confirmation Sent To</span>
-                <span className="font-semibold text-black">{orderConfirmed.email}</span>
+
+              <div className="flex justify-between items-center py-2 text-[#D2C9B8]">
+                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium">Confirmation Sent To</span>
+                <span className="font-medium text-[#FAF7F0]">{orderConfirmed.email}</span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-500">Payment Option</span>
-                <span className="font-semibold text-black">
+
+              <div className="flex justify-between items-center py-2 text-[#D2C9B8]">
+                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium">Payment Option</span>
+                <span className="inline-flex items-center gap-1.5 font-medium text-[#E8D8B0]">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                   {orderConfirmed.paymentMethod === "razorpay" ? "Razorpay Secure (Prepaid)" : "Cash on Delivery (COD)"}
                 </span>
               </div>
-              <div className="flex justify-between">
-                <span className="text-neutral-500">Shipping Address</span>
-                <span className="font-semibold text-black text-right max-w-xs">{orderConfirmed.address}</span>
+
+              <div className="flex justify-between items-start py-2 text-[#D2C9B8] gap-4">
+                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium shrink-0 pt-0.5">Shipping Address</span>
+                <span className="font-normal text-[#FAF7F0] text-right text-xs leading-relaxed max-w-xs">
+                  {orderConfirmed.address}
+                </span>
               </div>
-              <div className="flex justify-between pt-2 border-t border-neutral-200 text-base font-black">
-                <span>Total Amount</span>
-                <span className="text-black">{formatPrice(orderConfirmed.total)}</span>
+
+              <div className="flex justify-between items-baseline pt-4 text-base sm:text-lg">
+                <span className="font-serif tracking-wider uppercase text-xs sm:text-sm text-[#C5B382] font-semibold">
+                  Total Amount
+                </span>
+                <span className="text-2xl sm:text-3xl font-serif font-bold text-[#FFFFFF] tracking-tight">
+                  {formatPrice(orderConfirmed.total)}
+                </span>
               </div>
             </div>
 
-            <p className="text-xs text-neutral-600 leading-relaxed">
-              Your ambient lighting hardware is being bench-tested at our Bengaluru facility. We will send courier dispatch and live tracking updates directly to your email and WhatsApp.
-            </p>
+            {/* Editorial Note */}
+            <div className="p-4 rounded-2xl bg-black/40 border border-[#C5B382]/20 space-y-1">
+              <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-[#C5B382] font-serif font-bold">
+                <span>✦</span>
+                <span>Bench-Testing & White-Glove Dispatch</span>
+              </div>
+              <p className="text-xs text-[#C5B89A] leading-relaxed">
+                Your cinema-grade ambient lighting hardware is currently queued for custom bench-testing at our facility. Real-time courier dispatch and live tracking updates will be beamed directly to your email and WhatsApp.
+              </p>
+            </div>
 
+            {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <Link
                 href="/policy/shipping"
-                className="flex-1 text-center py-3 px-4 rounded-xl bg-black text-white text-xs font-bold hover:bg-neutral-800 transition-colors"
+                className="flex-1 text-center py-3.5 px-6 rounded-xl bg-[#C5B382] hover:bg-[#D4C394] text-[#12160F] text-xs font-serif uppercase tracking-[0.2em] font-bold shadow-lg hover:shadow-[#C5B382]/25 transition-all cursor-pointer"
               >
                 Track Live Order Status
               </Link>
               <Link
                 href="/store"
-                className="flex-1 text-center py-3 px-4 rounded-xl bg-white border border-neutral-300 text-black text-xs font-bold hover:bg-neutral-100 transition-colors"
+                className="flex-1 text-center py-3.5 px-6 rounded-xl bg-white/5 hover:bg-white/10 border border-[#C5B382]/35 text-[#E8D8B0] text-xs font-serif uppercase tracking-[0.2em] font-semibold transition-all cursor-pointer"
               >
                 Continue Browsing Store
               </Link>
             </div>
+          </div>
+
+          {/* Elegant Footer Signature */}
+          <div className="text-center pt-2">
+            <p className="text-[10px] font-serif uppercase tracking-[0.45em] text-[#8E8570]">
+              The Golden Society • Light in Motion
+            </p>
           </div>
         </div>
       </div>
