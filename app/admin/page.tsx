@@ -434,11 +434,15 @@ export default function ShopifyAdminDashboard() {
         {/* Top Brand Header */}
         <div className="h-14 px-4 flex items-center justify-between border-b border-white/10">
           <Link href="/admin" className="flex items-center gap-2.5">
-            {/* Shopify Green Bag Icon */}
-            <div className="w-7 h-7 rounded-lg bg-[#008060] flex items-center justify-center text-white font-bold text-xs shadow-xs">
-              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
-                <path d="M19.5 7.5h-3a4.5 4.5 0 00-9 0h-3l-2 14h19l-2-14zm-7.5-3a3 3 0 013 3h-6a3 3 0 013-3z" />
-              </svg>
+            {/* Website Brand Logo matching reference */}
+            <div className="relative w-8 h-8 rounded-lg bg-black/80 border border-white/20 overflow-hidden flex items-center justify-center shadow-xs shrink-0">
+              <Image
+                src="/logo.png"
+                alt="Light in Motion Logo"
+                fill
+                className="object-contain p-1"
+                priority
+              />
             </div>
             <div className="flex flex-col">
               <span className="text-xs font-black text-white uppercase tracking-wider">LIGHTINMOTION</span>
