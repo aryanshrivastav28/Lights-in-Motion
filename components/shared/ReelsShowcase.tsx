@@ -316,14 +316,26 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
               className="absolute inset-0 w-full h-full object-contain bg-black cursor-pointer"
             />
 
-            {/* Top Bar with Audio Controls */}
-            <div className="relative z-20 flex items-center justify-end p-4 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+            {/* Top Bar with Close Button & Audio Controls */}
+            <div className="relative z-20 flex items-center justify-between p-3.5 sm:p-4 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
+              {/* Prominent Cross Button to close video and return to home page */}
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeReelModal();
+                }}
+                aria-label="Close video and return to home page"
+                className="w-10 h-10 rounded-full bg-white text-black hover:bg-neutral-200 border border-black/20 flex items-center justify-center text-lg font-black transition-all active:scale-90 cursor-pointer shadow-2xl hover:scale-105"
+              >
+                ✕
+              </button>
 
               {/* Sound / Unmute Button (User explicitly wanted audio!) */}
               <button
                 type="button"
                 onClick={() => setIsMuted(!isMuted)}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-full bg-black/60 hover:bg-black/90 border border-white/30 text-xs font-bold text-white transition-colors cursor-pointer shadow-lg"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/90 border border-white/30 text-xs font-bold text-white transition-colors cursor-pointer shadow-lg"
               >
                 {isMuted ? (
                   <>
