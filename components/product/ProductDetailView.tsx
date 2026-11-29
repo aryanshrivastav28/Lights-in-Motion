@@ -22,7 +22,7 @@ interface ProductDetailViewProps {
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product }) => {
   const router = useRouter();
   const { t, formatPrice } = useLocalization();
-  const { addToCart, openCart } = useCart();
+  const { addToCart, openCart, closeCart } = useCart();
 
   // Active Variant & Price
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(
@@ -95,7 +95,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     if (quantity < 10) setQuantity((prev) => prev + 1);
   };
 
-  // Add to cart handler
+  // Add to cart handler (opens cart drawer)
   const handleAddToCart = () => {
     addToCart({
       productId: product.id,
@@ -107,14 +107,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       compareAtPrice: selectedVariant.compareAtPriceInINR,
       image: (product.images && product.images[0]) || "/images/products/sync-controller-1.png",
       quantity: quantity,
-    });
+    }, true);
     setAddedToCartToast(true);
     setTimeout(() => setAddedToCartToast(false), 3500);
     openCart();
   };
 
-  // Buy it now handler -> Navigate straight to Checkout
+  // Buy it now handler -> Navigate straight to Checkout WITHOUT opening cart drawer
   const handleBuyNow = () => {
+    closeCart();
     addToCart({
       productId: product.id,
       slug: product.slug,
@@ -125,7 +126,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       compareAtPrice: selectedVariant.compareAtPriceInINR,
       image: (product.images && product.images[0]) || "/images/products/sync-controller-1.png",
       quantity: quantity,
-    });
+    }, false);
     router.push("/checkout");
   };
 

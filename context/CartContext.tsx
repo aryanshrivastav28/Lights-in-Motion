@@ -23,7 +23,7 @@ interface CartContextType {
   openCart: () => void;
   closeCart: () => void;
   toggleCart: () => void;
-  addToCart: (item: Omit<CartItem, "id">) => void;
+  addToCart: (item: Omit<CartItem, "id">, openDrawer?: boolean) => void;
   removeFromCart: (id: string) => void;
   updateQuantity: (id: string, delta: number) => void;
   clearCart: () => void;
@@ -60,7 +60,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const addToCart = (item: Omit<CartItem, "id">) => {
+  const addToCart = (item: Omit<CartItem, "id">, openDrawer: boolean = true) => {
     const id = `${item.productId}-${item.variantId}`;
     const existingIndex = cart.findIndex((i) => i.id === id);
 
@@ -73,7 +73,9 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     saveCart(updated);
-    setIsCartOpen(true);
+    if (openDrawer) {
+      setIsCartOpen(true);
+    }
   };
 
   const removeFromCart = (id: string) => {

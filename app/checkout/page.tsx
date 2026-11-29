@@ -1,14 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { useLocalization } from "@/context/LocalizationContext";
 
 export default function CheckoutPage() {
-  const { cart, cartCount, cartTotal, clearCart } = useCart();
+  const { cart, cartCount, cartTotal, clearCart, closeCart } = useCart();
   const { formatPrice } = useLocalization();
+
+  // Ensure cart drawer is never open on the checkout page
+  useEffect(() => {
+    closeCart();
+  }, [closeCart]);
 
   // Contact State
   const [email, setEmail] = useState("");
