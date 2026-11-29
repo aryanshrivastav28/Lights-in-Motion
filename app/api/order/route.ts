@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrders, addOrder, updateOrderStatus, syncOrders, clearAllOrders } from "@/lib/data/orders-store";
 import { incrementDiscountUsage } from "@/lib/data/discounts-store";
+import { shiprocket } from "@/lib/shipping/shiprocket";
 
 export async function GET() {
   try {
@@ -68,6 +69,36 @@ export async function POST(req: NextRequest) {
 
     if (discountCode) {
       incrementDiscountUsage(discountCode);
+    }
+
+    // Automatically push new order directly to Shiprocket logistics
+    try {
+      shiprocket.createOrder({
+        orderId,
+        customer: newOrder.customer,
+        delivery: newOrder.delivery,
+        items: newOrder.items,
+        paymentMethod: newOrder.payment.method,
+        subtotal: newOrder.subtotal,
+        total: newOrder.total,
+      }).then((res) => {
+        if (res.success && res.shipmentId) {
+          updateOrderStatus(orderId, {
+            fulfillment: {
+              status: "In Transit",
+              trackingNumber: res.awbCode || `SR-SHP-${res.shipmentId}`,
+              carrier: "Shiprocket Express",
+              fulfilledAt: new Date().toISOString(),
+            },
+            notes: `Auto-dispatched to Shiprocket (ID: ${res.orderId}, Shipment: ${res.shipmentId})`,
+          });
+          console.log(`[SHIPROCKET AUTO-SYNC SUCCESS] [${orderId}] Shipment ID: ${res.shipmentId}`);
+        }
+      }).catch((e) => {
+        console.warn(`[SHIPROCKET AUTO-SYNC NON-BLOCKING ERROR] [${orderId}]`, e);
+      });
+    } catch (e) {
+      console.warn("[SHIPROCKET TRIGGER ERROR]", e);
     }
 
     console.log(`[NEW STORE ORDER PLACED] [${orderId}]`, {

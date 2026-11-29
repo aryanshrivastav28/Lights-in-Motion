@@ -23,6 +23,8 @@ export default function ShopifyAdminDashboard() {
   const [isUpdatingTracking, setIsUpdatingTracking] = useState(false);
   const [trackingCarrier, setTrackingCarrier] = useState("BlueDart Express");
   const [trackingNumber, setTrackingNumber] = useState("");
+  const [isPushingShiprocket, setIsPushingShiprocket] = useState(false);
+  const [shiprocketMessage, setShiprocketMessage] = useState<string | null>(null);
 
   // Discounts Management State
   const [discounts, setDiscounts] = useState<any[]>([]);
@@ -358,6 +360,39 @@ export default function ShopifyAdminDashboard() {
       }
     } catch (err) {
       console.error("Failed to update order:", err);
+    }
+  };
+
+  // Push Order Directly to Shiprocket Logistics API
+  const handlePushToShiprocket = async (orderId: string) => {
+    setIsPushingShiprocket(true);
+    setShiprocketMessage(null);
+    try {
+      const res = await fetch("/api/shiprocket/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setShiprocketMessage(`✓ Successfully pushed to Shiprocket! Shipment ID: ${data.shiprocket?.shipmentId}`);
+        if (data.order) {
+          setOrders((prev) => {
+            const updated = prev.map((o) => (o.id === orderId ? data.order : o));
+            try {
+              localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+          setSelectedOrder(data.order);
+        }
+      } else {
+        setShiprocketMessage(`⚠️ ${data.error || "Failed to create Shiprocket order."}`);
+      }
+    } catch {
+      setShiprocketMessage("⚠️ Network error communicating with Shiprocket API.");
+    } finally {
+      setIsPushingShiprocket(false);
     }
   };
 
@@ -1527,7 +1562,31 @@ export default function ShopifyAdminDashboard() {
 
               {/* Fulfillment Actions */}
               <div className="space-y-3 pt-2">
-                <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Fulfillment & Operations</h4>
+                <div className="flex items-center justify-between">
+                  <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Fulfillment & Operations</h4>
+                  <span className="text-[10px] font-mono text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
+                    Shiprocket Integrated
+                  </span>
+                </div>
+
+                {shiprocketMessage && (
+                  <div className={`p-3 rounded-xl text-xs font-semibold animate-in fade-in ${
+                    shiprocketMessage.startsWith("✓") ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-red-50 text-red-700 border border-red-200"
+                  }`}>
+                    {shiprocketMessage}
+                  </div>
+                )}
+
+                {/* 1-Click Shiprocket Push Button */}
+                <button
+                  type="button"
+                  disabled={isPushingShiprocket}
+                  onClick={() => handlePushToShiprocket(selectedOrder.id)}
+                  className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold py-3 px-4 rounded-xl shadow-xs transition-all cursor-pointer text-center text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+                >
+                  <span>🚀</span>
+                  <span>{isPushingShiprocket ? "Connecting to Shiprocket..." : "Push to Shiprocket (Generate AWB & Label)"}</span>
+                </button>
 
                 {selectedOrder.fulfillment.status === "Unfulfilled" ? (
                   <div className="space-y-2">
@@ -1535,9 +1594,9 @@ export default function ShopifyAdminDashboard() {
                       <button
                         type="button"
                         onClick={() => setIsUpdatingTracking(true)}
-                        className="w-full bg-[#008060] hover:bg-[#007054] text-white font-bold py-3 rounded-xl shadow-xs transition-colors cursor-pointer text-center text-xs"
+                        className="w-full bg-[#008060] hover:bg-[#007054] text-white font-bold py-2.5 rounded-xl shadow-xs transition-colors cursor-pointer text-center text-xs"
                       >
-                        ✓ Mark as Fulfilled & Add Courier
+                        ✓ Manual Tracking / Mark Fulfilled
                       </button>
                     ) : (
                       <div className="p-4 bg-neutral-100 rounded-xl space-y-3 border border-neutral-300">
