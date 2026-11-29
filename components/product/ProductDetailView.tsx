@@ -48,7 +48,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
   // Cart action feedback
   const [addedToCartToast, setAddedToCartToast] = useState<boolean>(false);
-  const [buyNowModalOpen, setBuyNowModalOpen] = useState<boolean>(false);
 
   // Reviews state with localStorage persistence
   const [reviews, setReviews] = useState<ReviewItem[]>(product.defaultReviews);
@@ -127,7 +126,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       image: (product.images && product.images[0]) || "/images/products/sync-controller-1.png",
       quantity: quantity,
     }, false);
-    router.push("/checkout");
+    if (typeof window !== "undefined") {
+      window.location.href = "/checkout";
+    } else {
+      router.push("/checkout");
+    }
   };
 
   // Handle Review Submission
@@ -974,66 +977,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
         </div>
       </div>
-
-      {/* Buy It Now Quick Checkout Modal */}
-      {buyNowModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="bg-white border border-black/20 rounded-3xl p-6 sm:p-8 max-w-md w-full shadow-2xl space-y-5 animate-in fade-in zoom-in-95">
-            <div className="flex items-center justify-between pb-3 border-b border-black/10">
-              <h3 className="text-lg font-black text-black">Instant Checkout</h3>
-              <button
-                type="button"
-                onClick={() => setBuyNowModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-black/5 flex items-center justify-center text-neutral-600 hover:text-black cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="flex items-center gap-4 bg-neutral-50 p-3 rounded-2xl border border-black/10">
-              <div className="relative w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-neutral-100">
-                <Image
-                  src={product.images[0]}
-                  alt={product.title}
-                  fill
-                  className="object-cover"
-                />
-              </div>
-              <div className="space-y-0.5">
-                <h4 className="text-sm font-bold text-black">{product.title}</h4>
-                <p className="text-xs text-neutral-600 font-semibold">{selectedVariant.name}</p>
-                <p className="text-sm font-black text-black">
-                  Qty: {quantity} • Total: {formatPrice(selectedVariant.priceInINR * quantity)}
-                </p>
-              </div>
-            </div>
-
-            <p className="text-xs text-neutral-600 leading-relaxed">
-              Ready to uplevel your setup? You will be redirected to secure payment gateway with full UPI, Card, NetBanking and COD support.
-            </p>
-
-            <div className="space-y-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  alert(`Thank you for choosing LIGHTINMOTION! Proceeding to order ${quantity}x ${product.title} (${selectedVariant.name}).`);
-                  setBuyNowModalOpen(false);
-                }}
-                className="w-full bg-black hover:bg-neutral-800 text-white font-extrabold py-3.5 rounded-full shadow-lg transition-transform active:scale-95 cursor-pointer text-sm"
-              >
-                Proceed to Payment ({formatPrice(selectedVariant.priceInINR * quantity)})
-              </button>
-              <button
-                type="button"
-                onClick={() => setBuyNowModalOpen(false)}
-                className="w-full py-2 text-xs font-semibold text-neutral-500 hover:text-black transition-colors cursor-pointer"
-              >
-                Continue Browsing
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Closing Container */}
     </div>

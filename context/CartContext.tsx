@@ -73,8 +73,10 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
 
     saveCart(updated);
-    if (openDrawer) {
+    if (openDrawer === true) {
       setIsCartOpen(true);
+    } else {
+      setIsCartOpen(false);
     }
   };
 

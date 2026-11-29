@@ -20,7 +20,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = () => {
   const pathname = usePathname();
   const { cart, cartCount, cartTotal, isCartOpen, closeCart, updateQuantity, removeFromCart, clearCart } = useCart();
   const { formatPrice } = useLocalization();
-  const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
 
   // Never render the cart drawer on checkout page
   if (pathname === "/checkout") return null;
@@ -123,7 +122,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = () => {
                   type="button"
                   onClick={() => {
                     closeCart();
-                    router.push("/checkout");
+                    if (typeof window !== "undefined") {
+                      window.location.href = "/checkout";
+                    } else {
+                      router.push("/checkout");
+                    }
                   }}
                   className="w-full bg-black hover:bg-neutral-800 text-white font-extrabold text-sm py-3.5 px-6 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.15)] transition-all active:scale-[0.98] cursor-pointer text-center"
                 >
@@ -174,66 +177,6 @@ export const CartDrawer: React.FC<CartDrawerProps> = () => {
           </div>
         )}
       </Drawer>
-
-      {/* Checkout Modal */}
-      {checkoutModalOpen && (
-        <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl p-6 sm:p-8 max-w-md w-full border border-black/15 shadow-2xl space-y-4 font-sans text-black">
-            <div className="flex items-center justify-between pb-3 border-b border-black/10">
-              <h3 className="text-lg font-black text-black">Order Checkout</h3>
-              <button
-                type="button"
-                onClick={() => setCheckoutModalOpen(false)}
-                className="w-8 h-8 rounded-full bg-black/5 flex items-center justify-center text-neutral-600 hover:text-black cursor-pointer font-bold"
-              >
-                ✕
-              </button>
-            </div>
-
-            <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
-              {cart.map((item) => (
-                <div key={item.id} className="flex justify-between items-center text-xs py-1 border-b border-black/5">
-                  <span className="font-bold truncate max-w-[220px]">
-                    {item.quantity}x {item.title} ({item.variantName})
-                  </span>
-                  <span className="font-black">{formatPrice(item.price * item.quantity)}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="bg-neutral-100 p-3.5 rounded-2xl border border-black/10 flex justify-between items-center">
-              <span className="text-xs font-bold uppercase text-neutral-600">Total Payable</span>
-              <span className="text-lg font-black text-black">{formatPrice(cartTotal)}</span>
-            </div>
-
-            <p className="text-xs text-neutral-600 leading-relaxed font-medium">
-              You will be redirected to the secure payment portal with instant UPI, Credit/Debit Card, NetBanking, and Cash on Delivery support.
-            </p>
-
-            <div className="space-y-2 pt-2">
-              <button
-                type="button"
-                onClick={() => {
-                  alert(`Thank you! Order confirmed for ${cartCount} item(s) totalling ${formatPrice(cartTotal)}. Our support will contact you for dispatch.`);
-                  clearCart();
-                  setCheckoutModalOpen(false);
-                  closeCart();
-                }}
-                className="w-full bg-black hover:bg-neutral-800 text-white font-extrabold py-3.5 rounded-full shadow-lg transition-transform active:scale-95 cursor-pointer text-sm"
-              >
-                Proceed to Payment ({formatPrice(cartTotal)})
-              </button>
-              <button
-                type="button"
-                onClick={() => setCheckoutModalOpen(false)}
-                className="w-full py-2 text-xs font-semibold text-neutral-500 hover:text-black transition-colors cursor-pointer"
-              >
-                Back to Cart
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </>
   );
 };

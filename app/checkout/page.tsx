@@ -55,15 +55,305 @@ export default function CheckoutPage() {
   const [orderConfirmed, setOrderConfirmed] = useState<any>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Indian States List
+  // Auto-detection states for PIN code
+  const [isDetectingPin, setIsDetectingPin] = useState(false);
+  const [pincodeDetectedInfo, setPincodeDetectedInfo] = useState<string | null>(null);
+  const [isDetectingBillingPin, setIsDetectingBillingPin] = useState(false);
+  const [billingPincodeDetectedInfo, setBillingPincodeDetectedInfo] = useState<string | null>(null);
+
+  // Indian States & Union Territories List (Sorted)
   const INDIAN_STATES = [
-    "Andhra Pradesh", "Arunachal Pradesh", "Assam", "Bihar", "Chhattisgarh",
-    "Delhi", "Goa", "Gujarat", "Haryana", "Himachal Pradesh", "Jammu and Kashmir",
-    "Jharkhand", "Karnataka", "Kerala", "Madhya Pradesh", "Maharashtra",
-    "Manipur", "Meghalaya", "Mizoram", "Nagaland", "Odisha", "Punjab",
-    "Rajasthan", "Sikkim", "Tamil Nadu", "Telangana", "Tripura",
-    "Uttar Pradesh", "Uttarakhand", "West Bengal"
+    "Andaman and Nicobar Islands",
+    "Andhra Pradesh",
+    "Arunachal Pradesh",
+    "Assam",
+    "Bihar",
+    "Chandigarh",
+    "Chhattisgarh",
+    "Dadra and Nagar Haveli and Daman and Diu",
+    "Delhi",
+    "Goa",
+    "Gujarat",
+    "Haryana",
+    "Himachal Pradesh",
+    "Jammu and Kashmir",
+    "Jharkhand",
+    "Karnataka",
+    "Kerala",
+    "Ladakh",
+    "Lakshadweep",
+    "Madhya Pradesh",
+    "Maharashtra",
+    "Manipur",
+    "Meghalaya",
+    "Mizoram",
+    "Nagaland",
+    "Odisha",
+    "Puducherry",
+    "Punjab",
+    "Rajasthan",
+    "Sikkim",
+    "Tamil Nadu",
+    "Telangana",
+    "Tripura",
+    "Uttar Pradesh",
+    "Uttarakhand",
+    "West Bengal",
   ];
+
+  // Comprehensive 2-3 digit PIN prefix to state mapping for instant 0ms auto-selection
+  const PIN_PREFIX_STATE_MAP: Record<string, string> = {
+    // Delhi
+    "11": "Delhi",
+
+    // Haryana
+    "12": "Haryana",
+    "13": "Haryana",
+
+    // Punjab & Chandigarh
+    "14": "Punjab",
+    "15": "Punjab",
+    "16": "Chandigarh",
+
+    // Himachal Pradesh
+    "17": "Himachal Pradesh",
+
+    // Jammu & Kashmir and Ladakh
+    "18": "Jammu and Kashmir",
+    "19": "Jammu and Kashmir",
+    "194": "Ladakh",
+
+    // Uttar Pradesh & Uttarakhand
+    "20": "Uttar Pradesh",
+    "21": "Uttar Pradesh",
+    "22": "Uttar Pradesh",
+    "23": "Uttar Pradesh",
+    "24": "Uttar Pradesh",
+    "246": "Uttarakhand",
+    "247": "Uttar Pradesh",
+    "248": "Uttarakhand",
+    "249": "Uttarakhand",
+    "25": "Uttar Pradesh",
+    "26": "Uttar Pradesh",
+    "262": "Uttarakhand",
+    "263": "Uttarakhand",
+    "27": "Uttar Pradesh",
+    "28": "Uttar Pradesh",
+
+    // Rajasthan
+    "30": "Rajasthan",
+    "31": "Rajasthan",
+    "32": "Rajasthan",
+    "33": "Rajasthan",
+    "34": "Rajasthan",
+
+    // Gujarat & Daman/Diu
+    "36": "Gujarat",
+    "37": "Gujarat",
+    "38": "Gujarat",
+    "39": "Gujarat",
+    "396": "Dadra and Nagar Haveli and Daman and Diu",
+
+    // Maharashtra & Goa
+    "40": "Maharashtra",
+    "403": "Goa",
+    "41": "Maharashtra",
+    "42": "Maharashtra",
+    "43": "Maharashtra",
+    "44": "Maharashtra",
+
+    // Madhya Pradesh & Chhattisgarh
+    "45": "Madhya Pradesh",
+    "46": "Madhya Pradesh",
+    "47": "Madhya Pradesh",
+    "48": "Madhya Pradesh",
+    "49": "Chhattisgarh",
+
+    // Telangana & Andhra Pradesh
+    "50": "Telangana",
+    "51": "Andhra Pradesh",
+    "52": "Andhra Pradesh",
+    "53": "Andhra Pradesh",
+
+    // Karnataka
+    "56": "Karnataka",
+    "57": "Karnataka",
+    "58": "Karnataka",
+    "59": "Karnataka",
+
+    // Tamil Nadu & Puducherry
+    "60": "Tamil Nadu",
+    "605": "Puducherry",
+    "61": "Tamil Nadu",
+    "62": "Tamil Nadu",
+    "63": "Tamil Nadu",
+    "64": "Tamil Nadu",
+
+    // Kerala & Lakshadweep
+    "67": "Kerala",
+    "68": "Kerala",
+    "682": "Lakshadweep",
+    "69": "Kerala",
+
+    // West Bengal & North East & Islands
+    "70": "West Bengal",
+    "71": "West Bengal",
+    "72": "West Bengal",
+    "73": "West Bengal",
+    "737": "Sikkim",
+    "74": "West Bengal",
+    "744": "Andaman and Nicobar Islands",
+    "75": "Odisha",
+    "76": "Odisha",
+    "77": "Odisha",
+    "78": "Assam",
+    "790": "Arunachal Pradesh",
+    "791": "Arunachal Pradesh",
+    "792": "Arunachal Pradesh",
+    "793": "Meghalaya",
+    "794": "Meghalaya",
+    "795": "Manipur",
+    "796": "Mizoram",
+    "797": "Nagaland",
+    "798": "Tripura",
+    "799": "Tripura",
+
+    // Bihar & Jharkhand
+    "80": "Bihar",
+    "81": "Bihar",
+    "814": "Jharkhand",
+    "815": "Jharkhand",
+    "816": "Jharkhand",
+    "82": "Bihar",
+    "825": "Jharkhand",
+    "826": "Jharkhand",
+    "827": "Jharkhand",
+    "828": "Jharkhand",
+    "829": "Jharkhand",
+    "83": "Jharkhand",
+    "84": "Bihar",
+    "85": "Bihar",
+  };
+
+  // Helper to instantly determine state from PIN prefix
+  const resolveStateFromPrefix = (pin: string): string | null => {
+    const clean = pin.trim().replace(/\D/g, "");
+    if (clean.length < 2) return null;
+    if (clean.length >= 3 && PIN_PREFIX_STATE_MAP[clean.slice(0, 3)]) {
+      return PIN_PREFIX_STATE_MAP[clean.slice(0, 3)];
+    }
+    if (PIN_PREFIX_STATE_MAP[clean.slice(0, 2)]) {
+      return PIN_PREFIX_STATE_MAP[clean.slice(0, 2)];
+    }
+    return null;
+  };
+
+  // Auto-detect PIN code and automatically select state (+ autofill city) for Delivery
+  const handlePinCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawVal = e.target.value.replace(/\D/g, "").slice(0, 6);
+    setPinCode(rawVal);
+
+    if (!rawVal) {
+      setPincodeDetectedInfo(null);
+      return;
+    }
+
+    // 1. Instant prefix matching (0ms latency state switch)
+    const instantState = resolveStateFromPrefix(rawVal);
+    if (instantState) {
+      setState(instantState);
+      setPincodeDetectedInfo(instantState);
+    }
+
+    // 2. Full 6-digit lookup via India Post API for city/district verification
+    if (rawVal.length === 6) {
+      setIsDetectingPin(true);
+      fetch(`https://api.postalpincode.in/pincode/${rawVal}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (Array.isArray(data) && data[0]?.Status === "Success" && data[0]?.PostOffice?.length > 0) {
+            const office = data[0].PostOffice[0];
+            const apiState = office.State;
+            const apiDistrict = office.District || office.Name;
+
+            // Match state directly with official INDIAN_STATES list
+            const matchedState = INDIAN_STATES.find(
+              (s) => s.toLowerCase() === apiState.toLowerCase()
+            );
+            if (matchedState) {
+              setState(matchedState);
+            } else if (instantState) {
+              setState(instantState);
+            }
+
+            // Autofill city if empty
+            if (!city.trim() || city === pincodeDetectedInfo?.split(",")[0]?.trim()) {
+              if (apiDistrict) {
+                setCity(apiDistrict);
+              }
+            }
+
+            setPincodeDetectedInfo(`${apiDistrict ? `${apiDistrict}, ` : ""}${matchedState || instantState || apiState}`);
+          }
+        })
+        .catch(() => {
+          // Fallback safely preserved via instantState
+        })
+        .finally(() => {
+          setIsDetectingPin(false);
+        });
+    }
+  };
+
+  // Auto-detect PIN code and select state for Billing Address
+  const handleBillingPinCodeChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const rawVal = e.target.value.replace(/\D/g, "").slice(0, 6);
+    const instantState = resolveStateFromPrefix(rawVal);
+
+    setDiffBilling((prev) => ({
+      ...prev,
+      pinCode: rawVal,
+      state: instantState || prev.state,
+    }));
+
+    if (!rawVal) {
+      setBillingPincodeDetectedInfo(null);
+      return;
+    }
+
+    if (instantState) {
+      setBillingPincodeDetectedInfo(instantState);
+    }
+
+    if (rawVal.length === 6) {
+      setIsDetectingBillingPin(true);
+      fetch(`https://api.postalpincode.in/pincode/${rawVal}`)
+        .then((res) => res.json())
+        .then((data) => {
+          if (Array.isArray(data) && data[0]?.Status === "Success" && data[0]?.PostOffice?.length > 0) {
+            const office = data[0].PostOffice[0];
+            const apiState = office.State;
+            const apiDistrict = office.District || office.Name;
+
+            const matchedState = INDIAN_STATES.find(
+              (s) => s.toLowerCase() === apiState.toLowerCase()
+            );
+
+            setDiffBilling((prev) => ({
+              ...prev,
+              state: matchedState || instantState || prev.state,
+              city: !prev.city.trim() ? (apiDistrict || prev.city) : prev.city,
+            }));
+
+            setBillingPincodeDetectedInfo(`${apiDistrict ? `${apiDistrict}, ` : ""}${matchedState || instantState || apiState}`);
+          }
+        })
+        .catch(() => {})
+        .finally(() => {
+          setIsDetectingBillingPin(false);
+        });
+    }
+  };
 
   const handleApplyDiscount = (e: React.FormEvent) => {
     e.preventDefault();
@@ -336,34 +626,52 @@ export default function CheckoutPage() {
               />
 
               {/* City, State, PIN code */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <input
-                  type="text"
-                  required
-                  placeholder="City"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full px-3.5 py-3 text-sm rounded-lg border border-neutral-300 focus:border-[#005bd3] focus:ring-1 focus:ring-[#005bd3] outline-none text-black placeholder:text-neutral-400"
-                />
-                <div className="relative">
-                  <select
-                    value={state}
-                    onChange={(e) => setState(e.target.value)}
-                    className="w-full px-3.5 py-3 text-sm rounded-lg border border-neutral-300 focus:border-[#005bd3] focus:ring-1 focus:ring-[#005bd3] outline-none text-black bg-white cursor-pointer"
-                  >
-                    {INDIAN_STATES.map((st) => (
-                      <option key={st} value={st}>{st}</option>
-                    ))}
-                  </select>
+              <div className="space-y-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <input
+                    type="text"
+                    required
+                    placeholder="City"
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full px-3.5 py-3 text-sm rounded-lg border border-neutral-300 focus:border-[#005bd3] focus:ring-1 focus:ring-[#005bd3] outline-none text-black placeholder:text-neutral-400"
+                  />
+                  <div className="relative">
+                    <select
+                      value={state}
+                      onChange={(e) => setState(e.target.value)}
+                      className="w-full px-3.5 py-3 text-sm rounded-lg border border-neutral-300 focus:border-[#005bd3] focus:ring-1 focus:ring-[#005bd3] outline-none text-black bg-white cursor-pointer"
+                    >
+                      {INDIAN_STATES.map((st) => (
+                        <option key={st} value={st}>{st}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="relative">
+                    <input
+                      type="text"
+                      required
+                      maxLength={6}
+                      placeholder="PIN code"
+                      value={pinCode}
+                      onChange={handlePinCodeChange}
+                      className="w-full px-3.5 py-3 text-sm rounded-lg border border-neutral-300 focus:border-[#005bd3] focus:ring-1 focus:ring-[#005bd3] outline-none text-black placeholder:text-neutral-400 font-mono tracking-wider"
+                    />
+                    {isDetectingPin && (
+                      <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] text-neutral-400 font-sans animate-pulse">
+                        Detecting...
+                      </span>
+                    )}
+                  </div>
                 </div>
-                <input
-                  type="text"
-                  required
-                  placeholder="PIN code"
-                  value={pinCode}
-                  onChange={(e) => setPinCode(e.target.value)}
-                  className="w-full px-3.5 py-3 text-sm rounded-lg border border-neutral-300 focus:border-[#005bd3] focus:ring-1 focus:ring-[#005bd3] outline-none text-black placeholder:text-neutral-400"
-                />
+
+                {/* Real-time State & City Auto-detection Feedback */}
+                {pincodeDetectedInfo && (
+                  <p className="text-[11px] text-emerald-800 font-medium flex items-center gap-1.5 px-0.5 animate-in fade-in duration-150">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+                    <span>State auto-selected: <strong className="font-bold text-black">{state}</strong> ({pincodeDetectedInfo})</span>
+                  </p>
+                )}
               </div>
 
               {/* Phone Field */}
@@ -549,21 +857,46 @@ export default function CheckoutPage() {
                         onChange={(e) => setDiffBilling({ ...diffBilling, address: e.target.value })}
                         className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-300"
                       />
-                      <div className="grid grid-cols-2 gap-2">
-                        <input
-                          type="text"
-                          placeholder="City"
-                          value={diffBilling.city}
-                          onChange={(e) => setDiffBilling({ ...diffBilling, city: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-300"
-                        />
-                        <input
-                          type="text"
-                          placeholder="PIN Code"
-                          value={diffBilling.pinCode}
-                          onChange={(e) => setDiffBilling({ ...diffBilling, pinCode: e.target.value })}
-                          className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-300"
-                        />
+                      <div className="space-y-1.5">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                          <input
+                            type="text"
+                            placeholder="City"
+                            value={diffBilling.city}
+                            onChange={(e) => setDiffBilling({ ...diffBilling, city: e.target.value })}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-300"
+                          />
+                          <select
+                            value={diffBilling.state}
+                            onChange={(e) => setDiffBilling({ ...diffBilling, state: e.target.value })}
+                            className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-300 bg-white"
+                          >
+                            {INDIAN_STATES.map((st) => (
+                              <option key={st} value={st}>{st}</option>
+                            ))}
+                          </select>
+                          <div className="relative">
+                            <input
+                              type="text"
+                              maxLength={6}
+                              placeholder="PIN Code"
+                              value={diffBilling.pinCode}
+                              onChange={handleBillingPinCodeChange}
+                              className="w-full px-3 py-2 text-xs rounded-lg border border-neutral-300 font-mono"
+                            />
+                            {isDetectingBillingPin && (
+                              <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-neutral-400 animate-pulse">
+                                Detecting...
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                        {billingPincodeDetectedInfo && (
+                          <p className="text-[10px] text-emerald-800 font-medium flex items-center gap-1 px-0.5">
+                            <span className="w-1 h-1 rounded-full bg-emerald-600"></span>
+                            <span>State auto-selected: <strong className="font-bold text-black">{diffBilling.state}</strong> ({billingPincodeDetectedInfo})</span>
+                          </p>
+                        )}
                       </div>
                     </div>
                   )}
