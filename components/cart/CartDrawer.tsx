@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import { Drawer } from "@/components/ui/Drawer";
 import { CartIcon } from "@/components/ui/Icons";
 import { useCart } from "@/context/CartContext";
@@ -17,9 +17,13 @@ export interface CartDrawerProps {
 
 export const CartDrawer: React.FC<CartDrawerProps> = () => {
   const router = useRouter();
+  const pathname = usePathname();
   const { cart, cartCount, cartTotal, isCartOpen, closeCart, updateQuantity, removeFromCart, clearCart } = useCart();
   const { formatPrice } = useLocalization();
   const [checkoutModalOpen, setCheckoutModalOpen] = useState(false);
+
+  // Never render the cart drawer on checkout page
+  if (pathname === "/checkout") return null;
 
   const hasItems = cart.length > 0;
 

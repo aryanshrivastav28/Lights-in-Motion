@@ -36,6 +36,9 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const { cartCount: liveCartCount, openCart } = useCart();
   const effectiveCartCount = cartCount || liveCartCount;
 
+  // On checkout page, suppress the store navigation header completely
+  if (pathname === "/checkout") return null;
+
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);

@@ -60,7 +60,7 @@ export const CartProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   };
 
-  const addToCart = (item: Omit<CartItem, "id">, openDrawer: boolean = true) => {
+  const addToCart = (item: Omit<CartItem, "id">, openDrawer: boolean = false) => {
     const id = `${item.productId}-${item.variantId}`;
     const existingIndex = cart.findIndex((i) => i.id === id);
 

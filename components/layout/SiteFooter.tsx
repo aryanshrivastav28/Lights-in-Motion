@@ -2,6 +2,7 @@
 
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Container } from "@/components/ui/Container";
 import {
   useLocalization,
@@ -13,6 +14,7 @@ import {
 import { cn } from "@/lib/utils/cn";
 
 export const SiteFooter: React.FC = () => {
+  const pathname = usePathname();
   const [email, setEmail] = useState("");
   const [subscribed, setSubscribed] = useState(false);
   const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
@@ -78,6 +80,9 @@ export const SiteFooter: React.FC = () => {
       setSubscribing(false);
     }
   };
+
+  // On checkout page, suppress the site footer completely
+  if (pathname === "/checkout") return null;
 
   return (
     <footer className="relative w-full bg-transparent text-black select-none overflow-hidden border-t border-black/10">
