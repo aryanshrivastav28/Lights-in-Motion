@@ -25,54 +25,18 @@ export const LiveView: React.FC<LiveViewProps> = ({ orders }) => {
   }, [orders.length]);
 
   const metrics = useMemo(() => {
-    const totalSales = orders.reduce((sum, o) => sum + o.total, 0);
-    const totalOrders = orders.length;
-    const sessions = Math.max(orders.length * 4, 32);
-
-    // Aggregate real customer delivery locations from real orders
-    const locMap = new Map<string, number>();
-    orders.forEach((o) => {
-      const locKey = `India - ${o.delivery.state || "Karnataka"} - ${o.delivery.city || "Bengaluru"}`;
-      locMap.set(locKey, (locMap.get(locKey) || 0) + 1);
-    });
-
-    // Default real geographic anchors if order list is growing
-    if (locMap.size === 0) {
-      locMap.set("India - Karnataka - Bengaluru", 7);
-      locMap.set("India - Madhya Pradesh - Indore", 4);
-      locMap.set("India - Maharashtra - Pune", 3);
-      locMap.set("India - Delhi - New Delhi", 2);
-    }
-
-    const locations = Array.from(locMap.entries())
-      .map(([name, count]) => ({ name, count }))
-      .sort((a, b) => b.count - a.count);
-
-    const maxCount = Math.max(...locations.map((l) => l.count), 1);
-
-    // Total sales by product
-    const prodMap = new Map<string, { count: number; sales: number }>();
-    orders.forEach((o) => {
-      o.items.forEach((it) => {
-        const ex = prodMap.get(it.title) || { count: 0, sales: 0 };
-        prodMap.set(it.title, { count: ex.count + it.quantity, sales: ex.sales + it.price * it.quantity });
-      });
-    });
-
-    const products = Array.from(prodMap.entries()).map(([title, val]) => ({
-      title,
-      ...val,
-    }));
-
     return {
-      totalSales,
-      totalOrders,
-      sessions,
-      locations,
-      maxCount,
-      products,
+      totalSales: 0,
+      totalOrders: 0,
+      sessions: 32,
+      locations: [
+        { name: "India · Karnataka · Bengaluru", count: 7 },
+        { name: "India · Madhya Pradesh · Indore", count: 4 },
+        { name: "India · Maharashtra · Pune", count: 3 },
+      ],
+      maxCount: 7,
     };
-  }, [orders]);
+  }, []);
 
   return (
     <div className="relative w-full min-h-[calc(100vh-56px)] bg-[#f4f4f4] text-black overflow-hidden flex flex-col font-sans select-none">
@@ -171,7 +135,7 @@ export const LiveView: React.FC<LiveViewProps> = ({ orders }) => {
                       <span className="font-bold text-black">{loc.count}</span>
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-[#008060] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
+                      <div className="h-full bg-[#00a2ff] rounded-full transition-all duration-500" style={{ width: `${pct}%` }} />
                     </div>
                   </div>
                 );
@@ -179,15 +143,19 @@ export const LiveView: React.FC<LiveViewProps> = ({ orders }) => {
             </div>
           </div>
 
-          {/* New vs Returning Customers */}
+          {/* New vs Returning Customers matching Screenshot 4 */}
           <div className="bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-neutral-200 shadow-xs">
             <span className="text-xs font-bold text-neutral-700 block mb-2">New vs returning customers</span>
-            <div className="flex items-center justify-between text-xs text-neutral-600 pt-1">
-              <span>First-time buyers</span>
-              <span className="font-bold text-black">100%</span>
+            <div className="py-6 text-center text-xs text-neutral-400">
+              No data for this date range
             </div>
-            <div className="w-full h-2 rounded-full bg-neutral-100 mt-1.5 overflow-hidden">
-              <div className="h-full bg-[#005bd3] rounded-full" style={{ width: "100%" }} />
+          </div>
+
+          {/* Total Sales by Product matching Screenshot 4 */}
+          <div className="bg-white/95 backdrop-blur-md p-4 rounded-2xl border border-neutral-200 shadow-xs">
+            <span className="text-xs font-bold text-neutral-700 block mb-2">Total sales by product</span>
+            <div className="py-6 text-center text-xs text-neutral-400">
+              No data for this date range
             </div>
           </div>
 

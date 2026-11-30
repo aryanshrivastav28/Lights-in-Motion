@@ -3,6 +3,8 @@ export interface ProductVariant {
   name: string;
   priceInINR: number;
   compareAtPriceInINR?: number;
+  sku?: string;
+  available?: number;
 }
 
 export interface ReviewMedia {
@@ -423,38 +425,56 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     tagline: "Your monitor is only the beginning.",
     category: "Monitor Sync Set",
     badge: "SALE",
-    basePriceInINR: 1399.0,
-    compareAtPriceInINR: 1799.0,
+    basePriceInINR: 1599.0,
+    compareAtPriceInINR: 1999.0,
     variants: [
       {
         id: "21-5-inch",
         name: "21.5\" Monitor",
-        priceInINR: 1399.0,
-        compareAtPriceInINR: 1799.0,
+        sku: "LIM-MB-15",
+        priceInINR: 1599.0,
+        compareAtPriceInINR: 1999.0,
+        available: 67,
       },
       {
         id: "24-inch",
         name: "24\" Monitor",
-        priceInINR: 1499.0,
-        compareAtPriceInINR: 1899.0,
+        sku: "LIM-MB-24",
+        priceInINR: 1699.0,
+        compareAtPriceInINR: 2099.0,
+        available: 33,
       },
       {
         id: "27-inch",
         name: "27\" Monitor",
-        priceInINR: 1599.0,
-        compareAtPriceInINR: 1999.0,
+        sku: "LIM-MB-27",
+        priceInINR: 1799.0,
+        compareAtPriceInINR: 2199.0,
+        available: 28,
       },
       {
         id: "32-inch",
         name: "32\" Monitor",
-        priceInINR: 1799.0,
-        compareAtPriceInINR: 2299.0,
+        sku: "LIM-MB-32",
+        priceInINR: 1999.0,
+        compareAtPriceInINR: 2399.0,
+        available: 36,
       },
       {
         id: "34-inch",
         name: "34\" Monitor",
-        priceInINR: 1999.0,
-        compareAtPriceInINR: 2499.0,
+        sku: "LIM-MB-34",
+        priceInINR: 2199.0,
+        compareAtPriceInINR: 2599.0,
+        available: 40,
+      },
+      {
+        id: "49-inch",
+        name: "49\" Monitor",
+        sku: "LIM-MB-49",
+        priceInINR: 2299.0,
+        compareAtPriceInINR: 2799.0,
+        available: 99,
       },
     ],
     images: [
