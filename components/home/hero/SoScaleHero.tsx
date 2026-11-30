@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { motion, useMotionValueEvent, MotionValue } from "framer-motion";
+import { motion, useMotionValueEvent, useMotionValue, MotionValue } from "framer-motion";
 
 export interface SoScaleHeroProps {
   scrollYProgress?: MotionValue<number>;
@@ -10,6 +10,10 @@ export interface SoScaleHeroProps {
 export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => {
   const [isRevealed, setIsRevealed] = useState<boolean>(false);
   const [hasEntered, setHasEntered] = useState<boolean>(false);
+
+  // Fallback MotionValue in case scrollYProgress is not passed
+  const fallbackMotionValue = useMotionValue(0);
+  const activeProgress = scrollYProgress || fallbackMotionValue;
 
   useEffect(() => {
     // Initial page load entrance animation
@@ -22,7 +26,7 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
   }, []);
 
   // Listen to scroll progress to reverse animation on scroll down, and forward on scroll up
-  useMotionValueEvent(scrollYProgress || (({ get: () => 0, onChange: () => () => {} } as unknown) as MotionValue<number>), "change", (latest) => {
+  useMotionValueEvent(activeProgress, "change", (latest) => {
     if (!hasEntered) return;
     
     if (latest > 0.12 && isRevealed) {
