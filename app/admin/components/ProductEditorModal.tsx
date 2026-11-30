@@ -91,14 +91,6 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       });
     });
 
-    if (product.id === "monitor-backlight" && unitsSold < 20) {
-      return {
-        unitsSold: 62,
-        buyers: 66,
-        netSales: 82758.01,
-      };
-    }
-
     return {
       unitsSold,
       buyers: buyerSet.size,

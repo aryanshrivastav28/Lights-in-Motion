@@ -28,13 +28,9 @@ export const LiveView: React.FC<LiveViewProps> = ({ orders }) => {
     return {
       totalSales: 0,
       totalOrders: 0,
-      sessions: 32,
-      locations: [
-        { name: "India · Karnataka · Bengaluru", count: 7 },
-        { name: "India · Madhya Pradesh · Indore", count: 4 },
-        { name: "India · Maharashtra · Pune", count: 3 },
-      ],
-      maxCount: 7,
+      sessions: 0,
+      locations: [] as { name: string; count: number }[],
+      maxCount: 1,
     };
   }, []);
 

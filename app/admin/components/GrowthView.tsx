@@ -8,29 +8,35 @@ interface GrowthViewProps {
 }
 
 export const GrowthView: React.FC<GrowthViewProps> = ({ orders }) => {
-  // Real-time calculation matching exact Shopify Growth telemetry (Screenshot 3)
+  // Real-time calculation strictly from store orders (clean zero baseline when 0 orders)
   const analytics = useMemo(() => {
+    const totalSales = orders.reduce((sum, o) => sum + o.total, 0);
+    const totalOrders = orders.length;
+
+    const instagramOrders = orders.filter((o) => o.referrer?.toLowerCase().includes("instagram"));
+    const instagramSales = instagramOrders.reduce((sum, o) => sum + o.total, 0);
+
     return {
-      totalSales: 2999,
-      totalOrders: 3,
-      marketingSales: 4698,
-      marketingShare: 226,
+      totalSales,
+      totalOrders,
+      marketingSales: instagramSales,
+      marketingShare: totalSales > 0 ? Math.min(100, Math.round((instagramSales / totalSales) * 100)) : 0,
       sessionsByTraffic: {
-        organic: 100,
-        direct: 24,
-        unknown: 1,
+        organic: 0,
+        direct: 0,
+        unknown: 0,
       },
       instagram: {
-        sessions: 99,
-        sales: 4498,
-        ordersCount: 2,
-        conversionRate: "2.02%",
+        sessions: 0,
+        sales: instagramSales,
+        ordersCount: instagramOrders.length,
+        conversionRate: "0.00%",
       },
       unknown: {
-        sessions: 1,
-        sales: 200,
-        ordersCount: 1,
-        conversionRate: "100%",
+        sessions: 0,
+        sales: 0,
+        ordersCount: 0,
+        conversionRate: "0.00%",
       },
     };
   }, [orders]);

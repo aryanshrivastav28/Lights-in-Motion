@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { LocalizationProvider } from "@/context/LocalizationContext";
 import { CartProvider } from "@/context/CartContext";
+import { AntiInspectSecurity } from "@/components/security/AntiInspectSecurity";
 import "./globals.css";
 
 const inter = Inter({
@@ -55,6 +56,7 @@ export default function RootLayout({
       >
         <LocalizationProvider>
           <CartProvider>
+            <AntiInspectSecurity />
             <SiteHeader overlay={true} />
             <main className="relative z-10">{children}</main>
             <SiteFooter />

@@ -31,8 +31,8 @@ const PRODUCTS: CollectionProduct[] = [
     id: "monitor-backlight",
     badgeKey: "sale",
     titleKey: "monitorBacklightTitle",
-    price: 1399.0,
-    compareAtPrice: 1799.0,
+    price: 1599.0,
+    compareAtPrice: 1999.0,
     image: "/products/monitor-backlight/main.png",
     category: "Monitor Sync Set",
     slug: "monitor-backlight",
@@ -107,25 +107,27 @@ export const ProductCollectionGrid: React.FC = () => {
   return (
     <section id="products" className="relative w-full bg-transparent py-14 sm:py-24 px-3 sm:px-6 md:px-10 text-black font-sans select-none border-t border-black/10 scroll-mt-16">
       
-      {/* Top Filter Category Tabs */}
-      <div className="flex justify-center mb-8 sm:mb-16 w-full overflow-x-auto no-scrollbar px-2">
-        <div className="bg-white/80 backdrop-blur-md p-1 sm:p-1.5 rounded-full shadow-[0_4px_24px_rgba(0,0,0,0.06)] border border-black/10 inline-flex items-center gap-1 sm:gap-2 shrink-0">
-          {tabs.map((tab) => {
-            const isActive = activeTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`px-4 sm:px-8 py-2 sm:py-3 rounded-full font-bold text-xs sm:text-sm tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap ${
-                  isActive
-                    ? "bg-black text-white shadow-[0_4px_12px_rgba(0,0,0,0.2)] scale-100"
-                    : "text-neutral-600 hover:text-black hover:bg-black/5"
-                }`}
-              >
-                {t(tab.labelKey)}
-              </button>
-            );
-          })}
+      {/* Top Filter Category Tabs with Zero Mobile Clipping */}
+      <div className="w-full mb-8 sm:mb-14 overflow-x-auto no-scrollbar px-3 sm:px-6">
+        <div className="flex sm:justify-center justify-start items-center min-w-max mx-auto">
+          <div className="bg-white/90 backdrop-blur-md p-1 sm:p-1.5 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-black/10 inline-flex items-center gap-1 sm:gap-2">
+            {tabs.map((tab) => {
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`px-4 sm:px-8 py-2 sm:py-3 rounded-full font-bold text-xs sm:text-sm tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap shrink-0 ${
+                    isActive
+                      ? "bg-black text-white shadow-[0_4px_12px_rgba(0,0,0,0.2)] scale-100"
+                      : "text-neutral-600 hover:text-black hover:bg-black/5"
+                  }`}
+                >
+                  {tab.id === "LIGHTINMOTION Collection" ? "All Products" : t(tab.labelKey)}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
 

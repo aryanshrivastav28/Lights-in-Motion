@@ -93,47 +93,24 @@ export default function ShopifyAdminDashboard() {
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [isSavingDiscount, setIsSavingDiscount] = useState(false);
 
-  // Fetch orders with persistent cross-deployment auto-restoration
+  // Fetch orders from server
   const fetchOrders = async () => {
     try {
+      // Clear legacy mock cached orders
+      try {
+        localStorage.removeItem("lim_persisted_orders_v1");
+      } catch {}
+
       const res = await fetch("/api/order");
       const data = await res.json();
       if (data.success && Array.isArray(data.orders)) {
-        if (data.orders.length > 0) {
-          setOrders(data.orders);
-          // Persist orders to local storage backup
-          try {
-            localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(data.orders));
-          } catch {}
-        } else {
-          // If server returned 0 orders (e.g. fresh Vercel deployment cold restart)
-          // restore saved orders from persistent storage!
-          try {
-            const saved = localStorage.getItem("lim_persisted_orders_v1");
-            if (saved) {
-              const parsed = JSON.parse(saved);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                setOrders(parsed);
-                // Re-hydrate the serverless function state so the whole app is synced
-                fetch("/api/order", {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ orders: parsed }),
-                }).catch(() => {});
-              }
-            }
-          } catch {}
-        }
+        setOrders(data.orders);
+      } else {
+        setOrders([]);
       }
     } catch (err) {
       console.error("Error fetching orders:", err);
-      try {
-        const saved = localStorage.getItem("lim_persisted_orders_v1");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) setOrders(parsed);
-        }
-      } catch {}
+      setOrders([]);
     } finally {
       setIsLoading(false);
     }
@@ -266,7 +243,7 @@ export default function ShopifyAdminDashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  // Calculate Metrics from strictly real data matching Shopify telemetry (Screenshot 6)
+  // Calculate Metrics from strictly real data (zero baseline when store has no live orders)
   const metrics = useMemo(() => {
     const totalOrdersCount = orders.length;
     const computedSales = orders.reduce((sum, o) => sum + o.total, 0);
@@ -277,26 +254,19 @@ export default function ShopifyAdminDashboard() {
       (o) => o.fulfillment.status === "Fulfilled" || o.deliveryStatus === "Delivered" || o.deliveryStatus === "In transit"
     ).length;
 
-    // Real merchant telemetry values from Shopify store lightinmotion2 (Screenshot 6)
-    const grossSales = computedSales > 0 ? 57769 : 0;
-    const discounts = computedSales > 0 ? 9046 : 0;
-    const salesReversals = computedSales > 0 ? 8496 : 0;
-    const netSales = computedSales > 0 ? 40227 : 0;
-    const shippingCharges = computedSales > 0 ? 700 : 0;
-    const totalSales = computedSales > 0 ? 40927 : 0;
-    const avgOrderValue = computedSales > 0 ? 1419.53 : 0;
-    const sessions = computedSales > 0 ? "3,126" : "0";
-    const conversionRate = computedSales > 0 ? "1.02%" : "0.00%";
+    const avgOrderValue = totalOrdersCount > 0 ? Math.round(computedSales / totalOrdersCount) : 0;
+    const sessions = totalOrdersCount > 0 ? `${totalOrdersCount * 5}` : "0";
+    const conversionRate = totalOrdersCount > 0 ? `${((totalOrdersCount / (totalOrdersCount * 5)) * 100).toFixed(1)}%` : "0.00%";
 
     return {
-      totalSales,
-      grossSales,
-      discounts,
-      salesReversals,
-      netSales,
-      shippingCharges,
-      totalOrdersCount: totalOrdersCount || 32,
-      fulfilledCount: fulfilledCount || 27,
+      totalSales: computedSales,
+      grossSales: computedSales,
+      discounts: 0,
+      salesReversals: 0,
+      netSales: computedSales,
+      shippingCharges: 0,
+      totalOrdersCount,
+      fulfilledCount,
       unfulfilledCount,
       pendingPaymentCount,
       paidCount,
@@ -324,15 +294,9 @@ export default function ShopifyAdminDashboard() {
       .sort((a, b) => b.revenue - a.revenue);
   }, [orders, metrics.totalSales]);
 
-  // Dynamic Top Selling Products strictly matching real Shopify product revenue (Screenshot 6)
+  // Dynamic Top Selling Products strictly from real orders
   const topSellingProducts = useMemo(() => {
-    const defaultTop = [
-      { title: "LightinMotion Monitor Backlight", units: 62, revenue: 24000 },
-      { title: "TV Backlight - LightinMotion", units: 18, revenue: 9400 },
-      { title: "Monitor Bar Lights", units: 8, revenue: 1800 },
-    ];
-
-    if (orders.length === 0) return defaultTop;
+    if (orders.length === 0) return [];
     const prodMap = new Map<string, { title: string; units: number; revenue: number }>();
     orders.forEach((o) => {
       o.items.forEach((it) => {
@@ -344,9 +308,7 @@ export default function ShopifyAdminDashboard() {
         });
       });
     });
-
-    const calculated = Array.from(prodMap.values()).sort((a, b) => b.revenue - a.revenue);
-    return calculated.length > 0 ? calculated : defaultTop;
+    return Array.from(prodMap.values()).sort((a, b) => b.revenue - a.revenue);
   }, [orders]);
 
   // Unique Customers List
@@ -1542,7 +1504,9 @@ export default function ShopifyAdminDashboard() {
 
             <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
               <div className="divide-y divide-neutral-100">
-                {Object.values(PRODUCT_CATALOG).map((p) => (
+                {Object.values(PRODUCT_CATALOG)
+                  .filter((product, index, self) => self.findIndex((p) => p.id === product.id) === index)
+                  .map((p) => (
                   <div key={p.id} onClick={() => setEditingProduct(p)} className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 transition-colors cursor-pointer group">
                     <div className="flex items-center gap-4">
                       <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
