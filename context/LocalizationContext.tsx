@@ -280,14 +280,18 @@ interface LocalizationContextType {
 const LocalizationContext = createContext<LocalizationContextType | undefined>(undefined);
 
 export const LocalizationProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [currencyCode, setCurrencyCode] = useState<CurrencyCode>("USD_IN");
+  const [currencyCode, setCurrencyCode] = useState<CurrencyCode>("INR");
   const [languageCode, setLanguageCode] = useState<LanguageCode>("en");
 
   useEffect(() => {
     try {
       const savedCurrency = localStorage.getItem("lim_currency") as CurrencyCode;
-      if (savedCurrency && CURRENCIES[savedCurrency]) {
+      if (savedCurrency && CURRENCIES[savedCurrency] && savedCurrency !== "USD_IN") {
         setCurrencyCode(savedCurrency);
+      } else {
+        // Enforce India (INR ₹) as the store default
+        setCurrencyCode("INR");
+        localStorage.setItem("lim_currency", "INR");
       }
       const savedLanguage = localStorage.getItem("lim_language") as LanguageCode;
       if (savedLanguage && LANGUAGES[savedLanguage]) {
@@ -312,7 +316,7 @@ export const LocalizationProvider: React.FC<{ children: React.ReactNode }> = ({ 
     } catch {}
   };
 
-  const currentCurrency = CURRENCIES[currencyCode] || CURRENCIES.USD_IN;
+  const currentCurrency = CURRENCIES[currencyCode] || CURRENCIES.INR;
   const currentLanguage = LANGUAGES[languageCode] || LANGUAGES.en;
 
   const formatPrice = (amountInINR: number): string => {
