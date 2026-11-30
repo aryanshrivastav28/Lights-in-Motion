@@ -130,18 +130,18 @@ export const StorefrontCatalog: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+          <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-6">
             {filteredProducts.map((product) => (
               <div
                 key={product.id}
-                className="bg-white/85 rounded-2xl p-4 sm:p-5 border border-black/10 shadow-[0_4px_20px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/30 hover:shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-300 group"
+                className="bg-white/90 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-black/10 shadow-[0_2px_12px_rgba(0,0,0,0.04)] sm:shadow-[0_4px_20px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/30 hover:shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-300 group"
               >
                 {/* Top Badge */}
-                <div className="flex items-start justify-between relative z-10 min-h-[28px]">
-                  <span className="text-white font-extrabold text-[10px] sm:text-[11px] uppercase tracking-wider px-3 py-1 rounded-r-md rounded-tl-md shadow-xs font-sans bg-[#E52E2E]">
+                <div className="flex items-start justify-between relative z-10 min-h-[20px] sm:min-h-[28px]">
+                  <span className="text-white font-extrabold text-[9px] sm:text-[11px] uppercase tracking-wider px-2 sm:px-3 py-0.5 sm:py-1 rounded-r-md rounded-tl-md shadow-xs font-sans bg-[#E52E2E]">
                     {product.badge}
                   </span>
-                  <span className="text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                  <span className="text-[9px] sm:text-[10px] font-mono font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-1.5 sm:px-2 py-0.5 rounded-full">
                     IN STOCK
                   </span>
                 </div>
@@ -149,21 +149,21 @@ export const StorefrontCatalog: React.FC = () => {
                 {/* Product Image Stage */}
                 <Link
                   href={`/products/${product.slug}`}
-                  className="relative w-full aspect-[3/4] my-3.5 overflow-hidden rounded-xl bg-[#ECEAE4] border border-black/5 shadow-inner block"
+                  className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-[#ECEAE4] border border-black/5 shadow-inner block"
                 >
                   <Image
                     src={product.images[0]}
                     alt={product.title}
                     fill
-                    sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
                     className="object-cover transition-transform duration-500 group-hover:scale-105"
                   />
                 </Link>
 
                 {/* Deal Banner */}
-                <div className="bg-amber-50 text-amber-900 border border-amber-200 text-xs font-semibold py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 shadow-2xs mb-3 text-center">
+                <div className="bg-amber-50 text-amber-900 border border-amber-200 text-[9px] sm:text-xs font-semibold py-0.5 sm:py-1.5 px-1.5 sm:px-3 rounded-md sm:rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 shadow-2xs mb-2 sm:mb-3 text-center">
                   <svg
-                    className="w-3.5 h-3.5 shrink-0 text-amber-700"
+                    className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-amber-700"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
@@ -175,24 +175,24 @@ export const StorefrontCatalog: React.FC = () => {
                       d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm0 13C10.832 21 2 21 2 12c0-3.314 2.686-6 6-6h8c3.314 0 6 2.686 6 6 0 9-8.832 9-10 9z"
                     />
                   </svg>
-                  <span>Diwali Special Deal</span>
+                  <span className="truncate">Diwali Special Deal</span>
                 </div>
 
                 {/* Title & Price Information */}
-                <div className="space-y-2 mt-1 flex-1 flex flex-col justify-between">
+                <div className="space-y-1 sm:space-y-2 mt-0.5 sm:mt-1 flex-1 flex flex-col justify-between">
                   <Link href={`/products/${product.slug}`} className="block">
-                    <h3 className="text-black font-bold text-sm sm:text-base leading-snug line-clamp-2 min-h-[2.6rem] group-hover:text-neutral-700 transition-colors">
+                    <h3 className="text-black font-bold text-xs sm:text-base leading-snug line-clamp-2 min-h-[2rem] sm:min-h-[2.6rem] group-hover:text-neutral-700 transition-colors">
                       {product.title}
                     </h3>
                   </Link>
 
                   {/* Price Row dynamically formatted according to selected currency */}
-                  <div className="flex items-baseline gap-2 pt-1">
-                    <span className="text-black font-black text-lg sm:text-xl tracking-tight">
+                  <div className="flex flex-wrap items-baseline gap-1 sm:gap-2 pt-0.5 sm:pt-1">
+                    <span className="text-black font-black text-xs sm:text-xl tracking-tight">
                       {formatPrice(product.basePriceInINR)}
                     </span>
                     {product.compareAtPriceInINR && (
-                      <span className="text-neutral-500 line-through text-xs sm:text-sm font-normal">
+                      <span className="text-neutral-500 line-through text-[10px] sm:text-sm font-normal">
                         {formatPrice(product.compareAtPriceInINR)}
                       </span>
                     )}
@@ -202,11 +202,11 @@ export const StorefrontCatalog: React.FC = () => {
                 {/* CTA Button */}
                 <Link
                   href={`/products/${product.slug}`}
-                  className="bg-black hover:bg-neutral-800 text-white font-bold text-sm sm:text-base py-3 px-4 rounded-xl w-full flex items-center justify-center gap-2 mt-4 transition-colors duration-200 shadow-md group/btn"
+                  className="bg-black hover:bg-neutral-800 text-white font-bold text-[11px] sm:text-base py-2 sm:py-3 px-2 sm:px-4 rounded-lg sm:rounded-xl w-full flex items-center justify-center gap-1.5 sm:gap-2 mt-2.5 sm:mt-4 transition-colors duration-200 shadow-md group/btn"
                 >
                   <span>Shop Now</span>
                   <svg
-                    className="w-4 h-4 transition-transform group-hover/btn:translate-x-1"
+                    className="w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform group-hover/btn:translate-x-1"
                     fill="none"
                     viewBox="0 0 24 24"
                     stroke="currentColor"
