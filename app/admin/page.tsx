@@ -512,7 +512,10 @@ export default function ShopifyAdminDashboard() {
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder="abhaykushwaha2549@gmail.com"
+                placeholder=""
+                autoComplete="off"
+                autoCorrect="off"
+                spellCheck={false}
                 className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
               />
             </div>
@@ -525,7 +528,7 @@ export default function ShopifyAdminDashboard() {
                 <button
                   type="button"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="text-[11px] text-neutral-400 hover:text-white"
+                  className="text-[11px] text-neutral-400 hover:text-white cursor-pointer"
                 >
                   {showPassword ? "Hide" : "Show"}
                 </button>
@@ -535,7 +538,8 @@ export default function ShopifyAdminDashboard() {
                 required
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder="Enter password"
+                placeholder=""
+                autoComplete="new-password"
                 className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
               />
             </div>
