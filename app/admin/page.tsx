@@ -496,7 +496,11 @@ export default function ShopifyAdminDashboard() {
             <p className="text-xs text-neutral-400">Admin Control Center</p>
           </div>
 
-          <form onSubmit={handleLoginSubmit} className="space-y-4">
+          <form onSubmit={handleLoginSubmit} autoComplete="off" className="space-y-4">
+            {/* Hidden dummy fields to prevent browser autofill from touching real inputs */}
+            <input type="text" name="fake_username_trap" style={{ display: "none" }} tabIndex={-1} autoComplete="username" />
+            <input type="password" name="fake_password_trap" style={{ display: "none" }} tabIndex={-1} autoComplete="current-password" />
+
             {loginError && (
               <div className="p-3 rounded-lg bg-red-950/60 border border-red-500/40 text-xs text-red-200">
                 {loginError}
@@ -508,14 +512,20 @@ export default function ShopifyAdminDashboard() {
                 Admin Email
               </label>
               <input
-                type="email"
+                type="text"
+                inputMode="email"
+                id="lim-admin-usr"
+                name="lim_admin_usr"
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
-                placeholder=""
-                autoComplete="off"
+                placeholder="Enter email address"
+                autoComplete="one-time-code"
                 autoCorrect="off"
+                autoCapitalize="none"
                 spellCheck={false}
+                data-lpignore="true"
+                data-form-type="other"
                 className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
               />
             </div>
@@ -535,11 +545,15 @@ export default function ShopifyAdminDashboard() {
               </div>
               <input
                 type={showPassword ? "text" : "password"}
+                id="lim-admin-pwd"
+                name="lim_admin_pwd"
                 required
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
-                placeholder=""
+                placeholder="Enter password"
                 autoComplete="new-password"
+                data-lpignore="true"
+                data-form-type="other"
                 className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
               />
             </div>
