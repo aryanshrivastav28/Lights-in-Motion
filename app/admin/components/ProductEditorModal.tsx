@@ -27,21 +27,41 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [productType, setProductType] = useState<any>(product.category || "Monitor Backlight");
   const [tags, setTags] = useState("RGB lighting, ambient sync, gaming, desk lighting");
   const [images, setImages] = useState<string[]>(product.images || []);
+  const [video, setVideo] = useState<string | undefined>(product.video);
 
-  // Upload image files directly from device
-  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const isVideoUrl = (url?: string) => {
+    if (!url) return false;
+    return (
+      url.startsWith("data:video/") ||
+      url.endsWith(".mp4") ||
+      url.endsWith(".webm") ||
+      url.endsWith(".mov") ||
+      url.includes("/videos/")
+    );
+  };
+
+  // Upload image or video files directly from device
+  const handleMediaUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     Array.from(files).forEach((file) => {
-      if (!file.type.startsWith("image/")) {
-        alert("Please select valid image files.");
+      const isImg = file.type.startsWith("image/");
+      const isVid = file.type.startsWith("video/");
+
+      if (!isImg && !isVid) {
+        alert("Please select valid image or video files.");
         return;
       }
       const reader = new FileReader();
       reader.onload = (event) => {
         if (event.target?.result) {
-          setImages((prev) => [...prev, event.target!.result as string]);
+          const res = event.target.result as string;
+          if (isVid) {
+            setVideo(res);
+          } else {
+            setImages((prev) => [...prev, res]);
+          }
         }
       };
       reader.readAsDataURL(file);
@@ -53,6 +73,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   // Delete image
   const handleDeleteImage = (indexToDelete: number) => {
     setImages((prev) => prev.filter((_, idx) => idx !== indexToDelete));
+  };
+
+  // Delete video
+  const handleDeleteVideo = () => {
+    setVideo(undefined);
   };
 
   // Set as primary image
@@ -119,6 +144,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         title,
         introduction: description,
         images: images.length > 0 ? images : product.images,
+        video: video !== undefined ? video : product.video,
         variants: variants.map((v) => ({
           id: v.id,
           name: v.name,
@@ -214,52 +240,93 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 </div>
               </div>
 
-              {/* Media Gallery Card with Delete & Device Upload */}
+              {/* Media Gallery Card with Delete & Device Upload (Photos & Videos) */}
               <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between">
                   <div>
-                    <h3 className="text-xs font-bold text-neutral-700 uppercase">Media ({images.length})</h3>
-                    <p className="text-[11px] text-neutral-400 mt-0.5">Upload photos from device or delete old ones</p>
+                    <h3 className="text-xs font-bold text-neutral-700 uppercase">Media ({images.length + (video ? 1 : 0)})</h3>
+                    <p className="text-[11px] text-neutral-400 mt-0.5">Upload photos and videos from device or delete old ones</p>
                   </div>
                   <label
                     htmlFor="product-media-file-input"
                     className="text-xs text-[#005bd3] hover:underline font-semibold cursor-pointer"
                   >
-                    + Upload from device
+                    + Upload Photo / Video
                   </label>
                 </div>
 
-                {/* Hidden File Input for Device Image Upload */}
+                {/* Hidden File Input for Device Photo & Video Upload */}
                 <input
                   type="file"
                   id="product-media-file-input"
-                  accept="image/*"
+                  accept="image/*,video/*"
                   multiple
-                  onChange={handleImageUpload}
+                  onChange={handleMediaUpload}
                   className="hidden"
                 />
 
                 <div className="flex items-center gap-3 overflow-x-auto pb-2">
+                  {/* Dedicated Product Video Card if Video Exists */}
+                  {video && (
+                    <div className="relative w-28 h-28 rounded-xl overflow-hidden border-2 border-blue-500/40 bg-neutral-900 shrink-0 group shadow-xs">
+                      <video
+                        src={video}
+                        className="w-full h-full object-cover"
+                        muted
+                        autoPlay
+                        loop
+                        playsInline
+                      />
+
+                      {/* Delete Video Button */}
+                      <button
+                        type="button"
+                        onClick={handleDeleteVideo}
+                        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs font-bold shadow-md cursor-pointer transition-transform hover:scale-110 z-10"
+                        title="Delete this video"
+                        aria-label="Delete video"
+                      >
+                        ✕
+                      </button>
+
+                      <span className="absolute bottom-1.5 left-1.5 bg-blue-600 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs flex items-center gap-1">
+                        ▶ Video
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Product Photos / Media List */}
                   {images.map((img, i) => (
                     <div
                       key={i}
                       className="relative w-28 h-28 rounded-xl overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 group shadow-xs"
                     >
-                      <Image src={img} alt={`Product media ${i + 1}`} fill className="object-cover" />
+                      {isVideoUrl(img) ? (
+                        <video
+                          src={img}
+                          className="w-full h-full object-cover"
+                          muted
+                          autoPlay
+                          loop
+                          playsInline
+                        />
+                      ) : (
+                        <Image src={img} alt={`Product media ${i + 1}`} fill className="object-cover" />
+                      )}
 
                       {/* Delete Old Image Button */}
                       <button
                         type="button"
                         onClick={() => handleDeleteImage(i)}
                         className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs font-bold shadow-md cursor-pointer transition-transform hover:scale-110 z-10"
-                        title="Delete this image"
-                        aria-label="Delete image"
+                        title="Delete this item"
+                        aria-label="Delete media item"
                       >
                         ✕
                       </button>
 
                       {/* Primary Badge or Make Primary Action */}
-                      {i === 0 ? (
+                      {i === 0 && !video ? (
                         <span className="absolute bottom-1.5 left-1.5 bg-black/85 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs">
                           Primary
                         </span>
@@ -282,7 +349,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                   >
                     <span className="text-xl font-bold">+</span>
                     <span className="text-[10px] font-bold mt-1">Upload</span>
-                    <span className="text-[8px] text-neutral-400 mt-0.5">From Device</span>
+                    <span className="text-[8px] text-neutral-400 mt-0.5">Photo or Video</span>
                   </label>
                 </div>
               </div>
