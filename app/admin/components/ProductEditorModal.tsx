@@ -1,0 +1,357 @@
+"use client";
+
+import React, { useState } from "react";
+import Image from "next/image";
+import { DetailedProduct } from "@/lib/data/product-catalog";
+import { StoreOrder } from "@/lib/data/orders-store";
+
+interface ProductEditorModalProps {
+  product: DetailedProduct;
+  orders: StoreOrder[];
+  isOpen: boolean;
+  onClose: () => void;
+  onSave?: (updatedProduct: DetailedProduct) => void;
+}
+
+export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
+  product,
+  orders,
+  isOpen,
+  onClose,
+  onSave,
+}) => {
+  const [title, setTitle] = useState(product.title);
+  const [description, setDescription] = useState(product.introduction || product.tagline || "");
+  const [category, setCategory] = useState("Computer Monitor Accessories in Video Accessories");
+  const [vendor, setVendor] = useState("LightInMotion");
+  const [productType, setProductType] = useState<any>(product.category || "Monitor Backlight");
+  const [tags, setTags] = useState("RGB lighting, ambient sync, gaming, desk lighting");
+
+  // Dynamic variants state from product catalog
+  const [variants, setVariants] = useState(
+    product.variants.map((v, i) => ({
+      id: v.id,
+      name: v.name,
+      sku: `LIM-${product.id.slice(0, 2).toUpperCase()}-${15 + i * 4}`,
+      price: v.priceInINR,
+      available: 30 + (i * 7) % 45,
+    }))
+  );
+
+  // Real-time sales stats for this product calculated from actual orders
+  const productStats = React.useMemo(() => {
+    let unitsSold = 0;
+    let netSales = 0;
+    const buyerSet = new Set<string>();
+
+    orders.forEach((o) => {
+      o.items.forEach((it) => {
+        if (it.productId === product.id || it.title.toLowerCase().includes(product.title.toLowerCase())) {
+          unitsSold += it.quantity;
+          netSales += it.price * it.quantity;
+          buyerSet.add(o.customer.email || o.customer.phone);
+        }
+      });
+    });
+
+    return {
+      unitsSold,
+      buyers: buyerSet.size,
+      netSales,
+    };
+  }, [orders, product.id, product.title]);
+
+  if (!isOpen) return null;
+
+  const handlePriceChange = (idx: number, newPrice: number) => {
+    setVariants((prev) =>
+      prev.map((v, i) => (i === idx ? { ...v, price: newPrice } : v))
+    );
+  };
+
+  const handleStockChange = (idx: number, newStock: number) => {
+    setVariants((prev) =>
+      prev.map((v, i) => (i === idx ? { ...v, available: newStock } : v))
+    );
+  };
+
+  const handleSave = () => {
+    if (onSave) {
+      onSave({
+        ...product,
+        title,
+        introduction: description,
+        variants: variants.map((v) => ({
+          id: v.id,
+          name: v.name,
+          priceInINR: v.price,
+        })),
+      });
+    }
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs animate-in fade-in duration-200 p-4">
+      <div className="bg-[#f6f6f7] w-full max-w-6xl max-h-[92vh] rounded-2xl border border-neutral-300 shadow-2xl flex flex-col overflow-hidden text-black font-sans">
+        
+        {/* Top Header matching Screenshot 6 */}
+        <div className="bg-white px-6 py-4 border-b border-neutral-200 flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-neutral-500 hover:text-black font-bold text-sm cursor-pointer"
+            >
+              ← Products
+            </button>
+            <span className="text-neutral-300">/</span>
+            <span className="font-extrabold text-sm text-black truncate max-w-md">
+              {title}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-lg text-xs font-bold text-neutral-600 hover:bg-neutral-100 transition-colors cursor-pointer"
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              onClick={handleSave}
+              className="bg-black hover:bg-neutral-800 text-white px-5 py-2 rounded-lg text-xs font-bold shadow-xs cursor-pointer transition-colors"
+            >
+              Save Changes
+            </button>
+          </div>
+        </div>
+
+        {/* Main Content Two-Column Canvas matching Screenshot 6 & 4 */}
+        <div className="flex-1 overflow-y-auto p-6 sm:p-8">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            
+            {/* Left Column (8 cols): Title, Description, Media, Variants Matrix, SEO */}
+            <div className="lg:col-span-8 space-y-6">
+              
+              {/* Title & Description Card */}
+              <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xs space-y-4">
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase mb-1.5">
+                    Title
+                  </label>
+                  <input
+                    type="text"
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    className="w-full bg-neutral-50 border border-neutral-300 rounded-xl px-4 py-2.5 text-sm font-semibold text-black outline-none focus:border-black"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-neutral-700 uppercase mb-1.5">
+                    Description
+                  </label>
+                  {/* Rich Text Toolbar Silhouette */}
+                  <div className="border border-neutral-300 rounded-xl overflow-hidden bg-white">
+                    <div className="flex items-center gap-2 p-2 bg-neutral-100 border-b border-neutral-200 text-xs text-neutral-600">
+                      <span className="font-bold px-1.5 py-0.5 rounded hover:bg-neutral-200 cursor-pointer">B</span>
+                      <span className="italic px-1.5 py-0.5 rounded hover:bg-neutral-200 cursor-pointer">I</span>
+                      <span className="underline px-1.5 py-0.5 rounded hover:bg-neutral-200 cursor-pointer">U</span>
+                      <span className="text-neutral-300">|</span>
+                      <span className="px-1.5 py-0.5 rounded hover:bg-neutral-200 cursor-pointer">• List</span>
+                      <span className="px-1.5 py-0.5 rounded hover:bg-neutral-200 cursor-pointer">1. Num</span>
+                      <span className="text-neutral-300">|</span>
+                      <span className="px-1.5 py-0.5 rounded hover:bg-neutral-200 cursor-pointer">🔗 Link</span>
+                    </div>
+                    <textarea
+                      rows={5}
+                      value={description}
+                      onChange={(e) => setDescription(e.target.value)}
+                      className="w-full p-4 text-xs leading-relaxed text-black outline-none resize-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Media Gallery Card matching Screenshot 6 */}
+              <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xs space-y-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-xs font-bold text-neutral-700 uppercase">Media</h3>
+                  <span className="text-xs text-neutral-500 font-medium">Add images or videos</span>
+                </div>
+
+                <div className="flex items-center gap-3 overflow-x-auto pb-2">
+                  {product.images.map((img, i) => (
+                    <div
+                      key={i}
+                      className="relative w-28 h-28 rounded-xl overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 group shadow-xs"
+                    >
+                      <Image src={img} alt="Product media" fill className="object-cover" />
+                      {i === 0 && (
+                        <span className="absolute bottom-1.5 left-1.5 bg-black/80 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                          Primary
+                        </span>
+                      )}
+                    </div>
+                  ))}
+
+                  {/* Add Media Placeholder */}
+                  <div className="w-28 h-28 rounded-xl border-2 border-dashed border-neutral-300 hover:border-black flex flex-col items-center justify-center text-neutral-400 hover:text-black cursor-pointer transition-colors shrink-0">
+                    <span className="text-xl">+</span>
+                    <span className="text-[10px] font-bold mt-1">Upload</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Variants Matrix Table matching Screenshot 4 */}
+              <div className="bg-white rounded-2xl border border-neutral-200 shadow-2xs overflow-hidden space-y-0">
+                <div className="p-4 px-6 border-b border-neutral-200 flex items-center justify-between">
+                  <div>
+                    <h3 className="text-xs font-bold text-neutral-700 uppercase">Variants Options</h3>
+                    <p className="text-xs text-neutral-500 mt-0.5">Manage pricing, SKU codes, and inventory levels</p>
+                  </div>
+                  <span className="text-xs font-mono font-bold text-neutral-600 bg-neutral-100 px-2.5 py-1 rounded-md">
+                    {variants.length} active variants
+                  </span>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-500 font-semibold uppercase text-[10px] tracking-wider">
+                      <tr>
+                        <th className="py-3 px-4">Variant / Size</th>
+                        <th className="py-3 px-4">Price (INR ₹)</th>
+                        <th className="py-3 px-4">Available</th>
+                        <th className="py-3 px-4 text-center">Publishing</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {variants.map((v, i) => (
+                        <tr key={v.id} className="hover:bg-neutral-50 transition-colors">
+                          <td className="py-3 px-4">
+                            <span className="font-bold text-black block">{v.name}</span>
+                            <span className="text-[10px] font-mono text-neutral-400">{v.sku}</span>
+                          </td>
+                          <td className="py-3 px-4">
+                            <div className="flex items-center gap-1 bg-neutral-50 border border-neutral-300 rounded-lg px-2.5 py-1 w-32 focus-within:border-black">
+                              <span className="text-neutral-500 font-bold">₹</span>
+                              <input
+                                type="number"
+                                value={v.price}
+                                onChange={(e) => handlePriceChange(i, Number(e.target.value))}
+                                className="w-full bg-transparent font-bold text-black text-xs outline-none"
+                              />
+                            </div>
+                          </td>
+                          <td className="py-3 px-4">
+                            <input
+                              type="number"
+                              value={v.available}
+                              onChange={(e) => handleStockChange(i, Number(e.target.value))}
+                              className="w-20 bg-neutral-50 border border-neutral-300 rounded-lg px-2.5 py-1 font-mono font-semibold text-black text-xs outline-none focus:border-black"
+                            />
+                          </td>
+                          <td className="py-3 px-4 text-center">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                              <span>✓</span>
+                              <span>Online Store</span>
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Search Engine Listing Preview matching Screenshot 4 */}
+              <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xs space-y-2">
+                <span className="text-xs font-bold text-neutral-700 uppercase block">
+                  Search engine listing
+                </span>
+                <div className="pt-2 text-xs font-sans">
+                  <span className="text-xs text-neutral-500 block">LIGHTINMOTION</span>
+                  <span className="text-xs text-emerald-700 font-mono block">
+                    https://lightinmotionofficial.com/products/{product.slug}
+                  </span>
+                  <h4 className="text-sm font-bold text-[#1a0dab] hover:underline cursor-pointer mt-0.5">
+                    {title}
+                  </h4>
+                  <p className="text-xs text-neutral-600 line-clamp-2 mt-1 leading-relaxed">
+                    {description}
+                  </p>
+                </div>
+              </div>
+
+            </div>
+
+            {/* Right Column (4 cols): Sales Past 90 Days & Product Organization matching Screenshot 6 */}
+            <div className="lg:col-span-4 space-y-6">
+              
+              {/* Sales Past 90 Days Card */}
+              <div className="bg-white rounded-2xl border border-neutral-200 p-5 shadow-2xs space-y-3">
+                <h3 className="text-xs font-bold text-neutral-700 uppercase">Sales past 90 days</h3>
+                <div className="space-y-2 text-xs">
+                  <div className="flex justify-between py-1 border-b border-neutral-100">
+                    <span className="text-neutral-500">Units sold</span>
+                    <span className="font-bold text-black">{productStats.unitsSold} units</span>
+                  </div>
+                  <div className="flex justify-between py-1 border-b border-neutral-100">
+                    <span className="text-neutral-500">Buyers</span>
+                    <span className="font-bold text-black">{productStats.buyers} customers</span>
+                  </div>
+                  <div className="flex justify-between py-1 pt-2">
+                    <span className="text-neutral-500">Net sales</span>
+                    <span className="font-black text-black">₹{productStats.netSales.toLocaleString("en-IN")}</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Product Organization Card */}
+              <div className="bg-white rounded-2xl border border-neutral-200 p-5 shadow-2xs space-y-4 text-xs">
+                <h3 className="text-xs font-bold text-neutral-700 uppercase">Product organization</h3>
+                
+                <div>
+                  <label className="block text-neutral-500 mb-1 font-semibold">Type</label>
+                  <input
+                    type="text"
+                    value={productType}
+                    onChange={(e) => setProductType(e.target.value as any)}
+                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-black font-medium outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-neutral-500 mb-1 font-semibold">Vendor</label>
+                  <input
+                    type="text"
+                    value={vendor}
+                    onChange={(e) => setVendor(e.target.value)}
+                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-black font-medium outline-none"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-neutral-500 mb-1 font-semibold">Tags</label>
+                  <input
+                    type="text"
+                    value={tags}
+                    onChange={(e) => setTags(e.target.value)}
+                    className="w-full bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-2 text-black font-medium outline-none"
+                  />
+                </div>
+              </div>
+
+            </div>
+
+          </div>
+        </div>
+
+      </div>
+    </div>
+  );
+};
+export default ProductEditorModal;

@@ -129,40 +129,40 @@ export const ProductCollectionGrid: React.FC = () => {
         </div>
       </div>
 
-      {/* 4 Products In One Line Responsive Grid */}
-      <div className="max-w-[1400px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
+      {/* Amazon-Style Multi-Product 2-Column Mobile & 4-Column Desktop Grid */}
+      <div className="max-w-[1400px] mx-auto grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-6">
         {filteredProducts.map((product) => (
           <div
             key={product.id}
-            className="bg-white/85 backdrop-blur-xs rounded-2xl p-3.5 sm:p-5 border border-black/10 shadow-[0_4px_24px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/25 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group"
+            className="bg-white/90 backdrop-blur-xs rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-black/10 shadow-[0_2px_12px_rgba(0,0,0,0.04)] sm:shadow-[0_4px_24px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/25 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group"
           >
             {/* Top Badges Header */}
-            <div className="flex items-start justify-between relative z-10 min-h-[24px] sm:min-h-[28px]">
+            <div className="flex items-start justify-between relative z-10 min-h-[20px] sm:min-h-[28px]">
               <span
-                className="text-white font-black text-[10px] sm:text-[11px] uppercase tracking-wider px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-r-md rounded-tl-md shadow-xs font-sans bg-black"
+                className="text-white font-black text-[9px] sm:text-[11px] uppercase tracking-wider px-2 sm:px-3 py-0.5 sm:py-1 rounded-r-md rounded-tl-md shadow-xs font-sans bg-black"
               >
                 {t(product.badgeKey)}
               </span>
             </div>
 
-            {/* Product Image Stage */}
+            {/* Product Image Stage (Square / Balanced for Amazon-style 2-column mobile) */}
             <Link
               href={`/products/${product.slug}`}
-              className="relative w-full aspect-[4/3] sm:aspect-[3/4] my-2.5 sm:my-3.5 overflow-hidden rounded-xl bg-neutral-100 border border-black/5 shadow-inner block"
+              className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-neutral-100 border border-black/5 shadow-inner block"
             >
               <Image
                 src={product.image}
                 alt={t(product.titleKey)}
                 fill
-                sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
                 className="object-cover transition-transform duration-500 group-hover:scale-105"
               />
             </Link>
 
             {/* Deal Banner */}
-            <div className="bg-neutral-100 text-neutral-800 border border-black/10 text-[11px] sm:text-xs font-semibold py-1 sm:py-1.5 px-2.5 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 mb-2.5 sm:mb-3 text-center">
+            <div className="bg-neutral-100 text-neutral-800 border border-black/10 text-[9px] sm:text-xs font-semibold py-0.5 sm:py-1.5 px-1.5 sm:px-3 rounded-md sm:rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 mb-2 sm:mb-3 text-center">
               <svg
-                className="w-3.5 h-3.5 shrink-0 text-neutral-700"
+                className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-neutral-700"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"
@@ -174,24 +174,24 @@ export const ProductCollectionGrid: React.FC = () => {
                   d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm0 13C10.832 21 2 21 2 12c0-3.314 2.686-6 6-6h8c3.314 0 6 2.686 6 6 0 9-8.832 9-10 9z"
                 />
               </svg>
-              <span>{t("diwaliDeal")}</span>
+              <span className="truncate">{t("diwaliDeal")}</span>
             </div>
 
             {/* Title & Price Information */}
-            <div className="space-y-1.5 sm:space-y-2 mt-1 flex-1 flex flex-col justify-between">
+            <div className="space-y-1 sm:space-y-2 mt-0.5 sm:mt-1 flex-1 flex flex-col justify-between">
               <Link href={`/products/${product.slug}`} className="block">
-                <h3 className="text-black font-extrabold text-sm sm:text-base leading-snug line-clamp-2 min-h-[2.4rem] sm:min-h-[2.6rem] group-hover:text-neutral-700 transition-colors">
+                <h3 className="text-black font-extrabold text-xs sm:text-base leading-snug line-clamp-2 min-h-[2rem] sm:min-h-[2.6rem] group-hover:text-neutral-700 transition-colors">
                   {t(product.titleKey)}
                 </h3>
               </Link>
 
               {/* Price Row dynamically formatted according to selected currency */}
-              <div className="flex items-baseline gap-2 pt-0.5 sm:pt-1">
-                <span className="text-black font-black text-base sm:text-xl tracking-tight">
+              <div className="flex flex-wrap items-baseline gap-1 sm:gap-2 pt-0.5 sm:pt-1">
+                <span className="text-black font-black text-xs sm:text-xl tracking-tight">
                   {formatPrice(product.price)}
                 </span>
                 {product.compareAtPrice && (
-                  <span className="text-neutral-400 line-through text-xs sm:text-sm font-normal">
+                  <span className="text-neutral-400 line-through text-[10px] sm:text-sm font-normal">
                     {formatPrice(product.compareAtPrice)}
                   </span>
                 )}
@@ -201,11 +201,11 @@ export const ProductCollectionGrid: React.FC = () => {
             {/* CTA Button */}
             <Link
               href={`/products/${product.slug}`}
-              className="bg-black hover:bg-neutral-800 text-white font-bold text-xs sm:text-base py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl w-full flex items-center justify-center gap-2 mt-3 sm:mt-4 transition-colors duration-200 shadow-md group/btn"
+              className="bg-black hover:bg-neutral-800 text-white font-bold text-[11px] sm:text-base py-2 sm:py-3 px-2 sm:px-4 rounded-lg sm:rounded-xl w-full flex items-center justify-center gap-1.5 sm:gap-2 mt-2.5 sm:mt-4 transition-colors duration-200 shadow-md group/btn"
             >
               <span>{t("shopNow")}</span>
               <svg
-                className="w-4 h-4 transition-transform group-hover/btn:translate-x-1"
+                className="w-3.5 h-3.5 sm:w-4 sm:h-4 transition-transform group-hover/btn:translate-x-1"
                 fill="none"
                 viewBox="0 0 24 24"
                 stroke="currentColor"

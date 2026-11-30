@@ -39,6 +39,11 @@ export interface StoreOrder {
     carrier?: string;
     fulfilledAt?: string;
   };
+  channel?: string;
+  deliveryStatus?: "In transit" | "Tracking added" | "Delivered" | "Failed delivery" | "Attempted delivery";
+  deliveryMethod?: "Normal" | "Fast";
+  tags?: string[];
+  referrer?: string;
   items: OrderItem[];
   subtotal: number;
   discount: number;
@@ -82,7 +87,7 @@ export function addOrder(newOrder: Omit<StoreOrder, "orderNumber">): StoreOrder 
 
 export function updateOrderStatus(
   orderId: string,
-  updates: Partial<Pick<StoreOrder, "payment" | "fulfillment" | "notes">>
+  updates: Partial<Pick<StoreOrder, "payment" | "fulfillment" | "notes" | "deliveryStatus" | "deliveryMethod" | "tags">>
 ): StoreOrder | null {
   const index = ordersStore.findIndex((o) => o.id === orderId);
   if (index === -1) return null;
@@ -98,6 +103,9 @@ export function updateOrderStatus(
       ...(updates.fulfillment || {}),
     },
     notes: updates.notes !== undefined ? updates.notes : ordersStore[index].notes,
+    deliveryStatus: updates.deliveryStatus !== undefined ? updates.deliveryStatus : ordersStore[index].deliveryStatus,
+    deliveryMethod: updates.deliveryMethod !== undefined ? updates.deliveryMethod : ordersStore[index].deliveryMethod,
+    tags: updates.tags !== undefined ? updates.tags : ordersStore[index].tags,
   };
 
   return ordersStore[index];

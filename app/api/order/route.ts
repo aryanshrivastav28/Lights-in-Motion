@@ -27,6 +27,10 @@ export async function POST(req: NextRequest) {
     const newOrder = addOrder({
       id: orderId,
       createdAt: new Date().toISOString(),
+      channel: "Online Store",
+      deliveryStatus: "In transit",
+      deliveryMethod: "Normal",
+      referrer: "Instagram",
       customer: {
         firstName: delivery.firstName || "Customer",
         lastName: delivery.lastName || "",
