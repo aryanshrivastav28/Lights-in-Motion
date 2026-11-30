@@ -15,6 +15,7 @@ import { useLocalization } from "@/context/LocalizationContext";
 import { useCart } from "@/context/CartContext";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { cn } from "@/lib/utils/cn";
+import { getMediaFromDB } from "@/lib/utils/media-db";
 
 interface ProductDetailViewProps {
   product: DetailedProduct;
@@ -38,7 +39,18 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   const [currentProduct, setCurrentProduct] = useState<DetailedProduct>(product);
 
   useEffect(() => {
-    // 1. Check local storage for immediate preview/updates
+    // 1. Check IndexedDB first (holds full videos & photos without size limits)
+    getMediaFromDB(product.id).then((saved) => {
+      if (saved) {
+        setCurrentProduct((prev) => ({
+          ...prev,
+          ...(saved.images && saved.images.length > 0 ? { images: saved.images } : {}),
+          ...(saved.video ? { video: saved.video } : {}),
+        }));
+      }
+    }).catch(() => {});
+
+    // 2. Check local storage for immediate preview/updates
     try {
       const stored = localStorage.getItem("lim_catalog_overrides_v1");
       if (stored) {
@@ -49,7 +61,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       }
     } catch {}
 
-    // 2. Fetch from /api/products
+    // 3. Fetch from /api/products
     fetch(`/api/products?id=${encodeURIComponent(product.id)}`)
       .then((r) => r.json())
       .then((data) => {
@@ -59,7 +71,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       })
       .catch(() => {});
 
-    // 3. Listen for live updates
+    // 4. Listen for live updates
     const handleUpdate = (e: any) => {
       if (e.detail?.id === product.id) {
         setCurrentProduct((prev) => ({ ...prev, ...e.detail }));

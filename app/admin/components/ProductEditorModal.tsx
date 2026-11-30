@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import { DetailedProduct } from "@/lib/data/product-catalog";
 import { StoreOrder } from "@/lib/data/orders-store";
+import { saveMediaToDB, getMediaFromDB } from "@/lib/utils/media-db";
 
 interface ProductEditorModalProps {
   product: DetailedProduct;
@@ -28,6 +29,16 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [tags, setTags] = useState("RGB lighting, ambient sync, gaming, desk lighting");
   const [images, setImages] = useState<string[]>(product.images || []);
   const [video, setVideo] = useState<string | undefined>(product.video);
+  const [videoUrlInput, setVideoUrlInput] = useState("");
+
+  useEffect(() => {
+    getMediaFromDB(product.id).then((saved) => {
+      if (saved) {
+        if (saved.images && saved.images.length > 0) setImages(saved.images);
+        if (saved.video) setVideo(saved.video);
+      }
+    });
+  }, [product.id]);
 
   const isVideoUrl = (url?: string) => {
     if (!url) return false;
@@ -142,13 +153,26 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const handleSave = async () => {
     setIsSaving(true);
     try {
+      const finalImages = images.length > 0 ? images : product.images;
+      const finalVideo = video !== undefined ? video : product.video;
+
+      // Save full media to IndexedDB (supports multi-megabyte videos without size limits)
+      try {
+        await saveMediaToDB(product.id, {
+          images: finalImages,
+          video: finalVideo,
+        });
+      } catch (err) {
+        console.warn("IndexedDB direct save error:", err);
+      }
+
       if (onSave) {
         await onSave({
           ...product,
           title,
           introduction: description,
-          images: images.length > 0 ? images : product.images,
-          video: video !== undefined ? video : product.video,
+          images: finalImages,
+          video: finalVideo,
           variants: variants.map((v) => ({
             id: v.id,
             name: v.name,
@@ -359,6 +383,29 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                     <span className="text-[10px] font-bold mt-1">Upload</span>
                     <span className="text-[8px] text-neutral-400 mt-0.5">Photo or Video</span>
                   </label>
+                </div>
+
+                {/* Direct Video URL / Embed Attachment */}
+                <div className="pt-3 border-t border-neutral-100 flex items-center gap-2">
+                  <input
+                    type="url"
+                    value={videoUrlInput}
+                    onChange={(e) => setVideoUrlInput(e.target.value)}
+                    placeholder="Or paste video link (MP4 URL, YouTube, Instagram Reel, or Drive link)"
+                    className="flex-1 bg-neutral-50 border border-neutral-300 rounded-lg px-3 py-1.5 text-xs text-black placeholder-neutral-400 outline-none focus:border-black"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (videoUrlInput.trim()) {
+                        setVideo(videoUrlInput.trim());
+                        setVideoUrlInput("");
+                      }
+                    }}
+                    className="bg-black hover:bg-neutral-800 text-white px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer shrink-0"
+                  >
+                    Set Video URL
+                  </button>
                 </div>
               </div>
 

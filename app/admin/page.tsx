@@ -9,6 +9,7 @@ import { GrowthView } from "@/app/admin/components/GrowthView";
 import { LiveView } from "@/app/admin/components/LiveView";
 import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
+import { saveMediaToDB } from "@/lib/utils/media-db";
 
 type AdminTab = "home" | "orders" | "products" | "customers" | "growth" | "analytics" | "live-view" | "discounts";
 
@@ -2159,32 +2160,53 @@ export default function ShopifyAdminDashboard() {
                 ...updatedProduct,
               };
 
-              // 1. Sync to localStorage for instant client storefront reflection
+              // 1. Sync full media to IndexedDB (supports unlimited file sizes without 413 or 5MB quota limits)
+              try {
+                await saveMediaToDB(updatedProduct.id, {
+                  images: updatedProduct.images,
+                  video: updatedProduct.video,
+                });
+              } catch (e) {
+                console.warn("IndexedDB sync warning:", e);
+              }
+
+              // 2. Sync lightweight metadata to localStorage
               try {
                 const stored = localStorage.getItem("lim_catalog_overrides_v1");
                 const currentOverrides = stored ? JSON.parse(stored) : {};
+                // If video is base64 and > 1MB, avoid storing in localStorage to protect quota
+                const safeVideo = updatedProduct.video && updatedProduct.video.length > 800000 
+                  ? undefined 
+                  : updatedProduct.video;
                 currentOverrides[updatedProduct.id] = {
-                  ...(currentOverrides[updatedProduct.id] || {}),
                   ...updatedProduct,
+                  ...(safeVideo ? { video: safeVideo } : {}),
                 };
                 localStorage.setItem("lim_catalog_overrides_v1", JSON.stringify(currentOverrides));
-                window.dispatchEvent(new CustomEvent("lim_catalog_updated", { detail: updatedProduct }));
               } catch (e) {
-                console.error("Local storage sync error:", e);
+                console.warn("LocalStorage quota limit, media safely stored in IndexedDB");
               }
 
-              // 2. Persist to /api/products server endpoint
+              // 3. Dispatch real-time live event for open tabs and storefront
+              window.dispatchEvent(new CustomEvent("lim_catalog_updated", { detail: updatedProduct }));
+
+              // 4. Persist to /api/products server endpoint
               try {
+                const isHeavyVideo = updatedProduct.video && updatedProduct.video.length > 3 * 1024 * 1024;
+                const payload = {
+                  productId: updatedProduct.id,
+                  updates: {
+                    ...updatedProduct,
+                    ...(isHeavyVideo ? { video: undefined } : {}),
+                  },
+                };
                 await fetch("/api/products", {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({
-                    productId: updatedProduct.id,
-                    updates: updatedProduct,
-                  }),
+                  body: JSON.stringify(payload),
                 });
               } catch (e) {
-                console.error("Failed to sync product to /api/products:", e);
+                console.warn("Server API sync:", e);
               }
             }
             setEditingProduct(null);

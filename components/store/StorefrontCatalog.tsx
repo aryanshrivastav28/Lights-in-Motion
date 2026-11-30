@@ -8,6 +8,7 @@ import { useLocalization } from "@/context/LocalizationContext";
 import { Container } from "@/components/ui/Container";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
+import { getAllMediaFromDB } from "@/lib/utils/media-db";
 
 export const StorefrontCatalog: React.FC = () => {
   const { t, formatPrice } = useLocalization();
@@ -22,6 +23,21 @@ export const StorefrontCatalog: React.FC = () => {
   );
 
   React.useEffect(() => {
+    // 1. Check IndexedDB
+    getAllMediaFromDB().then((mediaMap) => {
+      if (Object.keys(mediaMap).length > 0) {
+        setCatalogProducts((prev) =>
+          prev.map((p) => {
+            const m = mediaMap[p.id];
+            if (m && m.images && m.images.length > 0) {
+              return { ...p, images: m.images, video: m.video || p.video };
+            }
+            return p;
+          })
+        );
+      }
+    }).catch(() => {});
+
     try {
       const stored = localStorage.getItem("lim_catalog_overrides_v1");
       if (stored) {

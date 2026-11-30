@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useLocalization } from "@/context/LocalizationContext";
+import { getAllMediaFromDB } from "@/lib/utils/media-db";
 
 export interface CollectionProduct {
   id: string;
@@ -95,6 +96,21 @@ export const ProductCollectionGrid: React.FC = () => {
   const [displayProducts, setDisplayProducts] = useState<CollectionProduct[]>(PRODUCTS);
 
   React.useEffect(() => {
+    // 1. Check IndexedDB
+    getAllMediaFromDB().then((mediaMap) => {
+      if (Object.keys(mediaMap).length > 0) {
+        setDisplayProducts((prev) =>
+          prev.map((p) => {
+            const m = mediaMap[p.id] || mediaMap[p.slug];
+            if (m && m.images && m.images.length > 0) {
+              return { ...p, image: m.images[0] };
+            }
+            return p;
+          })
+        );
+      }
+    }).catch(() => {});
+
     try {
       const stored = localStorage.getItem("lim_catalog_overrides_v1");
       if (stored) {
