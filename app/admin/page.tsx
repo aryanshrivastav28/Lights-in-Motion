@@ -471,6 +471,93 @@ export default function ShopifyAdminDashboard() {
     document.body.removeChild(link);
   };
 
+  // 1. Loading splash while verifying session
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#111] flex flex-col items-center justify-center p-4 selection:bg-neutral-800">
+        <div className="relative w-12 h-12 rounded-xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shadow-lg animate-pulse mb-3">
+          <Image src="/logo.png" alt="LightInMotion" fill className="object-contain p-1.5" priority />
+        </div>
+        <p className="text-xs text-neutral-400 font-mono tracking-wide">Verifying admin session...</p>
+      </div>
+    );
+  }
+
+  // 2. Gated Admin Login Screen
+  if (!isAuthenticated) {
+    return (
+      <div className="min-h-screen bg-[#0e0e0e] text-white flex flex-col items-center justify-center p-4 selection:bg-neutral-800">
+        <div className="w-full max-w-md bg-[#181818] border border-white/10 rounded-2xl p-8 shadow-2xl space-y-6">
+          <div className="text-center space-y-2">
+            <div className="relative w-14 h-14 mx-auto rounded-xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shadow-md">
+              <Image src="/logo.png" alt="LightInMotion Logo" fill className="object-contain p-2" priority />
+            </div>
+            <h1 className="text-xl font-bold uppercase tracking-wider text-white">LIGHTINMOTION</h1>
+            <p className="text-xs text-neutral-400">Admin Control Center</p>
+          </div>
+
+          <form onSubmit={handleLoginSubmit} className="space-y-4">
+            {loginError && (
+              <div className="p-3 rounded-lg bg-red-950/60 border border-red-500/40 text-xs text-red-200">
+                {loginError}
+              </div>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5">
+                Admin Email
+              </label>
+              <input
+                type="email"
+                required
+                value={loginEmail}
+                onChange={(e) => setLoginEmail(e.target.value)}
+                placeholder="abhaykushwaha2549@gmail.com"
+                className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold text-neutral-300 uppercase tracking-wider">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  onClick={() => setShowPassword(!showPassword)}
+                  className="text-[11px] text-neutral-400 hover:text-white"
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+              <input
+                type={showPassword ? "text" : "password"}
+                required
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Enter password"
+                className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
+              />
+            </div>
+
+            <button
+              type="submit"
+              className="w-full bg-white hover:bg-neutral-200 text-black font-bold py-3 px-4 rounded-xl text-sm transition-colors cursor-pointer mt-2"
+            >
+              Sign In to Dashboard
+            </button>
+          </form>
+
+          <div className="text-center pt-2 border-t border-white/5">
+            <Link href="/" className="text-xs text-neutral-500 hover:text-neutral-300 transition-colors">
+              ← Return to Storefront
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="flex min-h-screen bg-[#f1f1f1] text-[#202223] font-sans antialiased">
       {/* 1. Left Shopify Sidebar */}

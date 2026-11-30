@@ -2,6 +2,9 @@ import React from "react";
 import { StorefrontCatalog } from "@/components/store/StorefrontCatalog";
 import type { Metadata } from "next";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export const metadata: Metadata = {
   title: "Hardware Store | LIGHTINMOTION",
   description:

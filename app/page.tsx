@@ -1,6 +1,9 @@
 import React from "react";
 import { StackingHomeWrapper } from "@/components/home/StackingHomeWrapper";
 
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
 export const metadata = {
   title: "Light in Motion | Immersive Ambient Lighting for Gaming & Cinema",
   description:
