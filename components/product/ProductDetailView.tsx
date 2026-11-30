@@ -8,6 +8,7 @@ import {
   DetailedProduct,
   ProductVariant,
   ReviewItem,
+  ReviewMedia,
   PRODUCT_CATALOG,
 } from "@/lib/data/product-catalog";
 import { useLocalization } from "@/context/LocalizationContext";
@@ -49,10 +50,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   // Cart action feedback
   const [addedToCartToast, setAddedToCartToast] = useState<boolean>(false);
 
-  // Reviews state with localStorage persistence
-  const [reviews, setReviews] = useState<ReviewItem[]>(product.defaultReviews);
+  // Real Reviews state (Zero fake reviews) with server API & localStorage sync
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
   const [writeReviewOpen, setWriteReviewOpen] = useState<boolean>(false);
   const [reviewSubmittedToast, setReviewSubmittedToast] = useState<boolean>(false);
+  const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
 
   // New Review Form State
   const [formRating, setFormRating] = useState<number>(5);
@@ -63,28 +65,96 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   const [formComment, setFormComment] = useState<string>("");
   const [formRecommend, setFormRecommend] = useState<boolean>(true);
   const [formError, setFormError] = useState<string>("");
+  const [formMedia, setFormMedia] = useState<ReviewMedia[]>([]);
+  const [isUploadingMedia, setIsUploadingMedia] = useState<boolean>(false);
+
+  // Lightbox Modal for enlarged customer photos/videos
+  const [activeMediaModal, setActiveMediaModal] = useState<{
+    type: "image" | "video";
+    url: string;
+    author: string;
+  } | null>(null);
 
   // Helpful votes state
   const [votedReviews, setVotedReviews] = useState<Record<string, boolean>>({});
 
-  // Load persisted reviews from localStorage on mount
+  // Load real persisted reviews from localStorage & server API
   useEffect(() => {
+    const storageKey = `lim_reviews_${product.id}`;
+    let localSaved: ReviewItem[] = [];
     try {
-      const storageKey = `lim_reviews_${product.id}`;
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          // Merge unique reviews
-          setReviews([...parsed, ...product.defaultReviews.filter(
-            (def) => !parsed.some((p: ReviewItem) => p.id === def.id)
-          )]);
+        if (Array.isArray(parsed)) {
+          localSaved = parsed;
+          setReviews(parsed);
         }
       }
-    } catch {
-      // Storage unavailable
-    }
-  }, [product.id, product.defaultReviews]);
+    } catch {}
+
+    // Sync with persistent server endpoint
+    fetch(`/api/reviews?productId=${encodeURIComponent(product.id)}`)
+      .then((res) => res.json())
+      .then((data) => {
+        if (data.success && Array.isArray(data.reviews)) {
+          const map = new Map<string, ReviewItem>();
+          localSaved.forEach((r) => map.set(r.id, r));
+          data.reviews.forEach((r: ReviewItem) => map.set(r.id, r));
+          const merged = Array.from(map.values());
+          setReviews(merged);
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(merged));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+  }, [product.id]);
+
+  // Handle Photo & Video Uploads
+  const handleMediaUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    setIsUploadingMedia(true);
+    const fileList = Array.from(files);
+
+    fileList.forEach((file) => {
+      if (file.size > 25 * 1024 * 1024) {
+        alert(`File ${file.name} is larger than 25MB limit.`);
+        return;
+      }
+
+      const isVideo = file.type.startsWith("video");
+      const isImage = file.type.startsWith("image");
+
+      if (!isVideo && !isImage) {
+        alert(`Unsupported file type: ${file.name}. Please upload photos or videos.`);
+        return;
+      }
+
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        if (event.target?.result) {
+          const item: ReviewMedia = {
+            id: `media-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+            type: isVideo ? "video" : "image",
+            url: event.target.result as string,
+            name: file.name,
+          };
+          setFormMedia((prev) => [...prev, item]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    setIsUploadingMedia(false);
+    e.target.value = "";
+  };
+
+  const handleRemoveMedia = (mediaId: string) => {
+    setFormMedia((prev) => prev.filter((m) => m.id !== mediaId));
+  };
 
   // Handle Quantity
   const handleDecrement = () => {
@@ -133,8 +203,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     }
   };
 
-  // Handle Review Submission
-  const handleReviewSubmit = (e: React.FormEvent) => {
+  // Handle Review Submission with Photo/Video Media
+  const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formAuthor.trim() || !formComment.trim() || !formTitle.trim()) {
       setFormError("Please fill in your name, review headline, and comments.");
@@ -142,6 +212,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     }
 
     setFormError("");
+    setIsSubmittingReview(true);
 
     const newReview: ReviewItem = {
       id: `rev-${Date.now()}`,
@@ -156,6 +227,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       comment: formComment.trim(),
       verified: true,
       helpfulCount: 0,
+      media: formMedia,
     };
 
     const updated = [newReview, ...reviews];
@@ -164,19 +236,32 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     // Persist to localStorage
     try {
       const storageKey = `lim_reviews_${product.id}`;
-      const userCustomOnly = updated.filter(
-        (r) => !product.defaultReviews.some((def) => def.id === r.id)
-      );
-      localStorage.setItem(storageKey, JSON.stringify(userCustomOnly));
+      localStorage.setItem(storageKey, JSON.stringify(updated));
     } catch {}
+
+    // Persist to Server API
+    try {
+      await fetch("/api/reviews", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          productId: product.id,
+          review: newReview,
+        }),
+      });
+    } catch (err) {
+      console.warn("Could not sync review to server:", err);
+    }
 
     // Reset form and show success toast
     setFormAuthor("");
     setFormEmail("");
     setFormTitle("");
     setFormComment("");
+    setFormMedia([]);
     setFormRating(5);
     setWriteReviewOpen(false);
+    setIsSubmittingReview(false);
     setReviewSubmittedToast(true);
     setTimeout(() => setReviewSubmittedToast(false), 5000);
   };
@@ -192,13 +277,18 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     setVotedReviews((prev) => ({ ...prev, [reviewId]: true }));
   };
 
-  // Calculate Average Rating
+  // Calculate Average Rating strictly from real customer reviews
   const totalReviewsCount = reviews.length;
-  const averageRating = totalReviewsCount
+  const averageRating = totalReviewsCount > 0
     ? (
         reviews.reduce((acc, curr) => acc + curr.rating, 0) / totalReviewsCount
       ).toFixed(1)
-    : "5.0";
+    : null;
+
+  // Gather all photos and videos uploaded by customers for this product
+  const allCustomerMedia = reviews.flatMap((r) =>
+    (r.media || []).map((m) => ({ ...m, author: r.author, rating: r.rating }))
+  );
 
   // Related products from catalog
   const relatedProducts = Object.values(PRODUCT_CATALOG)
@@ -623,15 +713,23 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 
                 {/* Overall Stars & Stats */}
                 <div className="flex items-center gap-3 mt-3">
-                  <div className="flex text-amber-500 text-lg">
-                    {"★".repeat(5)}
-                  </div>
-                  <span className="text-lg font-black text-black">
-                    {averageRating}
-                  </span>
-                  <span className="text-xs text-neutral-600 font-sans font-medium">
-                    based on {totalReviewsCount} reviews
-                  </span>
+                  {totalReviewsCount > 0 ? (
+                    <>
+                      <div className="flex text-amber-500 text-lg">
+                        {"★".repeat(Math.round(Number(averageRating) || 5))}
+                      </div>
+                      <span className="text-lg font-black text-black">
+                        {averageRating}
+                      </span>
+                      <span className="text-xs text-neutral-600 font-sans font-medium">
+                        based on {totalReviewsCount} {totalReviewsCount === 1 ? "review" : "reviews"}
+                      </span>
+                    </>
+                  ) : (
+                    <span className="text-xs text-neutral-600 font-sans font-medium">
+                      No reviews yet • Be the first verified customer to review and share your setup!
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -660,17 +758,55 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
               </div>
             </div>
 
+            {/* Customer Photos & Videos Gallery Strip */}
+            {allCustomerMedia.length > 0 && (
+              <div className="mt-8 bg-white/80 border border-black/10 rounded-2xl p-5 shadow-xs">
+                <div className="flex items-center justify-between mb-3.5">
+                  <div className="flex items-center gap-2">
+                    <span className="text-base">📸</span>
+                    <h3 className="text-sm font-bold text-black uppercase tracking-wider font-mono">
+                      Customer Photos & Videos ({allCustomerMedia.length})
+                    </h3>
+                  </div>
+                  <span className="text-[11px] text-neutral-500 font-medium">Real buyer setups</span>
+                </div>
+                <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-thin">
+                  {allCustomerMedia.map((m) => (
+                    <div
+                      key={m.id}
+                      onClick={() => setActiveMediaModal({ type: m.type, url: m.url, author: m.author })}
+                      className="relative w-28 h-28 sm:w-32 sm:h-32 rounded-xl overflow-hidden bg-neutral-100 border border-black/10 shrink-0 cursor-pointer group hover:opacity-90 transition-opacity"
+                    >
+                      {m.type === "video" ? (
+                        <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
+                          <video src={m.url} className="w-full h-full object-cover opacity-80" muted />
+                          <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                            <span className="w-8 h-8 rounded-full bg-white/90 text-black flex items-center justify-center text-xs shadow-md">▶</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <img src={m.url} alt={m.name || "Customer photo"} className="w-full h-full object-cover group-hover:scale-105 transition-transform" />
+                      )}
+                      <div className="absolute bottom-1.5 left-1.5 bg-black/70 backdrop-blur-xs text-white text-[9px] px-1.5 py-0.5 rounded font-mono truncate max-w-[90%]">
+                        {m.author}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
             {/* Notification Toast for Review Submitted */}
             {reviewSubmittedToast && (
               <div className="my-6 bg-emerald-500/15 border border-emerald-500/40 text-emerald-800 rounded-2xl p-4 text-sm font-medium flex items-center gap-3 animate-in fade-in">
                 <span className="w-3 h-3 rounded-full bg-emerald-500 shrink-0" />
                 <span>
-                  Thank you for your honest feedback! Your review has been verified and posted below.
+                  Thank you for your review! Your feedback and setup photos have been posted below.
                 </span>
               </div>
             )}
 
-            {/* Interactive "Write a Review" Form Container */}
+            {/* Interactive "Write a Review" Form Container with Photo & Video Upload */}
             {writeReviewOpen && (
               <form
                 onSubmit={handleReviewSubmit}
@@ -679,7 +815,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 <div className="mb-6">
                   <h3 className="text-xl font-black text-black">Write Your Honest Review</h3>
                   <p className="text-xs text-neutral-600 mt-1">
-                    Share your experience with {product.title}. Your feedback helps fellow customers!
+                    Share your experience and photos/videos with {product.title}. Your feedback helps fellow customers!
                   </p>
                 </div>
 
@@ -790,6 +926,64 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                     />
                   </div>
 
+                  {/* Upload Photos or Videos of Product */}
+                  <div>
+                    <label className="block text-xs font-mono uppercase tracking-wider text-neutral-700 mb-1.5 font-bold">
+                      Add Product Photos or Videos (Optional)
+                    </label>
+                    <input
+                      type="file"
+                      id="review-media-upload"
+                      accept="image/*,video/*"
+                      multiple
+                      onChange={handleMediaUpload}
+                      className="hidden"
+                    />
+                    <label
+                      htmlFor="review-media-upload"
+                      className="border-2 border-dashed border-neutral-300 hover:border-black rounded-xl p-4 flex flex-col items-center justify-center cursor-pointer bg-neutral-50/80 hover:bg-neutral-100 transition-colors group"
+                    >
+                      <div className="flex items-center gap-2 text-neutral-700 font-bold text-xs">
+                        <span className="text-base group-hover:scale-110 transition-transform">📷</span>
+                        <span>Click to upload photos or videos of your setup</span>
+                      </div>
+                      <span className="text-[11px] text-neutral-500 mt-0.5">
+                        Supports PNG, JPG, MP4, MOV, WEBM (up to 25MB each)
+                      </span>
+                    </label>
+
+                    {/* Previews of Uploaded Media */}
+                    {formMedia.length > 0 && (
+                      <div className="flex flex-wrap gap-2.5 mt-3">
+                        {formMedia.map((media) => (
+                          <div
+                            key={media.id}
+                            className="relative w-16 h-16 sm:w-20 sm:h-20 rounded-lg overflow-hidden border border-black/15 bg-neutral-100 group"
+                          >
+                            {media.type === "video" ? (
+                              <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
+                                <video src={media.url} className="w-full h-full object-cover" muted />
+                                <span className="absolute bottom-1 left-1 text-[9px] bg-black/70 text-white px-1 rounded font-mono">
+                                  VIDEO
+                                </span>
+                              </div>
+                            ) : (
+                              <img src={media.url} alt="upload preview" className="w-full h-full object-cover" />
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveMedia(media.id)}
+                              className="absolute top-1 right-1 w-5 h-5 bg-black/80 hover:bg-black text-white rounded-full flex items-center justify-center text-[10px] font-bold shadow-md cursor-pointer"
+                              aria-label="Remove uploaded media"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+
                   {/* Would you recommend toggle */}
                   <div className="flex items-center gap-3 pt-1">
                     <span className="text-xs text-neutral-700 font-semibold">
@@ -832,9 +1026,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                     </button>
                     <button
                       type="submit"
-                      className="bg-black hover:bg-neutral-800 text-white font-bold text-xs sm:text-sm py-2.5 px-6 rounded-full shadow-md transition-transform active:scale-95 cursor-pointer"
+                      disabled={isSubmittingReview}
+                      className="bg-black hover:bg-neutral-800 text-white font-bold text-xs sm:text-sm py-2.5 px-6 rounded-full shadow-md transition-transform active:scale-95 cursor-pointer disabled:opacity-50"
                     >
-                      Submit Review
+                      {isSubmittingReview ? "Submitting..." : "Submit Review"}
                     </button>
                   </div>
                 </div>
@@ -843,87 +1038,140 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
             {/* List of Verified Reviews */}
             <div className="mt-8 space-y-6">
-              {reviews.map((rev) => (
-                <div
-                  key={rev.id}
-                  className="bg-white/85 border border-black/10 rounded-2xl p-6 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.06)] space-y-3.5 hover:border-black/25 transition-colors"
-                >
-                  {/* Reviewer Header */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-3">
-                      {/* Avatar */}
-                      <div className="w-9 h-9 rounded-full bg-black/10 border border-black/15 flex items-center justify-center text-xs font-bold text-black font-mono">
-                        {rev.author.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <span className="font-extrabold text-sm text-black">
-                            {rev.author}
-                          </span>
-                          {rev.verified && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
-                              ✓ Verified Buyer
-                            </span>
-                          )}
+              {reviews.length === 0 ? (
+                <div className="text-center py-14 px-6 bg-white/70 border border-black/10 rounded-2xl shadow-xs space-y-3">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-neutral-100 flex items-center justify-center text-xl">
+                    📸
+                  </div>
+                  <h4 className="text-base font-bold text-black">No reviews yet</h4>
+                  <p className="text-xs text-neutral-500 max-w-md mx-auto">
+                    Have you purchased this product? Be the first verified customer to share your setup, photos, and experience!
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setWriteReviewOpen(true)}
+                    className="mt-2 inline-flex items-center gap-2 px-5 py-2 rounded-full bg-black text-white text-xs font-bold hover:bg-neutral-800 transition-colors cursor-pointer"
+                  >
+                    <span>Write the First Review</span>
+                    <span>✍️</span>
+                  </button>
+                </div>
+              ) : (
+                reviews.map((rev) => (
+                  <div
+                    key={rev.id}
+                    className="bg-white/85 border border-black/10 rounded-2xl p-6 sm:p-7 shadow-[0_4px_24px_rgba(0,0,0,0.06)] space-y-3.5 hover:border-black/25 transition-colors"
+                  >
+                    {/* Reviewer Header */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="flex items-center gap-3">
+                        {/* Avatar */}
+                        <div className="w-9 h-9 rounded-full bg-black/10 border border-black/15 flex items-center justify-center text-xs font-bold text-black font-mono">
+                          {rev.author.charAt(0).toUpperCase()}
                         </div>
-                        <span className="text-[11px] text-neutral-500 font-sans">
-                          {rev.date}
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="font-extrabold text-sm text-black">
+                              {rev.author}
+                            </span>
+                            {rev.verified && (
+                              <span className="inline-flex items-center gap-1 text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-700 border border-emerald-500/20">
+                                ✓ Verified Buyer
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-[11px] text-neutral-500 font-sans">
+                            {rev.date}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Star Rating */}
+                      <div className="flex text-amber-500 text-sm">
+                        {"★".repeat(rev.rating)}
+                        <span className="text-neutral-300">
+                          {"★".repeat(5 - rev.rating)}
                         </span>
                       </div>
                     </div>
 
-                    {/* Star Rating */}
-                    <div className="flex text-amber-500 text-sm">
-                      {"★".repeat(rev.rating)}
-                      <span className="text-neutral-300">
-                        {"★".repeat(5 - rev.rating)}
-                      </span>
+                    {/* Review Title & Body */}
+                    <div>
+                      <h4 className="text-base font-extrabold text-black">
+                        {rev.title}
+                      </h4>
+                      <p className="mt-1.5 text-sm text-neutral-700 leading-relaxed font-sans">
+                        {rev.comment}
+                      </p>
+                    </div>
+
+                    {/* Customer Photos & Videos for this review */}
+                    {rev.media && rev.media.length > 0 && (
+                      <div className="pt-2">
+                        <span className="text-[11px] font-mono font-semibold text-neutral-500 uppercase tracking-wider block mb-2">
+                          Attached Photos & Videos ({rev.media.length})
+                        </span>
+                        <div className="flex flex-wrap gap-2.5">
+                          {rev.media.map((m) => (
+                            <div
+                              key={m.id}
+                              onClick={() => setActiveMediaModal({ type: m.type, url: m.url, author: rev.author })}
+                              className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-neutral-100 border border-black/10 cursor-pointer group shadow-2xs hover:border-black/30 transition-colors"
+                            >
+                              {m.type === "video" ? (
+                                <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
+                                  <video src={m.url} className="w-full h-full object-cover opacity-80" muted />
+                                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                                    <span className="w-7 h-7 rounded-full bg-white/90 text-black flex items-center justify-center text-[10px] shadow-sm">▶</span>
+                                  </div>
+                                </div>
+                              ) : (
+                                <img
+                                  src={m.url}
+                                  alt={m.name || "Customer photo"}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                                />
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Helpful Button */}
+                    <div className="pt-2 flex items-center gap-3 text-xs text-neutral-500 border-t border-black/5">
+                      <button
+                        type="button"
+                        onClick={() => handleHelpful(rev.id)}
+                        disabled={votedReviews[rev.id]}
+                        className={cn(
+                          "flex items-center gap-1.5 hover:text-black transition-colors cursor-pointer",
+                          votedReviews[rev.id] ? "text-emerald-700 font-bold" : ""
+                        )}
+                      >
+                        <svg
+                          className="w-3.5 h-3.5"
+                          fill="none"
+                          viewBox="0 0 24 24"
+                          stroke="currentColor"
+                        >
+                          <path
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            strokeWidth={2}
+                            d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"
+                          />
+                        </svg>
+                        <span>
+                          {votedReviews[rev.id]
+                            ? `Helpful (${rev.helpfulCount})`
+                            : `Helpful (${rev.helpfulCount})`}
+                        </span>
+                      </button>
                     </div>
                   </div>
-
-                  {/* Review Title & Body */}
-                  <div>
-                    <h4 className="text-base font-extrabold text-black">
-                      {rev.title}
-                    </h4>
-                    <p className="mt-1.5 text-sm text-neutral-700 leading-relaxed font-sans">
-                      {rev.comment}
-                    </p>
-                  </div>
-
-                  {/* Helpful Button */}
-                  <div className="pt-2 flex items-center gap-3 text-xs text-neutral-500 border-t border-black/5">
-                    <button
-                      type="button"
-                      onClick={() => handleHelpful(rev.id)}
-                      disabled={votedReviews[rev.id]}
-                      className={cn(
-                        "flex items-center gap-1.5 hover:text-black transition-colors cursor-pointer",
-                        votedReviews[rev.id] ? "text-emerald-700 font-bold" : ""
-                      )}
-                    >
-                      <svg
-                        className="w-3.5 h-3.5"
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M14 10h4.764a2 2 0 011.789 2.894l-3.5 7A2 2 0 0115.263 21h-4.017c-.163 0-.326-.02-.485-.06L7 20m7-10V5a2 2 0 00-2-2h-.095c-.5 0-.905.405-.905.905 0 .714-.211 1.412-.608 2.006L7 11v9m7-10h-2M7 20H5a2 2 0 01-2-2v-6a2 2 0 012-2h2.5"
-                        />
-                      </svg>
-                      <span>
-                        {votedReviews[rev.id]
-                          ? `Helpful (${rev.helpfulCount})`
-                          : `Helpful (${rev.helpfulCount})`}
-                      </span>
-                    </button>
-                  </div>
-                </div>
-              ))}
+                ))
+              )}
             </div>
 
           </section>
@@ -977,6 +1225,47 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
         </div>
       </div>
+
+            {/* Customer Photos & Videos Lightbox Modal */}
+      {activeMediaModal && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in duration-200"
+          onClick={() => setActiveMediaModal(null)}
+        >
+          <div
+            className="relative max-w-4xl max-h-[90vh] bg-neutral-900 rounded-2xl overflow-hidden shadow-2xl flex flex-col items-center justify-center border border-white/10"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setActiveMediaModal(null)}
+              className="absolute top-3 right-3 z-10 w-9 h-9 rounded-full bg-black/60 hover:bg-black text-white flex items-center justify-center font-bold text-sm cursor-pointer transition-colors shadow-lg"
+              aria-label="Close enlarged preview"
+            >
+              ✕
+            </button>
+            {activeMediaModal.type === "video" ? (
+              <video
+                src={activeMediaModal.url}
+                controls
+                autoPlay
+                playsInline
+                className="max-h-[75vh] w-auto max-w-full rounded-lg"
+              />
+            ) : (
+              <img
+                src={activeMediaModal.url}
+                alt="Enlarged customer photo"
+                className="max-h-[75vh] w-auto max-w-full object-contain rounded-lg"
+              />
+            )}
+            <div className="w-full bg-black/80 text-white px-5 py-3 text-xs flex items-center justify-between font-mono border-t border-white/10">
+              <span className="font-bold">Setup Photo / Video by {activeMediaModal.author}</span>
+              <span className="text-emerald-400">✓ Verified Customer Setup</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Closing Container */}
     </div>

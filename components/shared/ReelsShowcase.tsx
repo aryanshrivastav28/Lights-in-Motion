@@ -41,6 +41,17 @@ const INITIAL_REELS: ReelItem[] = [
     productImage: "/products/tv-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DbKqkjayGau/",
   },
+  {
+    id: "instagram-reel-3",
+    filename: "instagram-reel-3.mp4",
+    src: "/reels/instagram-reel-3.mp4",
+    title: "Monitor Sync Lights by @destinyonapc",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DfSCcTaKRgd/",
+  },
 ];
 
 export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) => {

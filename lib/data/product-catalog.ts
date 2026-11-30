@@ -5,6 +5,13 @@ export interface ProductVariant {
   compareAtPriceInINR?: number;
 }
 
+export interface ReviewMedia {
+  id: string;
+  type: "image" | "video";
+  url: string;
+  name?: string;
+}
+
 export interface ReviewItem {
   id: string;
   author: string;
@@ -14,6 +21,7 @@ export interface ReviewItem {
   comment: string;
   verified: boolean;
   helpfulCount: number;
+  media?: ReviewMedia[];
 }
 
 export interface DetailedProduct {
@@ -135,52 +143,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee for transit defects",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "cl-rev-1",
-        author: "Aarav Sharma",
-        rating: 5,
-        date: "October 3, 2026",
-        title: "Completely transformed my bedroom ceiling!",
-        comment:
-          "The cloud storm effect is genuinely surreal. When it syncs with lo-fi beats or rainfall audio at night, it creates the calmest ambiance ever. Very easy to hang up with the included adhesive hooks.",
-        verified: true,
-        helpfulCount: 24,
-      },
-      {
-        id: "cl-rev-2",
-        author: "Pooja Varma",
-        rating: 5,
-        date: "September 28, 2026",
-        title: "Super fluffy, bright, and easy to setup",
-        comment:
-          "Bought the 1.5kg version for my study and gaming corner. The cotton is soft and dense so you never see individual LED bulbs. The colors are vibrant and the mobile app is intuitive.",
-        verified: true,
-        helpfulCount: 18,
-      },
-      {
-        id: "cl-rev-3",
-        author: "Devendra Patel",
-        rating: 5,
-        date: "September 19, 2026",
-        title: "Best aesthetic lighting investment this year",
-        comment:
-          "Every friend who visits asks where I got this from. The lightning mode looks just like a stormy sky outside. High quality construction and zero heating even after running 8 hours straight.",
-        verified: true,
-        helpfulCount: 15,
-      },
-      {
-        id: "cl-rev-4",
-        author: "Sneha Nair",
-        rating: 4,
-        date: "September 11, 2026",
-        title: "Gorgeous light, remote works great",
-        comment:
-          "Really happy with the build quality and color transitions. The adhesive hooks hold it firmly to the ceiling. Highly recommended for any cozy room setup.",
-        verified: true,
-        helpfulCount: 9,
-      },
-    ],
+    defaultReviews: [],
   },
 
   "custom-strip-light": {
@@ -325,30 +288,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "cst-rev-1",
-        author: "Harshil Singhania",
-        rating: 5,
-        date: "October 6, 2026",
-        title: "Real neon aesthetic without the harsh glare",
-        comment:
-          "Put this under the back lip of my oak desk. The silicone diffusion makes it look like a smooth continuous neon bar rather than cheap dots. Looks fantastic!",
-        verified: true,
-        helpfulCount: 25,
-      },
-      {
-        id: "cst-rev-2",
-        author: "Meera Chawla",
-        rating: 5,
-        date: "September 27, 2026",
-        title: "Bends easily and sticks firmly",
-        comment:
-          "Extremely flexible and the mounting clips hold it securely in place. The app allows you to choose multiple colors on the same strip at once.",
-        verified: true,
-        helpfulCount: 15,
-      },
-    ],
+    defaultReviews: [],
   },
 
   "lamp-lights": {
@@ -432,30 +372,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "lamp-rev-1",
-        author: "Priyanka Saxena",
-        rating: 5,
-        date: "October 2, 2026",
-        title: "Gives my living room an upscale lounge vibe",
-        comment:
-          "Very easy to assemble in under 5 minutes. The diffused light bouncing off the corner walls is warm and relaxing. Great quality aluminum tube.",
-        verified: true,
-        helpfulCount: 20,
-      },
-      {
-        id: "lamp-rev-2",
-        author: "Kushagra Sen",
-        rating: 5,
-        date: "September 24, 2026",
-        title: "The music sync mode is so much fun during parties",
-        comment:
-          "The lights react accurately to beats and bass drops. The app is simple to use and has tons of cool presets. Very happy with this purchase.",
-        verified: true,
-        helpfulCount: 13,
-      },
-    ],
+    defaultReviews: [],
   },
 
   "monitor-backlight": {
@@ -561,30 +478,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "mon-rev-1",
-        author: "Ananya Gupta",
-        rating: 5,
-        date: "October 1, 2026",
-        title: "Zero lag while playing Valorant and Apex",
-        comment:
-          "Was worried about input lag or software using too much CPU, but the app uses under 0.5% CPU and the light sync is instantaneous. Really helps with late night gaming eye strain.",
-        verified: true,
-        helpfulCount: 22,
-      },
-      {
-        id: "mon-rev-2",
-        author: "Manish Joshi",
-        rating: 5,
-        date: "September 25, 2026",
-        title: "Fits my 34-inch curved monitor perfectly",
-        comment:
-          "The corner links bent nicely around the curve of my monitor. Brightness is high and colors match the screen edge accurately.",
-        verified: true,
-        helpfulCount: 16,
-      },
-    ],
+    defaultReviews: [],
   },
 
   "bar-lights": {
@@ -666,30 +560,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "bar-rev-1",
-        author: "Sameer Deshmukh",
-        rating: 5,
-        date: "October 4, 2026",
-        title: "Hands down the best desk accessory I own",
-        comment:
-          "Clears up so much space on my desk. The front light illuminates my keyboard without any reflection on the monitor glass, and the rear RGB backlight looks stunning at night.",
-        verified: true,
-        helpfulCount: 28,
-      },
-      {
-        id: "bar-rev-2",
-        author: "Tarun Batra",
-        rating: 5,
-        date: "September 29, 2026",
-        title: "Premium aluminum build and great rotary dial",
-        comment:
-          "The wireless controller puck feels very satisfying to rotate. The light quality is warm and easy on the eyes during late night programming.",
-        verified: true,
-        helpfulCount: 17,
-      },
-    ],
+    defaultReviews: [],
   },
 
   "tv-backlight": {
@@ -800,41 +671,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "tv-rev-1",
-        author: "Karan Malhotra",
-        rating: 5,
-        date: "October 5, 2026",
-        title: "Feels like having an IMAX theater at home!",
-        comment:
-          "Watching sci-fi movies and action games with this backlight is on another level. The color sync is super fast with zero lag. Even my parents noticed how much easier it is on the eyes at night.",
-        verified: true,
-        helpfulCount: 31,
-      },
-      {
-        id: "tv-rev-2",
-        author: "Rohan Kapoor",
-        rating: 5,
-        date: "September 30, 2026",
-        title: "Extremely clean installation on my 65 inch TV",
-        comment:
-          "The corner clips made the installation super clean. Light distribution on the back wall is completely smooth without individual LED spots. Highly recommend!",
-        verified: true,
-        helpfulCount: 19,
-      },
-      {
-        id: "tv-rev-3",
-        author: "Vikram Sethi",
-        rating: 5,
-        date: "September 22, 2026",
-        title: "Flawless PS5 companion",
-        comment:
-          "Playing Spider-Man and Cyberpunk with room-scale light expansion is thrilling. Outstanding build quality and fast shipping.",
-        verified: true,
-        helpfulCount: 14,
-      },
-    ],
+    defaultReviews: [],
   },
 
   "sync-box": {
@@ -920,19 +757,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "7-Day replacement guarantee",
       "1-Year official manufacturer warranty",
     ],
-    defaultReviews: [
-      {
-        id: "sync-rev-1",
-        author: "Devansh Mehra",
-        rating: 5,
-        date: "October 8, 2026",
-        title: "Flawless with PS5 and LG OLED at 120Hz VRR",
-        comment:
-          "Zero input lag, passes 4K 120Hz HDR without a hitch. The light sync is perfectly timed with explosions and transitions in games. Worth every rupee!",
-        verified: true,
-        helpfulCount: 24,
-      },
-    ],
+    defaultReviews: [],
   },
 };
 
