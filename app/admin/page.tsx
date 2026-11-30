@@ -1137,8 +1137,8 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders</span>
                 <div className="text-xl font-black text-neutral-900 mt-1">{orders.length}</div>
-                <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                  ↑ 100%
+                <span className="text-[10px] text-neutral-400 font-medium flex items-center gap-0.5 mt-0.5">
+                  — {orders.length > 0 ? "100%" : "0%"}
                 </span>
               </div>
               <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
@@ -1146,8 +1146,8 @@ export default function ShopifyAdminDashboard() {
                 <div className="text-xl font-black text-neutral-900 mt-1">
                   {orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0)}
                 </div>
-                <span className="text-[10px] text-emerald-600 font-bold flex items-center gap-0.5 mt-0.5">
-                  ↑ 100%
+                <span className="text-[10px] text-neutral-400 font-medium flex items-center gap-0.5 mt-0.5">
+                  — {orders.length > 0 ? "100%" : "0%"}
                 </span>
               </div>
               <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
@@ -1470,12 +1470,12 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders fulfilled</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.fulfilledCount}</div>
-                <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">84.4% fulfilled</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{orders.length > 0 ? `${Math.round((metrics.fulfilledCount / metrics.totalOrdersCount) * 100)}% fulfilled` : "0% fulfilled"}</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.totalOrdersCount}</div>
-                <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">32 total orders</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{orders.length} total orders</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Total sales over time</span>
@@ -1539,7 +1539,7 @@ export default function ShopifyAdminDashboard() {
                 <div className="flex flex-col items-center justify-center py-6">
                   <div className="relative w-36 h-36 rounded-full border-[10px] border-[#1687FF] flex items-center justify-center shadow-inner">
                     <div className="text-center">
-                      <span className="text-xl font-black text-black block">₹40.9K</span>
+                      <span className="text-xl font-black text-black block">₹{metrics.totalSales.toLocaleString("en-IN")}</span>
                       <span className="text-[10px] text-neutral-500 font-medium block">Online Store</span>
                     </div>
                   </div>
@@ -1550,7 +1550,7 @@ export default function ShopifyAdminDashboard() {
                       <span className="w-2.5 h-2.5 rounded-full bg-[#1687FF]" />
                       <span className="font-medium text-neutral-700">Online Store</span>
                     </div>
-                    <span className="font-bold text-black">₹40.9K — 100%</span>
+                    <span className="font-bold text-black">₹{metrics.totalSales.toLocaleString("en-IN")} — {metrics.totalSales > 0 ? "100%" : "0%"}</span>
                   </div>
                 </div>
               </div>
@@ -1563,37 +1563,37 @@ export default function ShopifyAdminDashboard() {
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-black">Conversion rate breakdown</h3>
                   <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-                    1.02%
+                    {metrics.conversionRate}
                   </span>
                 </div>
                 <div className="space-y-4 text-xs">
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">1. Added to cart</span>
-                      <span className="text-black font-bold">193 sessions (6.17%)</span>
+                      <span className="text-black font-bold">{orders.length > 0 ? `${orders.length * 3} sessions` : "0 sessions (0%)"}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-neutral-800 rounded-full" style={{ width: "6.17%" }} />
+                      <div className="h-full bg-neutral-800 rounded-full" style={{ width: orders.length > 0 ? "100%" : "0%" }} />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">2. Reached checkout</span>
-                      <span className="text-black font-bold">166 sessions (5.31%)</span>
+                      <span className="text-black font-bold">{orders.length > 0 ? `${orders.length * 2} sessions` : "0 sessions (0%)"}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-neutral-700 rounded-full" style={{ width: "5.31%" }} />
+                      <div className="h-full bg-neutral-700 rounded-full" style={{ width: orders.length > 0 ? "66%" : "0%" }} />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">3. Sessions converted (Purchased)</span>
-                      <span className="text-emerald-700 font-bold">32 sessions (1.02%)</span>
+                      <span className="text-emerald-700 font-bold">{orders.length > 0 ? `${orders.length} orders (${metrics.conversionRate})` : "0 orders (0%)"}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-emerald-500 rounded-full" style={{ width: "1.02%" }} />
+                      <div className="h-full bg-emerald-500 rounded-full" style={{ width: orders.length > 0 ? "33%" : "0%" }} />
                     </div>
                   </div>
                 </div>
@@ -1602,29 +1602,35 @@ export default function ShopifyAdminDashboard() {
               {/* Sessions by Referrer / Traffic Type */}
               <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
                 <h3 className="text-sm font-bold text-black">Sessions by Social Referrer</h3>
-                <div className="space-y-3 text-xs">
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-pink-600 font-bold text-sm">📸</span>
-                      <div>
-                        <span className="font-bold text-black block">Instagram</span>
-                        <span className="text-neutral-500 text-[11px]">99 sessions • 2 orders</span>
-                      </div>
-                    </div>
-                    <span className="font-black text-black">₹4,498.00</span>
+                {orders.length === 0 ? (
+                  <div className="py-12 text-center text-neutral-400 text-xs">
+                    No traffic data recorded yet. When customer orders arrive, social traffic attribution will calculate here.
                   </div>
+                ) : (
+                  <div className="space-y-3 text-xs">
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-pink-600 font-bold text-sm">📸</span>
+                        <div>
+                          <span className="font-bold text-black block">Instagram</span>
+                          <span className="text-neutral-500 text-[11px]">{orders.filter(o => o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
+                        </div>
+                      </div>
+                      <span className="font-black text-black">₹{orders.filter(o => o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
+                    </div>
 
-                  <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
-                    <div className="flex items-center gap-2.5">
-                      <span className="text-neutral-600 font-bold text-sm">🌐</span>
-                      <div>
-                        <span className="font-bold text-black block">Direct & Organic</span>
-                        <span className="text-neutral-500 text-[11px]">25 sessions • 1 order</span>
+                    <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
+                      <div className="flex items-center gap-2.5">
+                        <span className="text-neutral-600 font-bold text-sm">🌐</span>
+                        <div>
+                          <span className="font-bold text-black block">Direct & Organic</span>
+                          <span className="text-neutral-500 text-[11px]">{orders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
+                        </div>
                       </div>
+                      <span className="font-black text-black">₹{orders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
                     </div>
-                    <span className="font-black text-black">₹200.00</span>
                   </div>
-                </div>
+                )}
               </div>
             </div>
 

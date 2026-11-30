@@ -514,25 +514,6 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
             {/* Right Column (4 cols): Sales Past 90 Days & Product Organization matching Screenshot 6 */}
             <div className="lg:col-span-4 space-y-6">
               
-              {/* Sales Past 90 Days Card */}
-              <div className="bg-white rounded-2xl border border-neutral-200 p-5 shadow-2xs space-y-3">
-                <h3 className="text-xs font-bold text-neutral-700 uppercase">Sales past 90 days</h3>
-                <div className="space-y-2 text-xs">
-                  <div className="flex justify-between py-1 border-b border-neutral-100">
-                    <span className="text-neutral-500">Units sold</span>
-                    <span className="font-bold text-black">{productStats.unitsSold} units</span>
-                  </div>
-                  <div className="flex justify-between py-1 border-b border-neutral-100">
-                    <span className="text-neutral-500">Buyers</span>
-                    <span className="font-bold text-black">{productStats.buyers} customers</span>
-                  </div>
-                  <div className="flex justify-between py-1 pt-2">
-                    <span className="text-neutral-500">Net sales</span>
-                    <span className="font-black text-black">₹{productStats.netSales.toLocaleString("en-IN")}</span>
-                  </div>
-                </div>
-              </div>
-
               {/* Product Organization Card */}
               <div className="bg-white rounded-2xl border border-neutral-200 p-5 shadow-2xs space-y-4 text-xs">
                 <h3 className="text-xs font-bold text-neutral-700 uppercase">Product organization</h3>
