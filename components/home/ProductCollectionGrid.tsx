@@ -105,7 +105,7 @@ export const ProductCollectionGrid: React.FC = () => {
   });
 
   return (
-    <section className="relative w-full bg-transparent py-16 sm:py-24 px-4 sm:px-6 md:px-10 text-black font-sans select-none border-t border-black/10">
+    <section id="products" className="relative w-full bg-transparent py-14 sm:py-24 px-3 sm:px-6 md:px-10 text-black font-sans select-none border-t border-black/10 scroll-mt-16">
       
       {/* Top Filter Category Tabs */}
       <div className="flex justify-center mb-8 sm:mb-16 w-full overflow-x-auto no-scrollbar px-2">

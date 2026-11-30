@@ -33,7 +33,7 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
   });
 
   return (
-    <div className="relative w-full h-full min-h-[100svh] bg-transparent text-black select-none overflow-hidden flex flex-col items-center justify-center">
+    <div className="relative w-full h-full min-h-[85svh] sm:min-h-[100svh] bg-transparent text-black select-none overflow-hidden flex flex-col items-center justify-center">
       {/* Main Logo Container */}
       <div className="relative z-10 flex items-center justify-center w-full px-2 sm:px-4 text-center">
         <div className="inline-flex items-center justify-center max-w-full py-2 sm:py-3">
@@ -46,7 +46,7 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
               damping: 16,
               mass: 1.5,
             }}
-            className="text-[7.2vw] xs:text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black shrink-0 font-sans transform-gpu antialiased"
+            className="text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black shrink-0 font-sans transform-gpu antialiased"
           >
             L
           </motion.span>
@@ -76,7 +76,7 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
                 ease: [0.16, 1, 0.3, 1],
                 delay: isRevealed ? 0.15 : 0,
               }}
-              className="text-[7.2vw] xs:text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black font-sans transform-gpu antialiased"
+              className="text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black font-sans transform-gpu antialiased"
             >
               IGHTINMOTION
             </motion.span>
@@ -84,9 +84,23 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
         </div>
       </div>
 
-      {/* Subtle Mobile & Desktop Scroll Hint */}
-      <div className="absolute bottom-6 sm:bottom-10 z-10 flex flex-col items-center gap-1 opacity-50 hover:opacity-90 transition-opacity pointer-events-none">
-        <span className="text-[9px] sm:text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-600">
+      {/* Mobile Subtitle & Explore Button */}
+      <div className="relative z-10 flex flex-col items-center mt-3 sm:hidden px-4 text-center">
+        <p className="text-[11px] font-mono tracking-[0.18em] uppercase text-neutral-600 font-semibold max-w-xs leading-relaxed">
+          Cinema &amp; Gaming Ambient Illumination
+        </p>
+        <a
+          href="#hardware-showcase"
+          className="mt-4 inline-flex items-center gap-1.5 bg-black text-white text-[11px] font-bold uppercase tracking-wider px-5 py-2.5 rounded-full shadow-md active:scale-95 transition-transform"
+        >
+          <span>Explore Setup</span>
+          <span className="text-xs">↓</span>
+        </a>
+      </div>
+
+      {/* Subtle Desktop Scroll Hint */}
+      <div className="hidden sm:flex absolute bottom-6 sm:bottom-10 z-10 flex-col items-center gap-1 opacity-50 hover:opacity-90 transition-opacity pointer-events-none">
+        <span className="text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-600">
           Scroll to explore
         </span>
         <motion.span

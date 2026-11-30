@@ -20,9 +20,12 @@ export const HoverExpandGallery: React.FC<{
   className?: string;
 }> = ({ images = DEFAULT_GALLERY_IMAGES, className }) => {
   return (
-    <section className="w-full py-14 sm:py-24 bg-transparent text-black overflow-hidden select-none border-t border-black/10 font-sans">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 mb-8 sm:mb-10 text-center">
-        <h2 className="text-3xl sm:text-6xl lg:text-7xl font-sans font-black tracking-tight text-black uppercase leading-[1.08] sm:leading-[1.05]">
+    <section
+      id="hardware-showcase"
+      className="w-full pt-10 sm:pt-24 pb-14 sm:pb-24 bg-transparent text-black overflow-hidden select-none border-t border-black/10 font-sans scroll-mt-20"
+    >
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mb-6 sm:mb-10 text-center">
+        <h2 className="text-2xl sm:text-6xl lg:text-7xl font-sans font-black tracking-tight text-black uppercase leading-[1.08] sm:leading-[1.05]">
           LIGHT IN MOTION<br />HARDWARE SHOWCASE
         </h2>
       </div>
