@@ -23,18 +23,41 @@ export const StorefrontCatalog: React.FC = () => {
   );
 
   React.useEffect(() => {
+    const applyCatalogSync = (mediaMap?: Record<string, any>, overrides?: Record<string, any>) => {
+      setCatalogProducts((prev) =>
+        prev.map((p) => {
+          const m = mediaMap?.[p.id] || mediaMap?.[p.slug];
+          const ov = overrides?.[p.id] || overrides?.[p.slug];
+          let updatedImages = p.images;
+          let updatedVideo = p.video;
+          let updatedTitle = p.title;
+          let updatedPrice = p.basePriceInINR;
+
+          if (ov) {
+            if (ov.images && ov.images.length > 0) updatedImages = ov.images;
+            if (ov.video !== undefined) updatedVideo = ov.video;
+            if (ov.title) updatedTitle = ov.title;
+            if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
+          }
+          if (m) {
+            if (m.images && m.images.length > 0) updatedImages = m.images;
+            if (m.video !== undefined) updatedVideo = m.video;
+          }
+          return {
+            ...p,
+            title: updatedTitle,
+            basePriceInINR: updatedPrice,
+            images: Array.from(new Set(updatedImages || [])),
+            video: updatedVideo,
+          };
+        })
+      );
+    };
+
     // 1. Check IndexedDB
     getAllMediaFromDB().then((mediaMap) => {
       if (Object.keys(mediaMap).length > 0) {
-        setCatalogProducts((prev) =>
-          prev.map((p) => {
-            const m = mediaMap[p.id];
-            if (m && m.images && m.images.length > 0) {
-              return { ...p, images: m.images, video: m.video || p.video };
-            }
-            return p;
-          })
-        );
+        applyCatalogSync(mediaMap);
       }
     }).catch(() => {});
 
@@ -42,31 +65,35 @@ export const StorefrontCatalog: React.FC = () => {
       const stored = localStorage.getItem("lim_catalog_overrides_v1");
       if (stored) {
         const overrides = JSON.parse(stored);
-        setCatalogProducts((prev) =>
-          prev.map((p) => (overrides[p.id] ? { ...p, ...overrides[p.id] } : p))
-        );
+        applyCatalogSync(undefined, overrides);
       }
     } catch {}
 
     fetch("/api/products")
       .then((r) => r.json())
       .then((data) => {
-        if (data?.success && data?.products) {
-          setCatalogProducts(data.products);
+        if (data?.success && data?.overrides) {
+          applyCatalogSync(undefined, data.overrides);
         }
       })
       .catch(() => {});
 
-    const handleUpdate = () => {
-      try {
-        const stored = localStorage.getItem("lim_catalog_overrides_v1");
-        if (stored) {
-          const overrides = JSON.parse(stored);
-          setCatalogProducts((prev) =>
-            prev.map((p) => (overrides[p.id] ? { ...p, ...overrides[p.id] } : p))
-          );
+    const handleUpdate = (e: any) => {
+      if (e.detail?.id) {
+        const d = e.detail;
+        setCatalogProducts((prev) =>
+          prev.map((p) => (p.id === d.id || p.slug === d.slug ? { ...p, ...d, images: Array.from(new Set(d.images || p.images)) } : p))
+        );
+      }
+      getAllMediaFromDB().then((mediaMap) => {
+        try {
+          const stored = localStorage.getItem("lim_catalog_overrides_v1");
+          const overrides = stored ? JSON.parse(stored) : {};
+          applyCatalogSync(mediaMap, overrides);
+        } catch {
+          applyCatalogSync(mediaMap);
         }
-      } catch {}
+      }).catch(() => {});
     };
     window.addEventListener("lim_catalog_updated", handleUpdate);
     return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
@@ -204,24 +231,30 @@ export const StorefrontCatalog: React.FC = () => {
                   href={`/products/${product.slug}`}
                   className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-[#ECEAE4] border border-black/5 shadow-inner block"
                 >
-                  {product.images[0]?.endsWith(".mp4") || product.images[0]?.startsWith("data:video/") ? (
-                    <video
-                      src={product.images[0]}
-                      autoPlay
-                      loop
-                      muted
-                      playsInline
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <Image
-                      src={product.images[0] || "/logo.png"}
-                      alt={product.title}
-                      fill
-                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
-                      className="object-cover transition-transform duration-500 group-hover:scale-105"
-                    />
-                  )}
+                  {(() => {
+                    const cleanImgs = (product.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+                    const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || product.video;
+                    const isVid = primary?.endsWith(".mp4") || primary?.startsWith("data:video/") || (cleanImgs.length === 0 && !!product.video);
+
+                    return isVid ? (
+                      <video
+                        src={primary}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Image
+                        src={primary || "/logo.png"}
+                        alt={product.title}
+                        fill
+                        sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
+                        className="object-cover transition-transform duration-500 group-hover:scale-105"
+                      />
+                    );
+                  })()}
                 </Link>
 
                 {/* Deal Banner */}

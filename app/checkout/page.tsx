@@ -1190,12 +1190,23 @@ export default function CheckoutPage() {
                 <div key={item.id} className="flex items-center gap-4">
                   {/* Thumbnail with Counter Badge */}
                   <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-white border border-neutral-200 shrink-0">
-                    <Image
-                      src={item.image}
-                      alt={item.title}
-                      fill
-                      className="object-cover"
-                    />
+                    {item.image?.endsWith(".mp4") || item.image?.startsWith("data:video/") ? (
+                      <video
+                        src={item.image}
+                        className="w-full h-full object-cover"
+                        muted
+                        playsInline
+                        autoPlay
+                        loop
+                      />
+                    ) : (
+                      <Image
+                        src={item.image || "/logo.png"}
+                        alt={item.title}
+                        fill
+                        className="object-cover"
+                      />
+                    )}
                     <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-full bg-neutral-700 text-white text-[10px] font-bold flex items-center justify-center">
                       {item.quantity}
                     </span>

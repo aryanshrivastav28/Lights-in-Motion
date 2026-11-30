@@ -102,8 +102,9 @@ export const ProductCollectionGrid: React.FC = () => {
         setDisplayProducts((prev) =>
           prev.map((p) => {
             const m = mediaMap[p.id] || mediaMap[p.slug];
-            if (m && m.images && m.images.length > 0) {
-              return { ...p, image: m.images[0] };
+            const media = (m?.images && m.images.length > 0 ? m.images[0] : null) || m?.video;
+            if (media) {
+              return { ...p, image: media };
             }
             return p;
           })
@@ -118,8 +119,9 @@ export const ProductCollectionGrid: React.FC = () => {
         setDisplayProducts((prev) =>
           prev.map((p) => {
             const ov = overrides[p.id] || overrides[p.slug];
-            if (ov && ov.images && ov.images.length > 0) {
-              return { ...p, image: ov.images[0] };
+            const media = (ov?.images && ov.images.length > 0 ? ov.images[0] : null) || ov?.video;
+            if (media) {
+              return { ...p, image: media };
             }
             return p;
           })
@@ -135,8 +137,9 @@ export const ProductCollectionGrid: React.FC = () => {
           setDisplayProducts((prev) =>
             prev.map((p) => {
               const ov = overrides[p.id] || overrides[p.slug];
-              if (ov && ov.images && ov.images.length > 0) {
-                return { ...p, image: ov.images[0] };
+              const media = (ov?.images && ov.images.length > 0 ? ov.images[0] : null) || ov?.video;
+              if (media) {
+                return { ...p, image: media };
               }
               return p;
             })
@@ -145,22 +148,38 @@ export const ProductCollectionGrid: React.FC = () => {
       })
       .catch(() => {});
 
-    const handleUpdate = () => {
-      try {
-        const stored = localStorage.getItem("lim_catalog_overrides_v1");
-        if (stored) {
-          const overrides = JSON.parse(stored);
+    const handleUpdate = (e: any) => {
+      if (e.detail?.id) {
+        const d = e.detail;
+        const media = (d.images && d.images.length > 0 ? d.images[0] : null) || d.video;
+        if (media) {
           setDisplayProducts((prev) =>
-            prev.map((p) => {
-              const ov = overrides[p.id] || overrides[p.slug];
-              if (ov && ov.images && ov.images.length > 0) {
-                return { ...p, image: ov.images[0] };
-              }
-              return p;
-            })
+            prev.map((p) => (p.id === d.id || p.slug === d.slug ? { ...p, image: media } : p))
           );
         }
-      } catch {}
+      }
+      getAllMediaFromDB().then((mediaMap) => {
+        try {
+          const stored = localStorage.getItem("lim_catalog_overrides_v1");
+          const overrides = stored ? JSON.parse(stored) : {};
+          setDisplayProducts((prev) =>
+            prev.map((p) => {
+              const m = mediaMap[p.id] || mediaMap[p.slug];
+              const ov = overrides[p.id] || overrides[p.slug];
+              let updatedImg = p.image;
+              if (ov) {
+                const ovMedia = (ov.images && ov.images.length > 0 ? ov.images[0] : null) || ov.video;
+                if (ovMedia) updatedImg = ovMedia;
+              }
+              if (m) {
+                const mMedia = (m.images && m.images.length > 0 ? m.images[0] : null) || m.video;
+                if (mMedia) updatedImg = mMedia;
+              }
+              return { ...p, image: updatedImg };
+            })
+          );
+        } catch {}
+      }).catch(() => {});
     };
     window.addEventListener("lim_catalog_updated", handleUpdate);
     return () => window.removeEventListener("lim_catalog_updated", handleUpdate);

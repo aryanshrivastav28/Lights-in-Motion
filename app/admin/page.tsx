@@ -9,7 +9,7 @@ import { GrowthView } from "@/app/admin/components/GrowthView";
 import { LiveView } from "@/app/admin/components/LiveView";
 import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
-import { saveMediaToDB } from "@/lib/utils/media-db";
+import { saveMediaToDB, getAllMediaFromDB } from "@/lib/utils/media-db";
 
 type AdminTab = "home" | "orders" | "products" | "customers" | "growth" | "analytics" | "live-view" | "discounts";
 
@@ -65,6 +65,93 @@ export default function ShopifyAdminDashboard() {
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
+
+  // Dynamic products list for Products Tab (synced with IndexedDB, localStorage, and /api/products)
+  const [catalogProducts, setCatalogProducts] = useState(() =>
+    Object.values(PRODUCT_CATALOG).filter(
+      (product, index, self) => self.findIndex((p) => p.id === product.id) === index
+    )
+  );
+
+  useEffect(() => {
+    const syncAdminCatalog = (mediaMap?: Record<string, any>, overrides?: Record<string, any>) => {
+      setCatalogProducts((prev) =>
+        prev.map((p) => {
+          const m = mediaMap?.[p.id] || mediaMap?.[p.slug];
+          const ov = overrides?.[p.id] || overrides?.[p.slug];
+          let updatedImages = p.images;
+          let updatedVideo = p.video;
+          let updatedTitle = p.title;
+          let updatedPrice = p.basePriceInINR;
+
+          if (ov) {
+            if (ov.images && ov.images.length > 0) updatedImages = ov.images;
+            if (ov.video !== undefined) updatedVideo = ov.video;
+            if (ov.title) updatedTitle = ov.title;
+            if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
+          }
+          if (m) {
+            if (m.images && m.images.length > 0) updatedImages = m.images;
+            if (m.video !== undefined) updatedVideo = m.video;
+          }
+          return {
+            ...p,
+            title: updatedTitle,
+            basePriceInINR: updatedPrice,
+            images: Array.from(new Set(updatedImages || [])),
+            video: updatedVideo,
+          };
+        })
+      );
+    };
+
+    getAllMediaFromDB().then((mediaMap) => {
+      if (mediaMap && Object.keys(mediaMap).length > 0) {
+        syncAdminCatalog(mediaMap);
+      }
+    }).catch(() => {});
+
+    try {
+      const stored = localStorage.getItem("lim_catalog_overrides_v1");
+      if (stored) {
+        const overrides = JSON.parse(stored);
+        syncAdminCatalog(undefined, overrides);
+      }
+    } catch {}
+
+    fetch("/api/products")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && data?.overrides) {
+          syncAdminCatalog(undefined, data.overrides);
+        }
+      })
+      .catch(() => {});
+
+    const handleUpdate = (e: any) => {
+      if (e.detail?.id) {
+        const d = e.detail;
+        setCatalogProducts((prev) =>
+          prev.map((p) =>
+            p.id === d.id || p.slug === d.slug
+              ? { ...p, ...d, images: Array.from(new Set(d.images || p.images)) }
+              : p
+          )
+        );
+      }
+      getAllMediaFromDB().then((mediaMap) => {
+        try {
+          const stored = localStorage.getItem("lim_catalog_overrides_v1");
+          const overrides = stored ? JSON.parse(stored) : {};
+          syncAdminCatalog(mediaMap, overrides);
+        } catch {
+          syncAdminCatalog(mediaMap);
+        }
+      }).catch(() => {});
+    };
+    window.addEventListener("lim_catalog_updated", handleUpdate);
+    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
+  }, []);
 
   // Settings & Product Editor Modals State
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -1610,42 +1697,50 @@ export default function ShopifyAdminDashboard() {
 
             <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
               <div className="divide-y divide-neutral-100">
-                {Object.values(PRODUCT_CATALOG)
-                  .filter((product, index, self) => self.findIndex((p) => p.id === product.id) === index)
-                  .map((p) => (
-                  <div key={p.id} onClick={() => setEditingProduct(p)} className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 transition-colors cursor-pointer group">
-                    <div className="flex items-center gap-4">
-                      <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
-                        <Image src={p.images[0]} alt={p.title} fill className="object-cover" />
+                {catalogProducts.map((p) => {
+                  const cleanImgs = (p.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+                  const primaryMedia = (cleanImgs.length > 0 ? cleanImgs[0] : null) || p.video;
+                  const isVideo = primaryMedia?.endsWith(".mp4") || primaryMedia?.startsWith("data:video/") || (cleanImgs.length === 0 && !!p.video);
+
+                  return (
+                    <div key={p.id} onClick={() => setEditingProduct(p)} className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 transition-colors cursor-pointer group">
+                      <div className="flex items-center gap-4">
+                        <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
+                          {isVideo ? (
+                            <video src={primaryMedia} className="w-full h-full object-cover" muted playsInline />
+                          ) : (
+                            <Image src={primaryMedia || "/logo.png"} alt={p.title} fill className="object-cover" />
+                          )}
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-bold text-black">{p.title}</h4>
+                          <span className="text-[11px] text-neutral-500 font-mono">
+                            {p.variants.length} variant(s) • Base ₹{p.basePriceInINR}
+                          </span>
+                        </div>
                       </div>
-                      <div>
-                        <h4 className="text-xs font-bold text-black">{p.title}</h4>
-                        <span className="text-[11px] text-neutral-500 font-mono">
-                          {p.variants.length} variant(s) • Base ₹{p.basePriceInINR}
+                      <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          onClick={() => setEditingProduct(p)}
+                          className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-100 text-xs font-semibold text-neutral-800 transition-colors cursor-pointer"
+                        >
+                          Edit Product
+                        </button>
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-bold">
+                          Active
                         </span>
+                        <Link
+                          href={`/products/${p.slug}`}
+                          target="_blank"
+                          className="text-xs text-[#005bd3] hover:underline font-semibold"
+                        >
+                          Preview ↗
+                        </Link>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
-                      <button
-                        type="button"
-                        onClick={() => setEditingProduct(p)}
-                        className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-100 text-xs font-semibold text-neutral-800 transition-colors cursor-pointer"
-                      >
-                        Edit Product
-                      </button>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-bold">
-                        Active
-                      </span>
-                      <Link
-                        href={`/products/${p.slug}`}
-                        target="_blank"
-                        className="text-xs text-[#005bd3] hover:underline font-semibold"
-                      >
-                        Preview ↗
-                      </Link>
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           </div>
@@ -2189,6 +2284,13 @@ export default function ShopifyAdminDashboard() {
 
               // 3. Dispatch real-time live event for open tabs and storefront
               window.dispatchEvent(new CustomEvent("lim_catalog_updated", { detail: updatedProduct }));
+              setCatalogProducts((prev) =>
+                prev.map((p) =>
+                  p.id === updatedProduct.id || p.slug === updatedProduct.slug
+                    ? { ...p, ...updatedProduct, images: Array.from(new Set(updatedProduct.images || p.images)) }
+                    : p
+                )
+              );
 
               // 4. Persist to /api/products server endpoint
               try {

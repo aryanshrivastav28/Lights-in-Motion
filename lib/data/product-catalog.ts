@@ -124,7 +124,6 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     ],
     images: [
       "/products/cloudlights/main.jpg",
-      "/products/cloudlights/main.jpg",
     ],
     video: "/products/cloudlights/videos/main.mp4",
     shortDescription:
@@ -270,7 +269,6 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     ],
     images: [
       "/products/custom-strip-light/main.png",
-      "/products/custom-strip-light/main.png",
     ],
     video: "/products/tv-backlight/videos/main.mp4",
     shortDescription:
@@ -353,7 +351,6 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       },
     ],
     images: [
-      "/products/lamp-lights/main.png",
       "/products/lamp-lights/main.png",
     ],
     video: "/products/bar-lights/videos/main.mp4",
@@ -479,7 +476,6 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     ],
     images: [
       "/products/monitor-backlight/main.png",
-      "/products/monitor-backlight/main.png",
     ],
     video: "/products/monitor-backlight/videos/main.mp4",
     shortDescription:
@@ -560,7 +556,6 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       },
     ],
     images: [
-      "/products/bar-lights/main.png",
       "/products/bar-lights/main.png",
     ],
     video: "/products/bar-lights/videos/main.mp4",
@@ -670,7 +665,6 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       },
     ],
     images: [
-      "/products/tv-backlight/main.png",
       "/products/tv-backlight/main.png",
     ],
     video: "/products/tv-backlight/videos/main.mp4",

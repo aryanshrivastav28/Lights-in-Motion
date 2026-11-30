@@ -27,18 +27,31 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [vendor, setVendor] = useState("LightInMotion");
   const [productType, setProductType] = useState<any>(product.category || "Monitor Backlight");
   const [tags, setTags] = useState("RGB lighting, ambient sync, gaming, desk lighting");
-  const [images, setImages] = useState<string[]>(product.images || []);
+  const [images, setImages] = useState<string[]>(() =>
+    Array.from(new Set(product.images || []))
+  );
   const [video, setVideo] = useState<string | undefined>(product.video);
   const [videoUrlInput, setVideoUrlInput] = useState("");
 
   useEffect(() => {
     getMediaFromDB(product.id).then((saved) => {
       if (saved) {
-        if (saved.images && saved.images.length > 0) setImages(saved.images);
-        if (saved.video) setVideo(saved.video);
+        if (saved.images && saved.images.length > 0) setImages(Array.from(new Set(saved.images)));
+        if (saved.video !== undefined) setVideo(saved.video);
       }
     });
-  }, [product.id]);
+    try {
+      const stored = localStorage.getItem("lim_catalog_overrides_v1");
+      if (stored) {
+        const overrides = JSON.parse(stored);
+        const ov = overrides[product.id] || overrides[product.slug];
+        if (ov) {
+          if (ov.images && ov.images.length > 0) setImages(Array.from(new Set(ov.images)));
+          if (ov.video !== undefined) setVideo(ov.video);
+        }
+      }
+    } catch {}
+  }, [product.id, product.slug]);
 
   const isVideoUrl = (url?: string) => {
     if (!url) return false;
@@ -153,7 +166,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const handleSave = async () => {
     setIsSaving(true);
     try {
-      const finalImages = images.length > 0 ? images : product.images;
+      const cleanImages = images.filter((img, idx, arr) => arr.indexOf(img) === idx);
+      const finalImages = cleanImages;
       const finalVideo = video !== undefined ? video : product.video;
 
       // Save full media to IndexedDB (supports multi-megabyte videos without size limits)
@@ -162,6 +176,12 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
           images: finalImages,
           video: finalVideo,
         });
+        if (product.slug && product.slug !== product.id) {
+          await saveMediaToDB(product.slug, {
+            images: finalImages,
+            video: finalVideo,
+          });
+        }
       } catch (err) {
         console.warn("IndexedDB direct save error:", err);
       }

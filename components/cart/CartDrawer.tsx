@@ -45,12 +45,23 @@ export const CartDrawer: React.FC<CartDrawerProps> = () => {
                   className="flex items-center gap-3.5 bg-neutral-50/80 p-3 rounded-2xl border border-black/10 relative group hover:border-black/25 transition-all"
                 >
                   <div className="relative w-16 h-16 rounded-xl overflow-hidden shrink-0 bg-white border border-black/10">
-                    <Image
-                      src={item.image}
-                      alt={item.title}
-                      fill
-                      className="object-cover"
-                    />
+                    {item.image?.endsWith(".mp4") || item.image?.startsWith("data:video/") ? (
+                      <video
+                        src={item.image}
+                        className="w-full h-full object-cover"
+                        muted
+                        playsInline
+                        autoPlay
+                        loop
+                      />
+                    ) : (
+                      <Image
+                        src={item.image || "/logo.png"}
+                        alt={item.title}
+                        fill
+                        className="object-cover"
+                      />
+                    )}
                   </div>
 
                   <div className="flex-1 min-w-0">

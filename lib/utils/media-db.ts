@@ -28,7 +28,18 @@ export async function saveMediaToDB(
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, "readwrite");
       const store = tx.objectStore(STORE_NAME);
-      store.put({ productId, ...data, updatedAt: Date.now() });
+      const cleanImages = data.images
+        ? data.images.filter((img, idx, arr) => arr.indexOf(img) === idx)
+        : undefined;
+      const cleanData = {
+        ...data,
+        ...(cleanImages ? { images: cleanImages } : {}),
+      };
+
+      store.put({ productId, ...cleanData, updatedAt: Date.now() });
+      if (productId.toLowerCase() !== productId) {
+        store.put({ productId: productId.toLowerCase(), ...cleanData, updatedAt: Date.now() });
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
     });

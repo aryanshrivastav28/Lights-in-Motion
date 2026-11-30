@@ -15,7 +15,7 @@ import { useLocalization } from "@/context/LocalizationContext";
 import { useCart } from "@/context/CartContext";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { cn } from "@/lib/utils/cn";
-import { getMediaFromDB } from "@/lib/utils/media-db";
+import { getMediaFromDB, getAllMediaFromDB } from "@/lib/utils/media-db";
 
 interface ProductDetailViewProps {
   product: DetailedProduct;
@@ -38,15 +38,70 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   // Active dynamic product state (synced with admin uploads and /api/products)
   const [currentProduct, setCurrentProduct] = useState<DetailedProduct>(product);
 
+  // Dynamic Related products state (synced across all surfaces)
+  const [relatedProducts, setRelatedProducts] = useState<DetailedProduct[]>(() =>
+    Object.values(PRODUCT_CATALOG)
+      .filter(
+        (p, index, self) =>
+          p.id !== product.id &&
+          self.findIndex((t) => t.id === p.id) === index
+      )
+      .slice(0, 4)
+  );
+
+  // Memoized deduplicated images for current product
+  const uniqueImages = React.useMemo(() => {
+    const raw = currentProduct.images || [];
+    return raw.filter((img, idx, arr) => arr.indexOf(img) === idx);
+  }, [currentProduct.images]);
+
   useEffect(() => {
+    // Helper to sync related products from media map and overrides
+    const applyRelatedSync = (mediaMap?: Record<string, any>, overrides?: Record<string, any>) => {
+      setRelatedProducts((prev) =>
+        prev.map((rel) => {
+          const m = mediaMap?.[rel.id] || mediaMap?.[rel.slug];
+          const ov = overrides?.[rel.id] || overrides?.[rel.slug];
+          let updatedImages = rel.images;
+          let updatedVideo = rel.video;
+          let updatedTitle = rel.title;
+          let updatedPrice = rel.basePriceInINR;
+
+          if (ov) {
+            if (ov.images && ov.images.length > 0) updatedImages = ov.images;
+            if (ov.video !== undefined) updatedVideo = ov.video;
+            if (ov.title) updatedTitle = ov.title;
+            if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
+          }
+          if (m) {
+            if (m.images && m.images.length > 0) updatedImages = m.images;
+            if (m.video !== undefined) updatedVideo = m.video;
+          }
+          return {
+            ...rel,
+            title: updatedTitle,
+            basePriceInINR: updatedPrice,
+            images: Array.from(new Set(updatedImages || [])),
+            video: updatedVideo,
+          };
+        })
+      );
+    };
+
     // 1. Check IndexedDB first (holds full videos & photos without size limits)
     getMediaFromDB(product.id).then((saved) => {
       if (saved) {
         setCurrentProduct((prev) => ({
           ...prev,
-          ...(saved.images && saved.images.length > 0 ? { images: saved.images } : {}),
-          ...(saved.video ? { video: saved.video } : {}),
+          ...(saved.images && saved.images.length > 0 ? { images: Array.from(new Set(saved.images)) } : {}),
+          ...(saved.video !== undefined ? { video: saved.video } : {}),
         }));
+      }
+    }).catch(() => {});
+
+    getAllMediaFromDB().then((mediaMap) => {
+      if (mediaMap && Object.keys(mediaMap).length > 0) {
+        applyRelatedSync(mediaMap);
       }
     }).catch(() => {});
 
@@ -56,30 +111,70 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       if (stored) {
         const overrides = JSON.parse(stored);
         if (overrides[product.id]) {
-          setCurrentProduct((prev) => ({ ...prev, ...overrides[product.id] }));
+          setCurrentProduct((prev) => ({
+            ...prev,
+            ...overrides[product.id],
+            images: Array.from(new Set(overrides[product.id].images || prev.images)),
+          }));
         }
+        applyRelatedSync(undefined, overrides);
       }
     } catch {}
 
     // 3. Fetch from /api/products
+    fetch(`/api/products`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success) {
+          if (data.overrides) {
+            applyRelatedSync(undefined, data.overrides);
+            if (data.overrides[product.id]) {
+              setCurrentProduct((prev) => ({
+                ...prev,
+                ...data.overrides[product.id],
+                images: Array.from(new Set(data.overrides[product.id].images || prev.images)),
+              }));
+            }
+          }
+        }
+      })
+      .catch(() => {});
+
     fetch(`/api/products?id=${encodeURIComponent(product.id)}`)
       .then((r) => r.json())
       .then((data) => {
         if (data?.success && data?.product) {
-          setCurrentProduct((prev) => ({ ...prev, ...data.product }));
+          setCurrentProduct((prev) => ({
+            ...prev,
+            ...data.product,
+            images: Array.from(new Set(data.product.images || prev.images)),
+          }));
         }
       })
       .catch(() => {});
 
     // 4. Listen for live updates
     const handleUpdate = (e: any) => {
-      if (e.detail?.id === product.id) {
-        setCurrentProduct((prev) => ({ ...prev, ...e.detail }));
+      if (e.detail?.id === product.id || e.detail?.slug === product.slug) {
+        setCurrentProduct((prev) => ({
+          ...prev,
+          ...e.detail,
+          images: Array.from(new Set(e.detail.images || prev.images)),
+        }));
       }
+      getAllMediaFromDB().then((mediaMap) => {
+        try {
+          const stored = localStorage.getItem("lim_catalog_overrides_v1");
+          const overrides = stored ? JSON.parse(stored) : {};
+          applyRelatedSync(mediaMap, overrides);
+        } catch {
+          applyRelatedSync(mediaMap);
+        }
+      }).catch(() => {});
     };
     window.addEventListener("lim_catalog_updated", handleUpdate);
     return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
-  }, [product.id]);
+  }, [product.id, product.slug]);
 
   // Quantity Stepper
   const [quantity, setQuantity] = useState<number>(1);
@@ -216,12 +311,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     addToCart({
       productId: product.id,
       slug: product.slug,
-      title: product.title,
+      title: currentProduct.title,
       variantId: selectedVariant.id,
       variantName: selectedVariant.name,
       price: selectedVariant.priceInINR,
       compareAtPrice: selectedVariant.compareAtPriceInINR,
-      image: (product.images && product.images[0]) || "/images/products/sync-controller-1.png",
+      image: (uniqueImages.length > 0 ? uniqueImages[0] : null) || currentProduct.video || "/logo.png",
       quantity: quantity,
     }, true);
     setAddedToCartToast(true);
@@ -235,12 +330,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     addToCart({
       productId: product.id,
       slug: product.slug,
-      title: product.title,
+      title: currentProduct.title,
       variantId: selectedVariant.id,
       variantName: selectedVariant.name,
       price: selectedVariant.priceInINR,
       compareAtPrice: selectedVariant.compareAtPriceInINR,
-      image: (product.images && product.images[0]) || "/images/products/sync-controller-1.png",
+      image: (uniqueImages.length > 0 ? uniqueImages[0] : null) || currentProduct.video || "/logo.png",
       quantity: quantity,
     }, false);
     if (typeof window !== "undefined") {
@@ -337,15 +432,6 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     (r.media || []).map((m) => ({ ...m, author: r.author, rating: r.rating }))
   );
 
-  // Related products from catalog
-  const relatedProducts = Object.values(PRODUCT_CATALOG)
-    .filter(
-      (p, index, self) =>
-        p.id !== product.id &&
-        self.findIndex((t) => t.id === p.id) === index
-    )
-    .slice(0, 4);
-
   return (
     <div className="min-h-screen bg-transparent text-black selection:bg-black selection:text-white flex flex-col pt-24 sm:pt-28">
       {/* Product Showcase Section */}
@@ -393,9 +479,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 ) : (
                   /* Active Media Display: High-Res Image */
                   <div className="relative w-full h-full flex items-center justify-center bg-neutral-900">
-                    {currentProduct.images[selectedImageIndex]?.endsWith(".mp4") || currentProduct.images[selectedImageIndex]?.startsWith("data:video/") ? (
+                    {uniqueImages[selectedImageIndex]?.endsWith(".mp4") || uniqueImages[selectedImageIndex]?.startsWith("data:video/") ? (
                       <video
-                        src={currentProduct.images[selectedImageIndex]}
+                        src={uniqueImages[selectedImageIndex]}
                         autoPlay
                         loop
                         muted
@@ -405,7 +491,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                       />
                     ) : (
                       <Image
-                        src={currentProduct.images[selectedImageIndex] || currentProduct.images[0]}
+                        src={uniqueImages[selectedImageIndex] || uniqueImages[0] || "/logo.png"}
                         alt={currentProduct.title}
                         fill
                         priority
@@ -444,7 +530,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 )}
 
                 {/* Image Media Tab Buttons */}
-                {currentProduct.images.map((imgUrl, idx) => (
+                {uniqueImages.map((imgUrl, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -1253,33 +1339,51 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-              {relatedProducts.map((rel) => (
-                <Link
-                  key={rel.id}
-                  href={`/products/${rel.slug}`}
-                  className="bg-white/85 rounded-2xl p-4 border border-black/10 shadow-[0_4px_24px_rgba(0,0,0,0.06)] hover:border-black/30 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group flex flex-col justify-between"
-                >
-                  <div className="relative w-full aspect-[4/3] rounded-xl overflow-hidden bg-neutral-100 mb-3 border border-black/5">
-                    <Image
-                      src={rel.images[0]}
-                      alt={rel.title}
-                      fill
-                      className="object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                  </div>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-black group-hover:text-neutral-700 transition-colors line-clamp-1">
-                      {rel.title}
-                    </h3>
-                    <p className="text-base font-black text-black">
-                      {formatPrice(rel.basePriceInINR)}
-                    </p>
-                  </div>
-                  <div className="mt-3 w-full py-2 bg-black group-hover:bg-neutral-800 text-white text-xs font-bold rounded-lg text-center transition-colors">
-                    View Product
-                  </div>
-                </Link>
-              ))}
+              {relatedProducts.map((rel) => {
+                const relImages = (rel.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+                const primaryMedia = (relImages.length > 0 ? relImages[0] : null) || rel.video;
+                const isVideo = primaryMedia?.endsWith(".mp4") || primaryMedia?.startsWith("data:video/") || (relImages.length === 0 && !!rel.video);
+
+                return (
+                  <Link
+                    key={rel.id}
+                    href={`/products/${rel.slug}`}
+                    className="bg-white/85 rounded-2xl p-4 border border-black/10 shadow-[0_4px_24px_rgba(0,0,0,0.06)] hover:border-black/30 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group flex flex-col justify-between"
+                  >
+                    <div className="relative w-full aspect-[4/3] rounded-xl overflow-hidden bg-neutral-100 mb-3 border border-black/5">
+                      {isVideo ? (
+                        <video
+                          src={primaryMedia}
+                          autoPlay
+                          loop
+                          muted
+                          playsInline
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        />
+                      ) : (
+                        <Image
+                          src={primaryMedia || "/logo.png"}
+                          alt={rel.title}
+                          fill
+                          sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
+                          className="object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      )}
+                    </div>
+                    <div className="space-y-1">
+                      <h3 className="text-sm font-bold text-black group-hover:text-neutral-700 transition-colors line-clamp-1">
+                        {rel.title}
+                      </h3>
+                      <p className="text-base font-black text-black">
+                        {formatPrice(rel.basePriceInINR)}
+                      </p>
+                    </div>
+                    <div className="mt-3 w-full py-2 bg-black group-hover:bg-neutral-800 text-white text-xs font-bold rounded-lg text-center transition-colors">
+                      View Product
+                    </div>
+                  </Link>
+                );
+              })}
             </div>
           </section>
 
