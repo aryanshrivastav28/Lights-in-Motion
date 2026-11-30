@@ -34,6 +34,41 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     }
   );
 
+  // Active dynamic product state (synced with admin uploads and /api/products)
+  const [currentProduct, setCurrentProduct] = useState<DetailedProduct>(product);
+
+  useEffect(() => {
+    // 1. Check local storage for immediate preview/updates
+    try {
+      const stored = localStorage.getItem("lim_catalog_overrides_v1");
+      if (stored) {
+        const overrides = JSON.parse(stored);
+        if (overrides[product.id]) {
+          setCurrentProduct((prev) => ({ ...prev, ...overrides[product.id] }));
+        }
+      }
+    } catch {}
+
+    // 2. Fetch from /api/products
+    fetch(`/api/products?id=${encodeURIComponent(product.id)}`)
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && data?.product) {
+          setCurrentProduct((prev) => ({ ...prev, ...data.product }));
+        }
+      })
+      .catch(() => {});
+
+    // 3. Listen for live updates
+    const handleUpdate = (e: any) => {
+      if (e.detail?.id === product.id) {
+        setCurrentProduct((prev) => ({ ...prev, ...e.detail }));
+      }
+    };
+    window.addEventListener("lim_catalog_updated", handleUpdate);
+    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
+  }, [product.id]);
+
   // Quantity Stepper
   const [quantity, setQuantity] = useState<number>(1);
 
@@ -330,11 +365,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
               <div className="relative w-full aspect-[4/3] sm:aspect-[16/10] md:min-h-[460px] lg:min-h-[500px] bg-neutral-900 rounded-2xl sm:rounded-3xl overflow-hidden border border-black/10 shadow-[0_12px_45px_rgba(0,0,0,0.12)] flex items-center justify-center">
                 
                 {/* Active Media Display: Video */}
-                {activeMedia === "video" && product.video ? (
+                {activeMedia === "video" && currentProduct.video ? (
                   <div className="relative w-full h-full flex items-center justify-center bg-neutral-900">
                     <video
-                      key={product.video}
-                      src={product.video}
+                      key={currentProduct.video}
+                      src={currentProduct.video}
                       autoPlay
                       loop
                       muted
@@ -346,14 +381,26 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 ) : (
                   /* Active Media Display: High-Res Image */
                   <div className="relative w-full h-full flex items-center justify-center bg-neutral-900">
-                    <Image
-                      src={product.images[selectedImageIndex] || product.images[0]}
-                      alt={product.title}
-                      fill
-                      priority
-                      sizes="(max-width: 1024px) 100vw, 60vw"
-                      className="object-contain rounded-2xl sm:rounded-3xl"
-                    />
+                    {currentProduct.images[selectedImageIndex]?.endsWith(".mp4") || currentProduct.images[selectedImageIndex]?.startsWith("data:video/") ? (
+                      <video
+                        src={currentProduct.images[selectedImageIndex]}
+                        autoPlay
+                        loop
+                        muted
+                        playsInline
+                        controls
+                        className="w-full h-full object-contain rounded-2xl sm:rounded-3xl"
+                      />
+                    ) : (
+                      <Image
+                        src={currentProduct.images[selectedImageIndex] || currentProduct.images[0]}
+                        alt={currentProduct.title}
+                        fill
+                        priority
+                        sizes="(max-width: 1024px) 100vw, 60vw"
+                        className="object-contain rounded-2xl sm:rounded-3xl"
+                      />
+                    )}
                   </div>
                 )}
               </div>
@@ -362,7 +409,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
               <div className="flex items-center gap-3 overflow-x-auto pb-2 scrollbar-none">
                 
                 {/* Video Media Tab Button if video exists */}
-                {product.video && (
+                {currentProduct.video && (
                   <button
                     type="button"
                     onClick={() => setActiveMedia("video")}
@@ -385,7 +432,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 )}
 
                 {/* Image Media Tab Buttons */}
-                {product.images.map((imgUrl, idx) => (
+                {currentProduct.images.map((imgUrl, idx) => (
                   <button
                     key={idx}
                     type="button"
@@ -400,12 +447,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                         : "border-black/15 hover:border-black/40 opacity-75 hover:opacity-100"
                     )}
                   >
-                    <Image
-                      src={imgUrl}
-                      alt={`${product.title} view ${idx + 1}`}
-                      fill
-                      className="object-cover"
-                    />
+                    {imgUrl?.endsWith(".mp4") || imgUrl?.startsWith("data:video/") ? (
+                      <video src={imgUrl} className="w-full h-full object-cover pointer-events-none" muted />
+                    ) : (
+                      <Image
+                        src={imgUrl}
+                        alt={`${currentProduct.title} view ${idx + 1}`}
+                        fill
+                        className="object-cover"
+                      />
+                    )}
                   </button>
                 ))}
               </div>

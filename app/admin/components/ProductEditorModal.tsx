@@ -125,6 +125,8 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
 
   if (!isOpen) return null;
 
+  const [isSaving, setIsSaving] = useState(false);
+
   const handlePriceChange = (idx: number, newPrice: number) => {
     setVariants((prev) =>
       prev.map((v, i) => (i === idx ? { ...v, price: newPrice } : v))
@@ -137,22 +139,27 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     );
   };
 
-  const handleSave = () => {
-    if (onSave) {
-      onSave({
-        ...product,
-        title,
-        introduction: description,
-        images: images.length > 0 ? images : product.images,
-        video: video !== undefined ? video : product.video,
-        variants: variants.map((v) => ({
-          id: v.id,
-          name: v.name,
-          priceInINR: v.price,
-        })),
-      });
+  const handleSave = async () => {
+    setIsSaving(true);
+    try {
+      if (onSave) {
+        await onSave({
+          ...product,
+          title,
+          introduction: description,
+          images: images.length > 0 ? images : product.images,
+          video: video !== undefined ? video : product.video,
+          variants: variants.map((v) => ({
+            id: v.id,
+            name: v.name,
+            priceInINR: v.price,
+          })),
+        });
+      }
+    } finally {
+      setIsSaving(false);
+      onClose();
     }
-    onClose();
   };
 
   return (
@@ -185,10 +192,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
             </button>
             <button
               type="button"
+              disabled={isSaving}
               onClick={handleSave}
-              className="bg-black hover:bg-neutral-800 text-white px-5 py-2 rounded-lg text-xs font-bold shadow-xs cursor-pointer transition-colors"
+              className="bg-black hover:bg-neutral-800 disabled:opacity-60 text-white px-5 py-2 rounded-lg text-xs font-bold shadow-xs cursor-pointer transition-colors"
             >
-              Save Changes
+              {isSaving ? "Publishing to Store..." : "Save Changes"}
             </button>
           </div>
         </div>

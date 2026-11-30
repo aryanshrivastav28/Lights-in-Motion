@@ -92,6 +92,63 @@ const PRODUCTS: CollectionProduct[] = [
 export const ProductCollectionGrid: React.FC = () => {
   const { t, formatPrice } = useLocalization();
   const [activeTab, setActiveTab] = useState<string>("LIGHTINMOTION Collection");
+  const [displayProducts, setDisplayProducts] = useState<CollectionProduct[]>(PRODUCTS);
+
+  React.useEffect(() => {
+    try {
+      const stored = localStorage.getItem("lim_catalog_overrides_v1");
+      if (stored) {
+        const overrides = JSON.parse(stored);
+        setDisplayProducts((prev) =>
+          prev.map((p) => {
+            const ov = overrides[p.id] || overrides[p.slug];
+            if (ov && ov.images && ov.images.length > 0) {
+              return { ...p, image: ov.images[0] };
+            }
+            return p;
+          })
+        );
+      }
+    } catch {}
+
+    fetch("/api/products")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && data?.overrides) {
+          const overrides = data.overrides;
+          setDisplayProducts((prev) =>
+            prev.map((p) => {
+              const ov = overrides[p.id] || overrides[p.slug];
+              if (ov && ov.images && ov.images.length > 0) {
+                return { ...p, image: ov.images[0] };
+              }
+              return p;
+            })
+          );
+        }
+      })
+      .catch(() => {});
+
+    const handleUpdate = () => {
+      try {
+        const stored = localStorage.getItem("lim_catalog_overrides_v1");
+        if (stored) {
+          const overrides = JSON.parse(stored);
+          setDisplayProducts((prev) =>
+            prev.map((p) => {
+              const ov = overrides[p.id] || overrides[p.slug];
+              if (ov && ov.images && ov.images.length > 0) {
+                return { ...p, image: ov.images[0] };
+              }
+              return p;
+            })
+          );
+        }
+      } catch {}
+    };
+    window.addEventListener("lim_catalog_updated", handleUpdate);
+    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
+  }, []);
 
   const tabs = [
     { id: "LIGHTINMOTION Collection", labelKey: "lightinmotionCollection" },
@@ -99,7 +156,7 @@ export const ProductCollectionGrid: React.FC = () => {
     { id: "Monitor Sync Set", labelKey: "monitorSyncSet" },
   ];
 
-  const filteredProducts = PRODUCTS.filter((product) => {
+  const filteredProducts = displayProducts.filter((product) => {
     if (activeTab === "LIGHTINMOTION Collection") return true;
     return product.category === activeTab;
   });
@@ -152,13 +209,24 @@ export const ProductCollectionGrid: React.FC = () => {
               href={`/products/${product.slug}`}
               className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-neutral-100 border border-black/5 shadow-inner block"
             >
-              <Image
-                src={product.image}
-                alt={t(product.titleKey)}
-                fill
-                sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
-                className="object-cover transition-transform duration-500 group-hover:scale-105"
-              />
+              {product.image?.endsWith(".mp4") || product.image?.startsWith("data:video/") ? (
+                <video
+                  src={product.image}
+                  autoPlay
+                  loop
+                  muted
+                  playsInline
+                  className="w-full h-full object-cover"
+                />
+              ) : (
+                <Image
+                  src={product.image || "/logo.png"}
+                  alt={t(product.titleKey)}
+                  fill
+                  sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
+                  className="object-cover transition-transform duration-500 group-hover:scale-105"
+                />
+              )}
             </Link>
 
             {/* Deal Banner */}

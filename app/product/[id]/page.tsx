@@ -1,8 +1,12 @@
 import React from "react";
 import { notFound } from "next/navigation";
 import { PRODUCT_CATALOG } from "@/lib/data/product-catalog";
+import { getMergedProduct } from "@/lib/data/custom-catalog-store";
 import { ProductDetailView } from "@/components/product/ProductDetailView";
 import type { Metadata } from "next";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 interface ProductPageProps {
   params: Promise<{
@@ -13,6 +17,7 @@ interface ProductPageProps {
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const { id } = await params;
   const product =
+    getMergedProduct(id) ||
     PRODUCT_CATALOG[id] ||
     PRODUCT_CATALOG[id.toLowerCase()] ||
     PRODUCT_CATALOG["cloudlights"];
@@ -26,6 +31,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 export default async function ProductPage({ params }: ProductPageProps) {
   const { id } = await params;
   const product =
+    getMergedProduct(id) ||
     PRODUCT_CATALOG[id] ||
     PRODUCT_CATALOG[id.toLowerCase()] ||
     PRODUCT_CATALOG["cloudlights"];

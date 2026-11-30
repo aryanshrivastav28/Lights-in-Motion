@@ -2152,12 +2152,40 @@ export default function ShopifyAdminDashboard() {
           orders={orders}
           isOpen={!!editingProduct}
           onClose={() => setEditingProduct(null)}
-          onSave={(updatedProduct: any) => {
+          onSave={async (updatedProduct: any) => {
             if (updatedProduct && PRODUCT_CATALOG[updatedProduct.id]) {
               PRODUCT_CATALOG[updatedProduct.id] = {
                 ...PRODUCT_CATALOG[updatedProduct.id],
                 ...updatedProduct,
               };
+
+              // 1. Sync to localStorage for instant client storefront reflection
+              try {
+                const stored = localStorage.getItem("lim_catalog_overrides_v1");
+                const currentOverrides = stored ? JSON.parse(stored) : {};
+                currentOverrides[updatedProduct.id] = {
+                  ...(currentOverrides[updatedProduct.id] || {}),
+                  ...updatedProduct,
+                };
+                localStorage.setItem("lim_catalog_overrides_v1", JSON.stringify(currentOverrides));
+                window.dispatchEvent(new CustomEvent("lim_catalog_updated", { detail: updatedProduct }));
+              } catch (e) {
+                console.error("Local storage sync error:", e);
+              }
+
+              // 2. Persist to /api/products server endpoint
+              try {
+                await fetch("/api/products", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    productId: updatedProduct.id,
+                    updates: updatedProduct,
+                  }),
+                });
+              } catch (e) {
+                console.error("Failed to sync product to /api/products:", e);
+              }
             }
             setEditingProduct(null);
             fetchOrders();

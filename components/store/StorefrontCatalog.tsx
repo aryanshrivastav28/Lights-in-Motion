@@ -14,10 +14,47 @@ export const StorefrontCatalog: React.FC = () => {
   const [activeCategory, setActiveCategory] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // Get distinct products from catalog (ignoring aliases)
-  const uniqueProducts = Object.values(PRODUCT_CATALOG).filter(
-    (product, index, self) => self.findIndex((p) => p.id === product.id) === index
+  // Get distinct products from catalog (ignoring aliases) and dynamically sync with admin updates
+  const [catalogProducts, setCatalogProducts] = useState(() =>
+    Object.values(PRODUCT_CATALOG).filter(
+      (product, index, self) => self.findIndex((p) => p.id === product.id) === index
+    )
   );
+
+  React.useEffect(() => {
+    try {
+      const stored = localStorage.getItem("lim_catalog_overrides_v1");
+      if (stored) {
+        const overrides = JSON.parse(stored);
+        setCatalogProducts((prev) =>
+          prev.map((p) => (overrides[p.id] ? { ...p, ...overrides[p.id] } : p))
+        );
+      }
+    } catch {}
+
+    fetch("/api/products")
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success && data?.products) {
+          setCatalogProducts(data.products);
+        }
+      })
+      .catch(() => {});
+
+    const handleUpdate = () => {
+      try {
+        const stored = localStorage.getItem("lim_catalog_overrides_v1");
+        if (stored) {
+          const overrides = JSON.parse(stored);
+          setCatalogProducts((prev) =>
+            prev.map((p) => (overrides[p.id] ? { ...p, ...overrides[p.id] } : p))
+          );
+        }
+      } catch {}
+    };
+    window.addEventListener("lim_catalog_updated", handleUpdate);
+    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
+  }, []);
 
   const categories = [
     { id: "ALL", label: "All Products" },
@@ -26,7 +63,7 @@ export const StorefrontCatalog: React.FC = () => {
     { id: "LIGHTINMOTION Collection", label: "LIGHTINMOTION Collection" },
   ];
 
-  const filteredProducts = uniqueProducts.filter((product) => {
+  const filteredProducts = catalogProducts.filter((product) => {
     const matchesCategory =
       activeCategory === "ALL" || product.category === activeCategory;
     const matchesSearch =
@@ -151,13 +188,24 @@ export const StorefrontCatalog: React.FC = () => {
                   href={`/products/${product.slug}`}
                   className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-[#ECEAE4] border border-black/5 shadow-inner block"
                 >
-                  <Image
-                    src={product.images[0]}
-                    alt={product.title}
-                    fill
-                    sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
-                    className="object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
+                  {product.images[0]?.endsWith(".mp4") || product.images[0]?.startsWith("data:video/") ? (
+                    <video
+                      src={product.images[0]}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <Image
+                      src={product.images[0] || "/logo.png"}
+                      alt={product.title}
+                      fill
+                      sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
+                      className="object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                  )}
                 </Link>
 
                 {/* Deal Banner */}
