@@ -36,7 +36,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   useEffect(() => {
     getMediaFromDB(product.id).then((saved) => {
       if (saved) {
-        if (saved.images && saved.images.length > 0) setImages(Array.from(new Set(saved.images)));
+        if (saved.images !== undefined) setImages(Array.from(new Set(saved.images)));
         if (saved.video !== undefined) setVideo(saved.video);
       }
     });
@@ -46,7 +46,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         const overrides = JSON.parse(stored);
         const ov = overrides[product.id] || overrides[product.slug];
         if (ov) {
-          if (ov.images && ov.images.length > 0) setImages(Array.from(new Set(ov.images)));
+          if (ov.images !== undefined) setImages(Array.from(new Set(ov.images)));
           if (ov.video !== undefined) setVideo(ov.video);
         }
       }
@@ -83,8 +83,14 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
           const res = event.target.result as string;
           if (isVid) {
             setVideo(res);
+            // If existing images only contain old default placeholder, clear them so video is primary
+            setImages((prev) => prev.filter((img) => !img.startsWith("/products/") && !img.startsWith("/images/")));
           } else {
-            setImages((prev) => [...prev, res]);
+            // Automatically strip old default placeholders so the newly uploaded photo cleanly replaces them without conflict
+            setImages((prev) => {
+              const withoutDefaults = prev.filter((img) => !img.startsWith("/products/") && !img.startsWith("/images/"));
+              return Array.from(new Set([...withoutDefaults, res]));
+            });
           }
         }
       };
@@ -168,7 +174,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     try {
       const cleanImages = images.filter((img, idx, arr) => arr.indexOf(img) === idx);
       const finalImages = cleanImages;
-      const finalVideo = video !== undefined ? video : product.video;
+      const finalVideo = video !== undefined ? video : "";
 
       // Save full media to IndexedDB (supports multi-megabyte videos without size limits)
       try {
@@ -299,12 +305,24 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                     <h3 className="text-xs font-bold text-neutral-700 uppercase">Media ({images.length + (video ? 1 : 0)})</h3>
                     <p className="text-[11px] text-neutral-400 mt-0.5">Upload photos and videos from device or delete old ones</p>
                   </div>
-                  <label
-                    htmlFor="product-media-file-input"
-                    className="text-xs text-[#005bd3] hover:underline font-semibold cursor-pointer"
-                  >
-                    + Upload Photo / Video
-                  </label>
+                  <div className="flex items-center gap-3">
+                    {images.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setImages([])}
+                        className="text-xs text-rose-600 hover:text-rose-700 font-semibold cursor-pointer hover:underline"
+                        title="Remove all photos so old images never conflict"
+                      >
+                        Remove All Photos
+                      </button>
+                    )}
+                    <label
+                      htmlFor="product-media-file-input"
+                      className="text-xs text-[#005bd3] hover:underline font-semibold cursor-pointer"
+                    >
+                      + Upload Photo / Video
+                    </label>
+                  </div>
                 </div>
 
                 {/* Hidden File Input for Device Photo & Video Upload */}

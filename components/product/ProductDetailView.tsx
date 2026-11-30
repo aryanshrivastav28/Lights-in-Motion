@@ -68,13 +68,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
           let updatedPrice = rel.basePriceInINR;
 
           if (ov) {
-            if (ov.images && ov.images.length > 0) updatedImages = ov.images;
+            if (ov.images !== undefined) updatedImages = ov.images;
             if (ov.video !== undefined) updatedVideo = ov.video;
             if (ov.title) updatedTitle = ov.title;
             if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
           }
           if (m) {
-            if (m.images && m.images.length > 0) updatedImages = m.images;
+            if (m.images !== undefined) updatedImages = m.images;
             if (m.video !== undefined) updatedVideo = m.video;
           }
           return {
@@ -93,7 +93,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       if (saved) {
         setCurrentProduct((prev) => ({
           ...prev,
-          ...(saved.images && saved.images.length > 0 ? { images: Array.from(new Set(saved.images)) } : {}),
+          ...(saved.images !== undefined ? { images: Array.from(new Set(saved.images)) } : {}),
           ...(saved.video !== undefined ? { video: saved.video } : {}),
         }));
       }
@@ -114,7 +114,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
           setCurrentProduct((prev) => ({
             ...prev,
             ...overrides[product.id],
-            images: Array.from(new Set(overrides[product.id].images || prev.images)),
+            images: Array.from(new Set(overrides[product.id].images !== undefined ? overrides[product.id].images : prev.images)),
           }));
         }
         applyRelatedSync(undefined, overrides);
@@ -132,7 +132,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
               setCurrentProduct((prev) => ({
                 ...prev,
                 ...data.overrides[product.id],
-                images: Array.from(new Set(data.overrides[product.id].images || prev.images)),
+                images: Array.from(new Set(data.overrides[product.id].images !== undefined ? data.overrides[product.id].images : prev.images)),
               }));
             }
           }
@@ -147,7 +147,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
           setCurrentProduct((prev) => ({
             ...prev,
             ...data.product,
-            images: Array.from(new Set(data.product.images || prev.images)),
+            images: Array.from(new Set(data.product.images !== undefined ? data.product.images : prev.images)),
           }));
         }
       })
@@ -159,7 +159,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
         setCurrentProduct((prev) => ({
           ...prev,
           ...e.detail,
-          images: Array.from(new Set(e.detail.images || prev.images)),
+          images: Array.from(new Set(e.detail.images !== undefined ? e.detail.images : prev.images)),
         }));
       }
       getAllMediaFromDB().then((mediaMap) => {
@@ -183,6 +183,13 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   const [activeMedia, setActiveMedia] = useState<"image" | "video">(
     product.video ? "video" : "image"
   );
+
+  // Keep activeMedia on video if no images are present
+  useEffect(() => {
+    if (uniqueImages.length === 0 && currentProduct.video) {
+      setActiveMedia("video");
+    }
+  }, [uniqueImages.length, currentProduct.video]);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
 
   // Accordion toggles

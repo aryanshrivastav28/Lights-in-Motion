@@ -102,7 +102,7 @@ export const ProductCollectionGrid: React.FC = () => {
         setDisplayProducts((prev) =>
           prev.map((p) => {
             const m = mediaMap[p.id] || mediaMap[p.slug];
-            const media = (m?.images && m.images.length > 0 ? m.images[0] : null) || m?.video;
+            const media = (m?.images !== undefined && m.images.length > 0 ? m.images[0] : null) || m?.video;
             if (media) {
               return { ...p, image: media };
             }
@@ -119,7 +119,7 @@ export const ProductCollectionGrid: React.FC = () => {
         setDisplayProducts((prev) =>
           prev.map((p) => {
             const ov = overrides[p.id] || overrides[p.slug];
-            const media = (ov?.images && ov.images.length > 0 ? ov.images[0] : null) || ov?.video;
+            const media = (ov?.images !== undefined && ov.images.length > 0 ? ov.images[0] : null) || ov?.video;
             if (media) {
               return { ...p, image: media };
             }
@@ -137,7 +137,7 @@ export const ProductCollectionGrid: React.FC = () => {
           setDisplayProducts((prev) =>
             prev.map((p) => {
               const ov = overrides[p.id] || overrides[p.slug];
-              const media = (ov?.images && ov.images.length > 0 ? ov.images[0] : null) || ov?.video;
+              const media = (ov?.images !== undefined && ov.images.length > 0 ? ov.images[0] : null) || ov?.video;
               if (media) {
                 return { ...p, image: media };
               }
@@ -168,11 +168,11 @@ export const ProductCollectionGrid: React.FC = () => {
               const ov = overrides[p.id] || overrides[p.slug];
               let updatedImg = p.image;
               if (ov) {
-                const ovMedia = (ov.images && ov.images.length > 0 ? ov.images[0] : null) || ov.video;
+                const ovMedia = (ov.images !== undefined && ov.images.length > 0 ? ov.images[0] : null) || ov.video;
                 if (ovMedia) updatedImg = ovMedia;
               }
               if (m) {
-                const mMedia = (m.images && m.images.length > 0 ? m.images[0] : null) || m.video;
+                const mMedia = (m.images !== undefined && m.images.length > 0 ? m.images[0] : null) || m.video;
                 if (mMedia) updatedImg = mMedia;
               }
               return { ...p, image: updatedImg };

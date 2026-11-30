@@ -85,13 +85,13 @@ export default function ShopifyAdminDashboard() {
           let updatedPrice = p.basePriceInINR;
 
           if (ov) {
-            if (ov.images && ov.images.length > 0) updatedImages = ov.images;
+            if (ov.images !== undefined) updatedImages = ov.images;
             if (ov.video !== undefined) updatedVideo = ov.video;
             if (ov.title) updatedTitle = ov.title;
             if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
           }
           if (m) {
-            if (m.images && m.images.length > 0) updatedImages = m.images;
+            if (m.images !== undefined) updatedImages = m.images;
             if (m.video !== undefined) updatedVideo = m.video;
           }
           return {
@@ -595,6 +595,22 @@ export default function ShopifyAdminDashboard() {
               </div>
             )}
 
+            {/* Anti-autofill trap for browser credential managers */}
+            <input
+              type="text"
+              name="prevent_autofill_email"
+              tabIndex={-1}
+              autoComplete="off"
+              style={{ position: 'absolute', opacity: 0, height: 0, width: 0, zIndex: -1 }}
+            />
+            <input
+              type="password"
+              name="prevent_autofill_pwd"
+              tabIndex={-1}
+              autoComplete="off"
+              style={{ position: 'absolute', opacity: 0, height: 0, width: 0, zIndex: -1 }}
+            />
+
             <div>
               <label className="block text-xs font-semibold text-neutral-300 uppercase tracking-wider mb-1.5">
                 Admin Email
@@ -603,15 +619,18 @@ export default function ShopifyAdminDashboard() {
                 type="text"
                 inputMode="email"
                 id="lim-admin-usr"
-                name="lim_admin_usr"
+                name="lim_admin_user_field"
                 required
                 value={loginEmail}
                 onChange={(e) => setLoginEmail(e.target.value)}
                 placeholder="Enter email address"
-                autoComplete="one-time-code"
+                autoComplete="off"
                 autoCorrect="off"
                 autoCapitalize="none"
                 spellCheck={false}
+                readOnly
+                onFocus={(e) => e.target.removeAttribute('readonly')}
+                onClick={(e) => (e.target as HTMLInputElement).removeAttribute('readonly')}
                 data-lpignore="true"
                 data-form-type="other"
                 className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
@@ -634,12 +653,15 @@ export default function ShopifyAdminDashboard() {
               <input
                 type={showPassword ? "text" : "password"}
                 id="lim-admin-pwd"
-                name="lim_admin_pwd"
+                name="lim_admin_pwd_field"
                 required
                 value={loginPassword}
                 onChange={(e) => setLoginPassword(e.target.value)}
                 placeholder="Enter password"
                 autoComplete="new-password"
+                readOnly
+                onFocus={(e) => e.target.removeAttribute('readonly')}
+                onClick={(e) => (e.target as HTMLInputElement).removeAttribute('readonly')}
                 data-lpignore="true"
                 data-form-type="other"
                 className="w-full bg-[#222] border border-white/10 rounded-xl px-4 py-3 text-sm text-white placeholder-neutral-500 outline-none focus:border-white/40 transition-colors"
@@ -2293,7 +2315,7 @@ export default function ShopifyAdminDashboard() {
               setCatalogProducts((prev) =>
                 prev.map((p) =>
                   p.id === updatedProduct.id || p.slug === updatedProduct.slug
-                    ? { ...p, ...updatedProduct, images: Array.from(new Set(updatedProduct.images || p.images)) }
+                    ? { ...p, ...updatedProduct, images: Array.from(new Set(updatedProduct.images !== undefined ? updatedProduct.images : p.images)) }
                     : p
                 )
               );

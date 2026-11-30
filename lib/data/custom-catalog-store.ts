@@ -2,7 +2,10 @@ import fs from "fs";
 import path from "path";
 import { DetailedProduct, PRODUCT_CATALOG } from "./product-catalog";
 
-const STORE_PATH = path.join(process.cwd(), "lib", "data", "custom-products.json");
+const STORE_PATH =
+  process.env.VERCEL || process.env.NODE_ENV === "production"
+    ? path.join("/tmp", "custom-products.json")
+    : path.join(process.cwd(), "lib", "data", "custom-products.json");
 
 // In-memory runtime cache for serverless execution
 let inMemoryOverrides: Record<string, Partial<DetailedProduct>> = {};

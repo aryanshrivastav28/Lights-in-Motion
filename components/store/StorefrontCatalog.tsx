@@ -34,13 +34,13 @@ export const StorefrontCatalog: React.FC = () => {
           let updatedPrice = p.basePriceInINR;
 
           if (ov) {
-            if (ov.images && ov.images.length > 0) updatedImages = ov.images;
+            if (ov.images !== undefined) updatedImages = ov.images;
             if (ov.video !== undefined) updatedVideo = ov.video;
             if (ov.title) updatedTitle = ov.title;
             if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
           }
           if (m) {
-            if (m.images && m.images.length > 0) updatedImages = m.images;
+            if (m.images !== undefined) updatedImages = m.images;
             if (m.video !== undefined) updatedVideo = m.video;
           }
           return {
