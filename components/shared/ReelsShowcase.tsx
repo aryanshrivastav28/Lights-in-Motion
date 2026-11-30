@@ -215,7 +215,7 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
               <div
                 key={reel.id}
                 onClick={() => openReelModal(index)}
-                className="relative flex-shrink-0 w-[300px] sm:w-[350px] md:w-[380px] lg:w-[410px] h-[540px] sm:h-[620px] md:h-[680px] rounded-3xl overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_12px_45px_rgba(0,0,0,0.12)] cursor-pointer group hover:border-black/30 hover:shadow-[0_20px_60px_rgba(0,0,0,0.18)] transition-all duration-300 transform hover:-translate-y-2 snap-start"
+                className="relative flex-shrink-0 w-[270px] xs:w-[290px] sm:w-[350px] md:w-[380px] lg:w-[410px] h-[480px] sm:h-[620px] md:h-[680px] rounded-2xl sm:rounded-3xl overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_12px_45px_rgba(0,0,0,0.12)] cursor-pointer group hover:border-black/30 hover:shadow-[0_20px_60px_rgba(0,0,0,0.18)] transition-all duration-300 transform hover:-translate-y-2 snap-start"
               >
                 {/* Background Video Loop Preview */}
                 <video

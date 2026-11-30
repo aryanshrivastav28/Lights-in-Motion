@@ -1,7 +1,7 @@
 "use client";
 
 import { AnimatePresence, motion } from "framer-motion";
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { cn } from "@/lib/utils/cn";
 import { SITE_IMAGES } from "@/lib/config/site-images";
 
@@ -20,9 +20,9 @@ export const HoverExpandGallery: React.FC<{
   className?: string;
 }> = ({ images = DEFAULT_GALLERY_IMAGES, className }) => {
   return (
-    <section className="w-full py-16 sm:py-24 bg-transparent text-black overflow-hidden select-none border-t border-black/10 font-sans">
-      <div className="max-w-7xl mx-auto px-6 mb-10 text-center">
-        <h2 className="text-4xl sm:text-6xl lg:text-7xl font-sans font-black tracking-tight text-black uppercase leading-[1.05]">
+    <section className="w-full py-14 sm:py-24 bg-transparent text-black overflow-hidden select-none border-t border-black/10 font-sans">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 mb-8 sm:mb-10 text-center">
+        <h2 className="text-3xl sm:text-6xl lg:text-7xl font-sans font-black tracking-tight text-black uppercase leading-[1.08] sm:leading-[1.05]">
           LIGHT IN MOTION<br />HARDWARE SHOWCASE
         </h2>
       </div>
@@ -42,6 +42,16 @@ export const HoverExpand_001 = ({
   className?: string;
 }) => {
   const [activeImage, setActiveImage] = useState<number>(0);
+  const [isMobile, setIsMobile] = useState<boolean>(false);
+
+  useEffect(() => {
+    const handleResize = () => {
+      setIsMobile(window.innerWidth < 640);
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, []);
 
   const handleKeyDown = (e: React.KeyboardEvent, index: number) => {
     if (e.key === "Enter" || e.key === " ") {
@@ -64,7 +74,7 @@ export const HoverExpand_001 = ({
         duration: 0.35,
         delay: 0.1,
       }}
-      className={cn("relative w-full max-w-7xl px-4 sm:px-6 font-sans", className)}
+      className={cn("relative w-full max-w-7xl px-3 sm:px-6 font-sans", className)}
     >
       <motion.div
         initial={{ opacity: 0 }}
@@ -75,7 +85,7 @@ export const HoverExpand_001 = ({
         <div
           role="tablist"
           aria-label="Light in Motion Hardware Modules"
-          className="flex w-full items-center justify-start sm:justify-center gap-3 overflow-x-auto py-6 px-2 no-scrollbar scroll-smooth"
+          className="flex w-full items-center justify-start sm:justify-center gap-2 sm:gap-3 overflow-x-auto py-4 sm:py-6 px-1 sm:px-2 no-scrollbar scroll-smooth"
         >
           {images.map((image, index) => {
             const isActive = activeImage === index;
@@ -89,15 +99,17 @@ export const HoverExpand_001 = ({
                 aria-label={image.title || image.alt}
                 layout
                 className={cn(
-                  "relative cursor-pointer overflow-hidden rounded-2xl border shrink-0 transform-gpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-white flex flex-col justify-between",
+                  "relative cursor-pointer overflow-hidden rounded-xl sm:rounded-2xl border shrink-0 transform-gpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-white flex flex-col justify-between",
                   isActive
                     ? "border-black/70 shadow-[0_10px_35px_rgba(0,0,0,0.12)] bg-white/90"
                     : "border-black/10 hover:border-black/30 bg-white/70"
                 )}
                 initial={{ width: "4.5rem", height: "30rem" }}
                 animate={{
-                  width: isActive ? "26rem" : "4.5rem",
-                  height: "30rem",
+                  width: isActive
+                    ? (isMobile ? "min(21rem, calc(100vw - 4.5rem))" : "26rem")
+                    : (isMobile ? "2.75rem" : "4.5rem"),
+                  height: isMobile ? "22rem" : "30rem",
                 }}
                 transition={{
                   type: "spring",
@@ -109,7 +121,7 @@ export const HoverExpand_001 = ({
                 onHoverStart={() => setActiveImage(index)}
                 onKeyDown={(e) => handleKeyDown(e, index)}
               >
-                {/* Full-Cover Edge-to-Edge Product Image (0 Black Edges) */}
+                {/* Full-Cover Edge-to-Edge Product Image */}
                 <div className="relative w-full h-full overflow-hidden bg-neutral-100 flex items-center justify-center">
                   <motion.img
                     src={image.src}
@@ -158,17 +170,17 @@ export const HoverExpand_001 = ({
                         stiffness: 320,
                         damping: 28,
                       }}
-                      className="absolute bottom-0 left-0 right-0 z-20 p-5 bg-white/95 backdrop-blur-md border-t border-black/10 pointer-events-none flex flex-col items-start justify-end shadow-lg"
+                      className="absolute bottom-0 left-0 right-0 z-20 p-3.5 sm:p-5 bg-white/95 backdrop-blur-md border-t border-black/10 pointer-events-none flex flex-col items-start justify-end shadow-lg"
                     >
-                      <span className="text-xs font-mono text-neutral-600 font-semibold tracking-widest uppercase">
+                      <span className="text-[10px] sm:text-xs font-mono text-neutral-600 font-semibold tracking-widest uppercase">
                         {image.code}
                       </span>
                       {image.title && (
-                        <h3 className="text-xl font-sans font-extrabold text-black mt-0.5 tracking-tight">
+                        <h3 className="text-base sm:text-xl font-sans font-extrabold text-black mt-0.5 tracking-tight line-clamp-1 sm:line-clamp-none">
                           {image.title}
                         </h3>
                       )}
-                      <p className="text-sm sm:text-base font-sans text-neutral-700 mt-1 leading-relaxed line-clamp-2 font-normal tracking-wide">
+                      <p className="text-xs sm:text-sm md:text-base font-sans text-neutral-700 mt-1 leading-snug sm:leading-relaxed line-clamp-2 font-normal tracking-normal break-words w-full">
                         {image.alt}
                       </p>
                     </motion.div>
@@ -178,7 +190,7 @@ export const HoverExpand_001 = ({
                 {/* Inactive Vertical Label */}
                 {!isActive && (
                   <div className="absolute inset-0 z-10 flex items-center justify-center p-2 pointer-events-none">
-                    <span className="text-[10px] font-mono tracking-widest text-neutral-600 uppercase rotate-[-90deg] whitespace-nowrap font-bold">
+                    <span className="text-[9px] sm:text-[10px] font-mono tracking-widest text-neutral-600 uppercase rotate-[-90deg] whitespace-nowrap font-bold">
                       {image.code}
                     </span>
                   </div>
@@ -186,6 +198,22 @@ export const HoverExpand_001 = ({
               </motion.div>
             );
           })}
+        </div>
+
+        {/* Mobile Navigation Dots Indicator */}
+        <div className="flex sm:hidden items-center justify-center gap-1.5 mt-2">
+          {images.map((_, i) => (
+            <button
+              key={i}
+              type="button"
+              onClick={() => setActiveImage(i)}
+              aria-label={`View module ${i + 1}`}
+              className={cn(
+                "h-1.5 rounded-full transition-all duration-300",
+                activeImage === i ? "w-6 bg-black" : "w-1.5 bg-neutral-300"
+              )}
+            />
+          ))}
         </div>
       </motion.div>
     </motion.div>

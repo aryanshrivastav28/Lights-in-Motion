@@ -108,15 +108,15 @@ export const ProductCollectionGrid: React.FC = () => {
     <section className="relative w-full bg-transparent py-16 sm:py-24 px-4 sm:px-6 md:px-10 text-black font-sans select-none border-t border-black/10">
       
       {/* Top Filter Category Tabs */}
-      <div className="flex justify-center mb-12 sm:mb-16">
-        <div className="bg-white/80 backdrop-blur-md p-1.5 rounded-full shadow-[0_4px_24px_rgba(0,0,0,0.06)] border border-black/10 inline-flex items-center gap-1 sm:gap-2">
+      <div className="flex justify-center mb-8 sm:mb-16 w-full overflow-x-auto no-scrollbar px-2">
+        <div className="bg-white/80 backdrop-blur-md p-1 sm:p-1.5 rounded-full shadow-[0_4px_24px_rgba(0,0,0,0.06)] border border-black/10 inline-flex items-center gap-1 sm:gap-2 shrink-0">
           {tabs.map((tab) => {
             const isActive = activeTab === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-5 sm:px-8 py-2.5 sm:py-3 rounded-full font-bold text-xs sm:text-sm tracking-wide transition-all duration-200 cursor-pointer ${
+                className={`px-4 sm:px-8 py-2 sm:py-3 rounded-full font-bold text-xs sm:text-sm tracking-wide transition-all duration-200 cursor-pointer whitespace-nowrap ${
                   isActive
                     ? "bg-black text-white shadow-[0_4px_12px_rgba(0,0,0,0.2)] scale-100"
                     : "text-neutral-600 hover:text-black hover:bg-black/5"
@@ -130,16 +130,16 @@ export const ProductCollectionGrid: React.FC = () => {
       </div>
 
       {/* 4 Products In One Line Responsive Grid */}
-      <div className="max-w-[1400px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="max-w-[1400px] mx-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 sm:gap-6">
         {filteredProducts.map((product) => (
           <div
             key={product.id}
-            className="bg-white/85 backdrop-blur-xs rounded-2xl p-4 sm:p-5 border border-black/10 shadow-[0_4px_24px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/25 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group"
+            className="bg-white/85 backdrop-blur-xs rounded-2xl p-3.5 sm:p-5 border border-black/10 shadow-[0_4px_24px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/25 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group"
           >
             {/* Top Badges Header */}
-            <div className="flex items-start justify-between relative z-10 min-h-[28px]">
+            <div className="flex items-start justify-between relative z-10 min-h-[24px] sm:min-h-[28px]">
               <span
-                className="text-white font-black text-[10px] sm:text-[11px] uppercase tracking-wider px-3 py-1 rounded-r-md rounded-tl-md shadow-xs font-sans bg-black"
+                className="text-white font-black text-[10px] sm:text-[11px] uppercase tracking-wider px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-r-md rounded-tl-md shadow-xs font-sans bg-black"
               >
                 {t(product.badgeKey)}
               </span>
@@ -148,7 +148,7 @@ export const ProductCollectionGrid: React.FC = () => {
             {/* Product Image Stage */}
             <Link
               href={`/products/${product.slug}`}
-              className="relative w-full aspect-[3/4] my-3.5 overflow-hidden rounded-xl bg-neutral-100 border border-black/5 shadow-inner block"
+              className="relative w-full aspect-[4/3] sm:aspect-[3/4] my-2.5 sm:my-3.5 overflow-hidden rounded-xl bg-neutral-100 border border-black/5 shadow-inner block"
             >
               <Image
                 src={product.image}
@@ -160,7 +160,7 @@ export const ProductCollectionGrid: React.FC = () => {
             </Link>
 
             {/* Deal Banner */}
-            <div className="bg-neutral-100 text-neutral-800 border border-black/10 text-xs font-semibold py-1.5 px-3 rounded-lg flex items-center justify-center gap-1.5 mb-3 text-center">
+            <div className="bg-neutral-100 text-neutral-800 border border-black/10 text-[11px] sm:text-xs font-semibold py-1 sm:py-1.5 px-2.5 sm:px-3 rounded-lg flex items-center justify-center gap-1.5 mb-2.5 sm:mb-3 text-center">
               <svg
                 className="w-3.5 h-3.5 shrink-0 text-neutral-700"
                 fill="none"
@@ -178,16 +178,16 @@ export const ProductCollectionGrid: React.FC = () => {
             </div>
 
             {/* Title & Price Information */}
-            <div className="space-y-2 mt-1 flex-1 flex flex-col justify-between">
+            <div className="space-y-1.5 sm:space-y-2 mt-1 flex-1 flex flex-col justify-between">
               <Link href={`/products/${product.slug}`} className="block">
-                <h3 className="text-black font-extrabold text-sm sm:text-base leading-snug line-clamp-2 min-h-[2.6rem] group-hover:text-neutral-700 transition-colors">
+                <h3 className="text-black font-extrabold text-sm sm:text-base leading-snug line-clamp-2 min-h-[2.4rem] sm:min-h-[2.6rem] group-hover:text-neutral-700 transition-colors">
                   {t(product.titleKey)}
                 </h3>
               </Link>
 
               {/* Price Row dynamically formatted according to selected currency */}
-              <div className="flex items-baseline gap-2 pt-1">
-                <span className="text-black font-black text-lg sm:text-xl tracking-tight">
+              <div className="flex items-baseline gap-2 pt-0.5 sm:pt-1">
+                <span className="text-black font-black text-base sm:text-xl tracking-tight">
                   {formatPrice(product.price)}
                 </span>
                 {product.compareAtPrice && (
@@ -201,7 +201,7 @@ export const ProductCollectionGrid: React.FC = () => {
             {/* CTA Button */}
             <Link
               href={`/products/${product.slug}`}
-              className="bg-black hover:bg-neutral-800 text-white font-bold text-sm sm:text-base py-3 px-4 rounded-xl w-full flex items-center justify-center gap-2 mt-4 transition-colors duration-200 shadow-md group/btn"
+              className="bg-black hover:bg-neutral-800 text-white font-bold text-xs sm:text-base py-2.5 sm:py-3 px-3.5 sm:px-4 rounded-xl w-full flex items-center justify-center gap-2 mt-3 sm:mt-4 transition-colors duration-200 shadow-md group/btn"
             >
               <span>{t("shopNow")}</span>
               <svg

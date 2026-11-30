@@ -35,8 +35,8 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
   return (
     <div className="relative w-full h-full min-h-[100svh] bg-transparent text-black select-none overflow-hidden flex flex-col items-center justify-center">
       {/* Main Logo Container */}
-      <div className="relative z-10 flex items-center justify-center w-full px-4 text-center">
-        <div className="inline-flex items-center justify-center max-w-full py-3">
+      <div className="relative z-10 flex items-center justify-center w-full px-2 sm:px-4 text-center">
+        <div className="inline-flex items-center justify-center max-w-full py-2 sm:py-3">
           {/* Animated Letter 'L' */}
           <motion.span
             layout
@@ -46,7 +46,7 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
               damping: 16,
               mass: 1.5,
             }}
-            className="text-6xl sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black shrink-0 font-sans transform-gpu antialiased"
+            className="text-[7.2vw] xs:text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black shrink-0 font-sans transform-gpu antialiased"
           >
             L
           </motion.span>
@@ -63,7 +63,7 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
               ease: [0.16, 1, 0.3, 1], // Smooth cubic ease
               opacity: { duration: isRevealed ? 1.4 : 0.8, delay: isRevealed ? 0.2 : 0 },
             }}
-            className="overflow-hidden flex items-center whitespace-nowrap shrink-0 py-3"
+            className="overflow-hidden flex items-center whitespace-nowrap shrink-0 py-2 sm:py-3"
           >
             <motion.span
               initial={{ x: -40, opacity: 0 }}
@@ -76,12 +76,26 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
                 ease: [0.16, 1, 0.3, 1],
                 delay: isRevealed ? 0.15 : 0,
               }}
-              className="text-6xl sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black font-sans transform-gpu antialiased"
+              className="text-[7.2vw] xs:text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black font-sans transform-gpu antialiased"
             >
               IGHTINMOTION
             </motion.span>
           </motion.div>
         </div>
+      </div>
+
+      {/* Subtle Mobile & Desktop Scroll Hint */}
+      <div className="absolute bottom-6 sm:bottom-10 z-10 flex flex-col items-center gap-1 opacity-50 hover:opacity-90 transition-opacity pointer-events-none">
+        <span className="text-[9px] sm:text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-600">
+          Scroll to explore
+        </span>
+        <motion.span
+          animate={{ y: [0, 4, 0] }}
+          transition={{ repeat: Infinity, duration: 1.8, ease: "easeInOut" }}
+          className="text-xs text-neutral-500"
+        >
+          ↓
+        </motion.span>
       </div>
     </div>
   );

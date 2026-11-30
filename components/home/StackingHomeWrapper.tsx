@@ -25,8 +25,8 @@ export const StackingHomeWrapper: React.FC = () => {
   return (
     <div id="homepage-canvas" className="w-full min-h-screen bg-transparent text-black select-none">
       
-      {/* 200vh Stacking Track for Page 1 & Page 2 Overlap Animation */}
-      <div ref={heroTrackRef} className="relative w-full h-[200vh]">
+      {/* Stacking Track for Page 1 & Page 2 Overlap Animation */}
+      <div ref={heroTrackRef} className="relative w-full h-[160vh] sm:h-[200vh]">
         
         {/* Sticky Page 1 (Hero) - Remains Pinned at Top */}
         <div className="sticky top-0 w-full h-screen z-10 overflow-hidden">
@@ -41,8 +41,8 @@ export const StackingHomeWrapper: React.FC = () => {
           </motion.div>
         </div>
 
-        {/* Page 2 (Gallery) - Positioned at 100vh so it glides OVER Page 1 on scroll */}
-        <div className="absolute top-[100vh] left-0 right-0 z-20 w-full min-h-screen bg-white/60 backdrop-blur-md shadow-[0_-20px_50px_rgba(0,0,0,0.06)] rounded-t-[36px] sm:rounded-t-[48px] border-t border-black/10 overflow-hidden">
+        {/* Page 2 (Gallery) - Glides OVER Page 1 on scroll */}
+        <div className="absolute top-[85vh] sm:top-[100vh] left-0 right-0 z-20 w-full min-h-screen bg-white/60 backdrop-blur-md shadow-[0_-20px_50px_rgba(0,0,0,0.06)] rounded-t-[36px] sm:rounded-t-[48px] border-t border-black/10 overflow-hidden">
           <HoverExpandGallery />
         </div>
       </div>
