@@ -13,6 +13,53 @@ import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
 type AdminTab = "home" | "orders" | "products" | "customers" | "growth" | "analytics" | "live-view" | "discounts";
 
 export default function ShopifyAdminDashboard() {
+  // Admin Authentication State
+  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [loginError, setLoginError] = useState<string | null>(null);
+  const [showPassword, setShowPassword] = useState(false);
+
+  useEffect(() => {
+    try {
+      const stored = localStorage.getItem("lim_admin_auth_v1");
+      if (stored === "authenticated") {
+        setIsAuthenticated(true);
+      }
+    } catch {}
+    setAuthChecking(false);
+  }, []);
+
+  const handleLoginSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanEmail = loginEmail.trim().toLowerCase();
+    const cleanPass = loginPassword.trim();
+
+    // Allowed email: abhaykushwaha2549@gmail.com (also accept typo abhaykushwaha2549@gmail.coma)
+    const validEmails = ["abhaykushwaha2549@gmail.com", "abhaykushwaha2549@gmail.coma"];
+    const validPassword = "Ab#ay2549";
+
+    if (validEmails.includes(cleanEmail) && cleanPass === validPassword) {
+      setLoginError(null);
+      setIsAuthenticated(true);
+      try {
+        localStorage.setItem("lim_admin_auth_v1", "authenticated");
+      } catch {}
+    } else {
+      setLoginError("Invalid email or password. Access restricted to authorized admin only.");
+    }
+  };
+
+  const handleLogout = () => {
+    try {
+      localStorage.removeItem("lim_admin_auth_v1");
+    } catch {}
+    setIsAuthenticated(false);
+    setLoginEmail("");
+    setLoginPassword("");
+  };
+
   const [activeTab, setActiveTab] = useState<AdminTab>("home");
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -636,6 +683,16 @@ export default function ShopifyAdminDashboard() {
             </span>
             <span className="text-[10px] text-neutral-400">↗</span>
           </Link>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg hover:bg-red-500/10 text-neutral-400 hover:text-red-400 transition-colors cursor-pointer text-left"
+          >
+            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
+            </svg>
+            <span>Sign Out</span>
+          </button>
           <div className="px-3 py-1.5 text-[10px] font-mono text-neutral-500">
             v2.4 Shopify Connected
           </div>
@@ -1990,7 +2047,13 @@ export default function ShopifyAdminDashboard() {
           orders={orders}
           isOpen={!!editingProduct}
           onClose={() => setEditingProduct(null)}
-          onSave={() => {
+          onSave={(updatedProduct: any) => {
+            if (updatedProduct && PRODUCT_CATALOG[updatedProduct.id]) {
+              PRODUCT_CATALOG[updatedProduct.id] = {
+                ...PRODUCT_CATALOG[updatedProduct.id],
+                ...updatedProduct,
+              };
+            }
             setEditingProduct(null);
             fetchOrders();
           }}

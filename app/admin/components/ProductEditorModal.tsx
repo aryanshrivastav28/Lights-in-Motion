@@ -26,6 +26,43 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [vendor, setVendor] = useState("LightInMotion");
   const [productType, setProductType] = useState<any>(product.category || "Monitor Backlight");
   const [tags, setTags] = useState("RGB lighting, ambient sync, gaming, desk lighting");
+  const [images, setImages] = useState<string[]>(product.images || []);
+
+  // Upload image files directly from device
+  const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    Array.from(files).forEach((file) => {
+      if (!file.type.startsWith("image/")) {
+        alert("Please select valid image files.");
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        if (event.target?.result) {
+          setImages((prev) => [...prev, event.target!.result as string]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
+
+    e.target.value = "";
+  };
+
+  // Delete image
+  const handleDeleteImage = (indexToDelete: number) => {
+    setImages((prev) => prev.filter((_, idx) => idx !== indexToDelete));
+  };
+
+  // Set as primary image
+  const handleSetPrimary = (indexToPrimary: number) => {
+    setImages((prev) => {
+      const copy = [...prev];
+      const [item] = copy.splice(indexToPrimary, 1);
+      return [item, ...copy];
+    });
+  };
 
   // Dynamic variants state from product catalog
   const [variants, setVariants] = useState(
@@ -81,6 +118,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
         ...product,
         title,
         introduction: description,
+        images: images.length > 0 ? images : product.images,
         variants: variants.map((v) => ({
           id: v.id,
           name: v.name,
@@ -176,33 +214,76 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                 </div>
               </div>
 
-              {/* Media Gallery Card matching Screenshot 6 */}
+              {/* Media Gallery Card with Delete & Device Upload */}
               <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xs space-y-4">
                 <div className="flex items-center justify-between">
-                  <h3 className="text-xs font-bold text-neutral-700 uppercase">Media</h3>
-                  <span className="text-xs text-neutral-500 font-medium">Add images or videos</span>
+                  <div>
+                    <h3 className="text-xs font-bold text-neutral-700 uppercase">Media ({images.length})</h3>
+                    <p className="text-[11px] text-neutral-400 mt-0.5">Upload photos from device or delete old ones</p>
+                  </div>
+                  <label
+                    htmlFor="product-media-file-input"
+                    className="text-xs text-[#005bd3] hover:underline font-semibold cursor-pointer"
+                  >
+                    + Upload from device
+                  </label>
                 </div>
 
+                {/* Hidden File Input for Device Image Upload */}
+                <input
+                  type="file"
+                  id="product-media-file-input"
+                  accept="image/*"
+                  multiple
+                  onChange={handleImageUpload}
+                  className="hidden"
+                />
+
                 <div className="flex items-center gap-3 overflow-x-auto pb-2">
-                  {product.images.map((img, i) => (
+                  {images.map((img, i) => (
                     <div
                       key={i}
                       className="relative w-28 h-28 rounded-xl overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 group shadow-xs"
                     >
-                      <Image src={img} alt="Product media" fill className="object-cover" />
-                      {i === 0 && (
-                        <span className="absolute bottom-1.5 left-1.5 bg-black/80 text-white text-[9px] font-bold px-1.5 py-0.5 rounded">
+                      <Image src={img} alt={`Product media ${i + 1}`} fill className="object-cover" />
+
+                      {/* Delete Old Image Button */}
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteImage(i)}
+                        className="absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-red-600 hover:bg-red-700 text-white flex items-center justify-center text-xs font-bold shadow-md cursor-pointer transition-transform hover:scale-110 z-10"
+                        title="Delete this image"
+                        aria-label="Delete image"
+                      >
+                        ✕
+                      </button>
+
+                      {/* Primary Badge or Make Primary Action */}
+                      {i === 0 ? (
+                        <span className="absolute bottom-1.5 left-1.5 bg-black/85 text-white text-[9px] font-bold px-1.5 py-0.5 rounded shadow-xs">
                           Primary
                         </span>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => handleSetPrimary(i)}
+                          className="absolute bottom-1.5 left-1.5 bg-black/70 hover:bg-black text-white text-[8px] font-semibold px-1.5 py-0.5 rounded opacity-0 group-hover:opacity-100 transition-opacity cursor-pointer shadow-xs"
+                        >
+                          Make Primary
+                        </button>
                       )}
                     </div>
                   ))}
 
-                  {/* Add Media Placeholder */}
-                  <div className="w-28 h-28 rounded-xl border-2 border-dashed border-neutral-300 hover:border-black flex flex-col items-center justify-center text-neutral-400 hover:text-black cursor-pointer transition-colors shrink-0">
-                    <span className="text-xl">+</span>
+                  {/* Add Media Upload Trigger */}
+                  <label
+                    htmlFor="product-media-file-input"
+                    className="w-28 h-28 rounded-xl border-2 border-dashed border-neutral-300 hover:border-black flex flex-col items-center justify-center text-neutral-400 hover:text-black cursor-pointer transition-colors shrink-0 bg-neutral-50/70 hover:bg-neutral-100"
+                  >
+                    <span className="text-xl font-bold">+</span>
                     <span className="text-[10px] font-bold mt-1">Upload</span>
-                  </div>
+                    <span className="text-[8px] text-neutral-400 mt-0.5">From Device</span>
+                  </label>
                 </div>
               </div>
 
