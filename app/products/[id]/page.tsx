@@ -16,7 +16,11 @@ interface ProductPageProps {
 
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const { id } = await params;
-  const product = getMergedProduct(id) || PRODUCT_CATALOG[id] || PRODUCT_CATALOG[id.toLowerCase()] || PRODUCT_CATALOG["cloudlights"];
+  const product =
+    (await getMergedProduct(id)) ||
+    PRODUCT_CATALOG[id] ||
+    PRODUCT_CATALOG[id.toLowerCase()] ||
+    PRODUCT_CATALOG["cloudlights"];
 
   return {
     title: `${product.title} | LIGHTINMOTION`,
@@ -26,7 +30,11 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 
 export default async function ProductPage({ params }: ProductPageProps) {
   const { id } = await params;
-  const product = getMergedProduct(id) || PRODUCT_CATALOG[id] || PRODUCT_CATALOG[id.toLowerCase()] || PRODUCT_CATALOG["cloudlights"];
+  const product =
+    (await getMergedProduct(id)) ||
+    PRODUCT_CATALOG[id] ||
+    PRODUCT_CATALOG[id.toLowerCase()] ||
+    PRODUCT_CATALOG["cloudlights"];
 
   if (!product) {
     notFound();

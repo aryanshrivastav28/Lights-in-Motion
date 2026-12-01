@@ -4,6 +4,11 @@ import React, { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
+import {
+  fetchSyncedCatalog,
+  resolveClientCanonicalId,
+  subscribeCatalogUpdates,
+} from "@/lib/utils/catalog-sync";
 
 export interface ReelItem {
   id: string;
@@ -66,18 +71,49 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
   const carouselRef = useRef<HTMLDivElement>(null);
   const modalVideoRef = useRef<HTMLVideoElement>(null);
 
-  // Fetch dynamically from /api/reels so whatever videos user saves into public/reels/ appear automatically!
+  // Fetch dynamically from /api/reels and sync linked product titles/images from catalog!
   useEffect(() => {
-    fetch("/api/reels")
-      .then((res) => res.json())
-      .then((data) => {
+    let mounted = true;
+    const syncReelsAndCatalog = async () => {
+      let baseReels = INITIAL_REELS;
+      try {
+        const res = await fetch("/api/reels", { cache: "no-store" });
+        const data = await res.json();
         if (data.success && Array.isArray(data.reels) && data.reels.length > 0) {
-          setReels(data.reels);
+          baseReels = data.reels;
         }
-      })
-      .catch(() => {
+      } catch {
         // Fallback to INITIAL_REELS
-      });
+      }
+
+      try {
+        const { products } = await fetchSyncedCatalog();
+        const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
+        baseReels = baseReels.map((r) => {
+          const live = byId.get(resolveClientCanonicalId(r.productSlug));
+          if (!live) return r;
+          const cleanImgs = (live.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+          return {
+            ...r,
+            productTitle: live.title || r.productTitle,
+            productImage: cleanImgs[0] || r.productImage,
+          };
+        });
+      } catch {}
+
+      if (mounted) {
+        setReels(baseReels);
+      }
+    };
+
+    syncReelsAndCatalog();
+    const unsub = subscribeCatalogUpdates(() => {
+      syncReelsAndCatalog();
+    });
+    return () => {
+      mounted = false;
+      unsub();
+    };
   }, []);
 
   // Scroll left/right buttons for horizontal carousel
@@ -414,9 +450,13 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative w-10 h-10 rounded-xl overflow-hidden shrink-0 border border-white/20 bg-neutral-900">
                     <Image
-                      src={activeReel.productImage}
+                      src={activeReel.productImage || "/logo.png"}
                       alt={activeReel.productTitle}
                       fill
+                      unoptimized={
+                        activeReel.productImage?.startsWith("data:") ||
+                        activeReel.productImage?.startsWith("http")
+                      }
                       className="object-cover"
                     />
                   </div>

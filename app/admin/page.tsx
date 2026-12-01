@@ -4,14 +4,52 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { StoreOrder } from "@/lib/data/orders-store";
-import { PRODUCT_CATALOG } from "@/lib/data/product-catalog";
+import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 import { GrowthView } from "@/app/admin/components/GrowthView";
 import { LiveView } from "@/app/admin/components/LiveView";
 import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
-import { saveMediaToDB, getAllMediaFromDB } from "@/lib/utils/media-db";
+import { saveMediaToDB } from "@/lib/utils/media-db";
+import {
+  broadcastCatalogUpdate,
+  fetchSyncedCatalog,
+  getBaseUniqueProducts,
+  removeProductEverywhere,
+  resolveClientCanonicalId,
+  subscribeCatalogUpdates,
+} from "@/lib/utils/catalog-sync";
 
-type AdminTab = "home" | "orders" | "products" | "customers" | "growth" | "analytics" | "live-view" | "discounts";
+type AdminTab =
+  | "home"
+  | "orders"
+  | "drafts"
+  | "abandoned"
+  | "products"
+  | "customers"
+  | "growth"
+  | "analytics"
+  | "content"
+  | "markets"
+  | "live-view"
+  | "discounts";
+
+function KpiSparkline({ active }: { active: boolean }) {
+  return (
+    <svg className="w-12 h-5 shrink-0" viewBox="0 0 64 24" fill="none">
+      <path
+        d={
+          active
+            ? "M2 18 C12 18, 18 6, 26 6 C34 6, 38 15, 48 15 C54 15, 58 10, 62 12"
+            : "M2 16 L62 16"
+        }
+        stroke={active ? "#38bdf8" : "#cbd5e1"}
+        strokeWidth="1.75"
+        strokeLinecap="round"
+        strokeDasharray={active ? undefined : "2 3"}
+      />
+    </svg>
+  );
+}
 
 export default function ShopifyAdminDashboard() {
   // Admin Authentication State
@@ -61,101 +99,57 @@ export default function ShopifyAdminDashboard() {
     setLoginPassword("");
   };
 
-  const [activeTab, setActiveTab] = useState<AdminTab>("home");
+  const [activeTab, setActiveTab] = useState<AdminTab>("orders");
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
+  const [syncStatus, setSyncStatus] = useState<{
+    databaseConnected: boolean;
+    databaseProvider: string;
+    databaseError?: string;
+    mediaStorageConfigured: boolean;
+    mediaProvider: string;
+  } | null>(null);
+  const [saveToast, setSaveToast] = useState<string | null>(null);
 
-  // Dynamic products list for Products Tab (synced with IndexedDB, localStorage, and /api/products)
-  const [catalogProducts, setCatalogProducts] = useState(() =>
-    Object.values(PRODUCT_CATALOG).filter(
-      (product, index, self) => self.findIndex((p) => p.id === product.id) === index
-    )
+  // Dynamic products list for Products Tab (synced across API, localStorage, and IndexedDB)
+  const [catalogProducts, setCatalogProducts] = useState<DetailedProduct[]>(() =>
+    getBaseUniqueProducts()
   );
 
   useEffect(() => {
-    const syncAdminCatalog = (mediaMap?: Record<string, any>, overrides?: Record<string, any>) => {
-      setCatalogProducts((prev) =>
-        prev.map((p) => {
-          const m = mediaMap?.[p.id] || mediaMap?.[p.slug];
-          const ov = overrides?.[p.id] || overrides?.[p.slug];
-          let updatedImages = p.images;
-          let updatedVideo = p.video;
-          let updatedTitle = p.title;
-          let updatedPrice = p.basePriceInINR;
-
-          if (ov) {
-            if (ov.images !== undefined) updatedImages = ov.images;
-            if (ov.video !== undefined) updatedVideo = ov.video;
-            if (ov.title) updatedTitle = ov.title;
-            if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
-          }
-          if (m) {
-            if (m.images !== undefined) updatedImages = m.images;
-            if (m.video !== undefined) updatedVideo = m.video;
-          }
-          return {
-            ...p,
-            title: updatedTitle,
-            basePriceInINR: updatedPrice,
-            images: Array.from(new Set(updatedImages || [])),
-            video: updatedVideo,
-          };
-        })
-      );
+    let mounted = true;
+    const syncAdmin = async () => {
+      const { products } = await fetchSyncedCatalog();
+      if (mounted) {
+        setCatalogProducts(products);
+      }
     };
 
-    getAllMediaFromDB().then((mediaMap) => {
-      if (mediaMap && Object.keys(mediaMap).length > 0) {
-        syncAdminCatalog(mediaMap);
-      }
-    }).catch(() => {});
-
-    try {
-      const stored = localStorage.getItem("lim_catalog_overrides_v1");
-      if (stored) {
-        const overrides = JSON.parse(stored);
-        syncAdminCatalog(undefined, overrides);
-      }
-    } catch {}
-
-    fetch("/api/products")
+    syncAdmin();
+    fetch("/api/sync-status", { cache: "no-store" })
       .then((r) => r.json())
-      .then((data) => {
-        if (data?.success && data?.overrides) {
-          syncAdminCatalog(undefined, data.overrides);
+      .then((d) => {
+        if (mounted && d?.success) {
+          setSyncStatus(d);
         }
       })
       .catch(() => {});
 
-    const handleUpdate = (e: any) => {
-      if (e.detail?.id) {
-        const d = e.detail;
-        setCatalogProducts((prev) =>
-          prev.map((p) =>
-            p.id === d.id || p.slug === d.slug
-              ? { ...p, ...d, images: Array.from(new Set(d.images || p.images)) }
-              : p
-          )
-        );
-      }
-      getAllMediaFromDB().then((mediaMap) => {
-        try {
-          const stored = localStorage.getItem("lim_catalog_overrides_v1");
-          const overrides = stored ? JSON.parse(stored) : {};
-          syncAdminCatalog(mediaMap, overrides);
-        } catch {
-          syncAdminCatalog(mediaMap);
-        }
-      }).catch(() => {});
+    const unsubscribe = subscribeCatalogUpdates(() => {
+      syncAdmin();
+    });
+
+    return () => {
+      mounted = false;
+      unsubscribe();
     };
-    window.addEventListener("lim_catalog_updated", handleUpdate);
-    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
   }, []);
 
   // Settings & Product Editor Modals State
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [editingProduct, setEditingProduct] = useState<any | null>(null);
+  const [editingProduct, setEditingProduct] = useState<DetailedProduct | null>(null);
+  const [isCreatingProduct, setIsCreatingProduct] = useState(false);
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
@@ -687,277 +681,367 @@ export default function ShopifyAdminDashboard() {
   }
 
   return (
-    <div className="flex min-h-screen bg-[#f1f1f1] text-[#202223] font-sans antialiased">
-      {/* 1. Left Shopify Sidebar */}
-      <aside className="w-60 bg-[#1a1a1a] text-[#b5b5b5] flex flex-col shrink-0 select-none border-r border-black/20">
-        {/* Top Brand Header */}
-        <div className="h-14 px-4 flex items-center justify-between border-b border-white/10">
-          <Link href="/admin" className="flex items-center gap-2.5">
-            {/* Website Brand Logo matching reference */}
-            <div className="relative w-8 h-8 rounded-lg bg-black/80 border border-white/20 overflow-hidden flex items-center justify-center shadow-xs shrink-0">
-              <Image
-                src="/logo.png"
-                alt="Light in Motion Logo"
-                fill
-                className="object-contain p-1"
-                priority
-              />
-            </div>
-            <div className="flex flex-col">
-              <span className="text-xs font-black text-white uppercase tracking-wider">LIGHTINMOTION</span>
-              <span className="text-[10px] text-neutral-400 font-medium">Store Admin</span>
-            </div>
-          </Link>
-          <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" title="Connected to Store" />
-        </div>
+    <div className="flex flex-col h-screen bg-[#1a1a1a] text-[#202223] font-sans antialiased overflow-hidden">
+      {/* 0. Top Shopify Global Dark Header Bar matching exact reference */}
+      <header className="h-12 bg-[#1a1a1a] px-4 flex items-center justify-between shrink-0 select-none">
+        {/* Left Brand Mark */}
+        <Link href="/admin" className="flex items-center gap-2">
+          <div className="w-7 h-7 rounded-lg bg-[#95bf47] flex items-center justify-center shadow-xs shrink-0">
+            <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24">
+              <path d="M18.6 7.4L17 4.2A1 1 0 0016.1 3.6H7.9a1 1 0 00-.9.6L5.4 7.4A1 1 0 006 8.8h12a1 1 0 00.6-1.4zM5 10v9a2 2 0 002 2h10a2 2 0 002-2v-9H5zm7 6a2.5 2.5 0 01-2.5-2.5.75.75 0 011.5 0 1 1 0 102 0 .75.75 0 011.5 0A2.5 2.5 0 0112 16z" />
+            </svg>
+          </div>
+          <span className="text-[12px] font-semibold text-white tracking-wide hidden sm:inline">
+            LIGHTINMOTION
+          </span>
+        </Link>
 
-        {/* Search Bar */}
-        <div className="p-3">
-          <div className="relative">
-            <input
-              type="text"
-              placeholder="Search (Ctrl+K)"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full bg-[#2b2b2b] text-white placeholder-neutral-400 text-xs rounded-lg pl-8 pr-3 py-2 border border-white/10 outline-none focus:border-neutral-400"
-            />
-            <svg className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+        {/* Center Search Input Pill */}
+        <div className="flex-1 max-w-[540px] mx-4">
+          <div className="relative flex items-center bg-[#303030] border border-[#424242] rounded-lg px-2.5 py-1 focus-within:border-[#666]">
+            <svg className="w-3.5 h-3.5 text-[#a3a3a3] mr-2 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <circle cx="11" cy="11" r="8" strokeWidth={2} />
               <line x1="21" y1="21" x2="16.65" y2="16.65" strokeWidth={2} />
             </svg>
+            <input
+              type="text"
+              placeholder="Search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              className="w-full bg-transparent text-[#e3e3e3] placeholder-[#a3a3a3] text-[12px] outline-none"
+            />
+            <span className="text-[10px] text-[#a3a3a3] bg-[#242424] border border-[#3d3d3d] px-1.5 py-0.5 rounded font-mono shrink-0 ml-2">
+              Ctrl K
+            </span>
           </div>
         </div>
 
-        {/* Navigation Menu */}
-        <nav className="flex-1 px-2 space-y-1 text-xs font-semibold overflow-y-auto">
-          {/* Home Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("home")}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "home" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
+        {/* Right Cloud Sync & Quick Store Indicator */}
+        <div className="flex items-center gap-2.5 text-[11px]">
+          <div
+            className={`hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full border ${
+              syncStatus?.databaseConnected
+                ? "bg-emerald-950/50 border-emerald-500/30 text-emerald-300"
+                : "bg-amber-950/50 border-amber-500/30 text-amber-300"
             }`}
+            title={
+              syncStatus?.databaseConnected
+                ? `Cloud DB (${syncStatus.databaseProvider}) active across Mobile & PC`
+                : syncStatus?.databaseError || "Cloud DB not connected"
+            }
           >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
-            </svg>
-            <span>Home</span>
-          </button>
-
-          {/* Orders Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("orders")}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "orders" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z" />
-              </svg>
-              <span>Orders</span>
-            </div>
-            {metrics.unfulfilledCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] bg-[#3a3a3a] text-white font-bold">
-                {metrics.unfulfilledCount}
-              </span>
-            )}
-          </button>
-
-          {/* Products Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("products")}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "products" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-            </svg>
-            <span>Products</span>
-          </button>
-
-          {/* Customers Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("customers")}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "customers" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0zm6 3a2 2 0 11-4 0 2 2 0 014 0zM7 10a2 2 0 11-4 0 2 2 0 014 0z" />
-              </svg>
-              <span>Customers</span>
-            </div>
-            <span className="text-[10px] text-neutral-400">{customersList.length}</span>
-          </button>
-
-          {/* Growth Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("growth")}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "growth" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M13 7h8m0 0v8m0-8l-8 8-4-4-6 6" />
-            </svg>
-            <span>Growth</span>
-          </button>
-
-          {/* Analytics Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("analytics")}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "analytics" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
-            </svg>
-            <span>Analytics</span>
-          </button>
-
-          {/* Live View Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("live-view")}
-            className={`w-full flex items-center justify-between px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "live-view" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <div className="flex items-center gap-3">
-              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <circle cx="12" cy="12" r="10" />
-                <line x1="2" y1="12" x2="22" y2="12" />
-                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z" />
-              </svg>
-              <span>Live View</span>
-            </div>
-            <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-          </button>
-
-          {/* Discounts Tab */}
-          <button
-            type="button"
-            onClick={() => setActiveTab("discounts")}
-            className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg transition-colors cursor-pointer text-left ${
-              activeTab === "discounts" ? "bg-[#303030] text-white font-bold" : "hover:bg-white/5 hover:text-white"
-            }`}
-          >
-            <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
-            </svg>
-            <span>Discounts</span>
-          </button>
-        </nav>
-
-        {/* Bottom Storefront & Settings */}
-        <div className="p-3 border-t border-white/10 space-y-1">
-          {/* Settings Trigger matching Screenshot 1 */}
-          <button
-            type="button"
-            onClick={() => setIsSettingsOpen(true)}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg hover:bg-white/5 text-neutral-300 hover:text-white transition-colors cursor-pointer text-left"
-          >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-              <circle cx="12" cy="12" r="3" />
-              <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-            <span>Settings</span>
-          </button>
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                syncStatus?.databaseConnected ? "bg-emerald-400" : "bg-amber-400"
+              }`}
+            />
+            <span className="font-medium">
+              {syncStatus?.databaseConnected ? "Cloud Sync Live" : "Local Sync Only"}
+            </span>
+          </div>
 
           <Link
-            href="/store"
+            href="/"
             target="_blank"
-            className="flex items-center justify-between px-3 py-2 text-xs font-semibold rounded-lg hover:bg-white/5 text-neutral-300 hover:text-white transition-colors"
+            className="text-[11px] font-medium text-[#d4d4d4] hover:text-white px-2.5 py-1 rounded-md bg-[#2a2a2a] border border-[#3d3d3d] transition-colors"
           >
-            <span className="flex items-center gap-2">
-              <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
-              </svg>
-              <span>View Online Store</span>
-            </span>
-            <span className="text-[10px] text-neutral-400">↗</span>
+            Store ↗
           </Link>
+
           <button
             type="button"
             onClick={handleLogout}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-semibold rounded-lg hover:bg-red-500/10 text-neutral-400 hover:text-red-400 transition-colors cursor-pointer text-left"
+            className="text-[11px] font-medium text-[#a3a3a3] hover:text-red-300 px-2 py-1 rounded-md hover:bg-white/5 transition-colors cursor-pointer"
           >
-            <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
-            </svg>
-            <span>Sign Out</span>
+            Sign out
           </button>
-          <div className="px-3 py-1.5 text-[10px] font-mono text-neutral-500">
-            v2.4 Shopify Connected
-          </div>
         </div>
-      </aside>
+      </header>
 
-      {/* 2. Main Content Canvas */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
-        {/* Top Header Bar matching user's reference screenshot */}
-        <header className="h-14 bg-white border-b border-neutral-200 px-6 flex items-center justify-between shrink-0">
-          {/* Left: Date Filter */}
-          <div className="flex items-center gap-2">
-            <select
-              value={dateRange}
-              onChange={(e) => setDateRange(e.target.value)}
-              className="text-xs font-semibold text-neutral-700 bg-neutral-100 hover:bg-neutral-200 px-3 py-1.5 rounded-md border border-neutral-300 outline-none cursor-pointer"
+      {/* Main Split Shell */}
+      <div className="flex flex-1 min-h-0 overflow-hidden">
+        {/* 1. Left Shopify Sidebar matching exact text, colors & spacing */}
+        <aside className="w-[228px] bg-[#1a1a1a] text-[#b5b5b5] flex flex-col shrink-0 select-none overflow-y-auto px-2.5 pb-3 pt-1">
+          <nav className="flex-1 space-y-0.5 text-[12.5px] font-medium">
+            <button
+              type="button"
+              onClick={() => setActiveTab("home")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "home"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
             >
-              <option value="Last 90 days">Last 90 days • All channels</option>
-              <option value="Last 30 days">Last 30 days</option>
-              <option value="Last 7 days">Last 7 days</option>
-              <option value="Today">Today</option>
-            </select>
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 12l2-2m0 0l7-7 7 7M5 10v10a1 1 0 001 1h3m10-11l2 2m-2-2v10a1 1 0 01-1 1h-3m-6 0a1 1 0 001-1v-4a1 1 0 011-1h2a1 1 0 011 1v4a1 1 0 001 1m-6 0h6" />
+              </svg>
+              <span>Home</span>
+            </button>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => setActiveTab("orders")}
+                className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                  activeTab === "orders"
+                    ? "bg-[#303030] text-white font-semibold"
+                    : "text-[#e3e3e3] hover:bg-[#262626]"
+                }`}
+              >
+                <div className="flex items-center gap-2.5">
+                  <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                  </svg>
+                  <span>Orders</span>
+                </div>
+                <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-[#3a3a3a] text-[#e3e3e3] font-medium">
+                  {orders.length}
+                </span>
+              </button>
+
+              <div className="ml-6 mt-0.5 space-y-0.5 text-[12px] text-[#9e9e9e]">
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("drafts")}
+                  className={`w-full text-left px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    activeTab === "drafts" ? "bg-[#303030] text-white" : "hover:text-white"
+                  }`}
+                >
+                  Drafts
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("abandoned")}
+                  className={`w-full text-left px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                    activeTab === "abandoned" ? "bg-[#303030] text-white" : "hover:text-white"
+                  }`}
+                >
+                  Abandoned checkouts
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("products")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "products"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M7 7h.01M7 3h5c.512 0 1.024.195 1.414.586l7 7a2 2 0 010 2.828l-7 7a2 2 0 01-2.828 0l-7-7A1.994 1.994 0 013 12V7a4 4 0 014-4z" />
+              </svg>
+              <span>Products</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("customers")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "customers"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+              </svg>
+              <span>Customers</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("growth")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "growth"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M14.5 9.5L9.5 14.5M9.5 9.5h5v5" />
+              </svg>
+              <span>Growth</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("discounts")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "discounts"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 14l6-6m-5.5.5h.01m4.99 5h.01M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16l3.5-2 3.5 2 3.5-2 3.5 2z" />
+              </svg>
+              <span>Discounts</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("content")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "content"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <rect x="3" y="5" width="18" height="14" rx="2" />
+                <circle cx="8.5" cy="10.5" r="1.5" />
+                <path d="M21 15l-5-5L5 19" />
+              </svg>
+              <span>Content</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("markets")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "markets"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M3 12h18M12 3a13 13 0 014 9 13 13 0 01-4 9 13 13 0 01-4-9 13 13 0 014-9z" />
+              </svg>
+              <span>Markets</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("analytics")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "analytics"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z" />
+              </svg>
+              <span>Analytics</span>
+            </button>
+
+            {/* Sales channels section */}
+            <div className="pt-4 pb-1 px-2.5 text-[11px] font-semibold text-[#8a8a8a] flex items-center justify-between">
+              <span>Sales channels</span>
+              <span>›</span>
+            </div>
+
+            <Link
+              href="/store"
+              target="_blank"
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#e3e3e3] hover:bg-[#262626] transition-colors"
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M3 9l1-4h16l1 4M4 9v10a1 1 0 001 1h14a1 1 0 001-1V9M9 20v-6h6v6" />
+              </svg>
+              <span>Online Store</span>
+            </Link>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("live-view")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "live-view"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="9" />
+                <circle cx="12" cy="12" r="3" />
+              </svg>
+              <span>Agentic</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("live-view")}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#e3e3e3] hover:bg-[#262626] transition-colors cursor-pointer text-left"
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <rect x="4" y="4" width="16" height="16" rx="2" />
+                <path d="M8 12h8" />
+              </svg>
+              <span>Point of Sale</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("orders")}
+              className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg text-[#e3e3e3] hover:bg-[#262626] transition-colors cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5">
+                <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M8 10h8m-8 4h5m-7 5l-3 3V5a2 2 0 012-2h14a2 2 0 012 2v12a2 2 0 01-2 2H6z" />
+                </svg>
+                <span>Inbox</span>
+              </div>
+              <span className="w-1.5 h-1.5 rounded-full bg-white/70" />
+            </button>
+
+            {/* Apps section */}
+            <div className="pt-4 pb-1 px-2.5 text-[11px] font-semibold text-[#8a8a8a] flex items-center justify-between">
+              <span>Apps</span>
+              <span>›</span>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("home")}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-[#e3e3e3] hover:bg-[#262626] transition-colors cursor-pointer text-left"
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="8" />
+                <path d="M12 8v8m-4-4h8" />
+              </svg>
+              <span>ChatGPT</span>
+            </button>
+          </nav>
+
+          {/* Bottom Settings & Store Badge matching reference */}
+          <div className="pt-3 mt-3 border-t border-white/10 space-y-1">
+            <button
+              type="button"
+              onClick={() => setIsSettingsOpen(true)}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 text-[12.5px] font-medium rounded-lg hover:bg-[#262626] text-[#e3e3e3] transition-colors cursor-pointer text-left"
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5]" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <circle cx="12" cy="12" r="3" />
+                <path strokeLinecap="round" strokeLinejoin="round" d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+              </svg>
+              <span>Settings</span>
+            </button>
+
+            <div className="flex items-center justify-between px-2.5 py-2 rounded-lg bg-[#232323] border border-white/5">
+              <div className="flex items-center gap-2">
+                <span className="w-5 h-5 rounded bg-[#44c057] text-[#111] font-extrabold text-[10px] flex items-center justify-center">
+                  L
+                </span>
+                <span className="text-[11px] font-bold text-white tracking-wide">LIGHTINMOTION</span>
+              </div>
+              <span className="w-2 h-2 rounded-full bg-red-500" title="Live Admin" />
+            </div>
           </div>
+        </aside>
 
-          {/* Right: Key Metrics Bar with sparkline icons */}
-          <div className="hidden lg:flex items-center gap-6 text-xs">
-            {/* Sessions */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-neutral-500">Sessions</span>
-              <span className="font-bold text-black">{metrics.sessions}</span>
-              <span className="text-neutral-400 text-[10px]">📊</span>
+        {/* 2. Main Content Canvas (Rounded Shopify Polaris White/Light Panel) */}
+        <div className="flex-1 flex flex-col min-w-0 bg-[#f1f1f1] rounded-tl-[16px] overflow-y-auto relative pb-20">
+          {saveToast && (
+            <div className="sticky top-3 z-40 mx-auto mt-3 px-4 py-2 rounded-full bg-[#303030] text-white text-xs font-medium shadow-lg flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+              <span>{saveToast}</span>
             </div>
-
-            {/* Total Sales */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-neutral-500">Total sales</span>
-              <span className="font-bold text-black">₹{metrics.totalSales.toLocaleString("en-IN")}</span>
-              <span className="text-neutral-400 text-[10px]">📊</span>
-            </div>
-
-            {/* Orders */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-neutral-500">Orders</span>
-              <span className="font-bold text-black">{metrics.totalOrdersCount}</span>
-              <span className="text-neutral-400 text-[10px]">📊</span>
-            </div>
-
-            {/* Conversion Rate */}
-            <div className="flex items-center gap-1.5">
-              <span className="text-neutral-500">Conversion rate</span>
-              <span className="font-bold text-black">{metrics.conversionRate}</span>
-              <span className="text-neutral-400 text-[10px]">📊</span>
-            </div>
-
-            {/* Live Visitors */}
-            <div className="flex items-center gap-1.5 pl-3 border-l border-neutral-200">
-              <span className={`w-2 h-2 rounded-full ${metrics.totalOrdersCount > 0 ? "bg-emerald-500 animate-ping" : "bg-neutral-400"}`} />
-              <span className="text-neutral-600 font-medium text-[11px]">Live visitors 0</span>
-            </div>
-          </div>
-        </header>
+          )}
 
         {/* Tab 1: Home View (Overview & Shopify Welcome) */}
         {activeTab === "home" && (
@@ -1128,191 +1212,256 @@ export default function ShopifyAdminDashboard() {
           </div>
         )}
 
-        {/* Tab 2: Orders View (Full Table with Filters & Detail Modal) */}        {activeTab === "orders" && (
-          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
-            {/* Header with Title and Actions */}
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-              <div>
-                <h1 className="text-xl font-bold text-black">Orders</h1>
-                <p className="text-xs text-neutral-500">Manage order fulfillment, customer deliveries, and receipts</p>
+        {/* Tab 2: Orders View (Exact Shopify Polaris Layout, Text, Colors & Sparklines — Real Store Data Only) */}
+        {activeTab === "orders" && (
+          <div className="p-5 sm:p-6 space-y-4 max-w-[1440px] mx-auto w-full animate-in fade-in duration-200">
+            {/* Header Row */}
+            <div className="flex items-center justify-between gap-4">
+              <div className="flex items-center gap-2">
+                <svg className="w-5 h-5 text-[#303030]" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M20 13V6a2 2 0 00-2-2H6a2 2 0 00-2 2v7m16 0v5a2 2 0 01-2 2H6a2 2 0 01-2-2v-5m16 0h-2.586a1 1 0 00-.707.293l-2.414 2.414a1 1 0 01-.707.293h-3.172a1 1 0 01-.707-.293l-2.414-2.414A1 1 0 006.586 13H4" />
+                </svg>
+                <h1 className="text-[19px] font-semibold text-[#303030] tracking-tight">Orders</h1>
               </div>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
                   onClick={handleExportCSV}
-                  className="bg-white hover:bg-neutral-50 text-neutral-700 font-semibold text-xs px-3.5 py-2 rounded-lg border border-neutral-300 shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                  className="bg-white hover:bg-[#fafafa] text-[#303030] font-medium text-[12px] px-3 py-1.5 rounded-lg border border-[#d4d4d4] shadow-2xs cursor-pointer"
                 >
-                  <span>📥 Export</span>
+                  Export
                 </button>
                 <button
                   type="button"
                   onClick={fetchOrders}
-                  className="bg-black hover:bg-neutral-800 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow-2xs flex items-center gap-1.5 cursor-pointer"
+                  className="bg-[#e3e3e3] hover:bg-[#d8d8d8] text-[#303030] font-medium text-[12px] px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
                 >
-                  <span>↻ Refresh</span>
+                  <span>More actions</span>
+                  <span className="text-[10px]">⌄</span>
                 </button>
+                <Link
+                  href="/store"
+                  target="_blank"
+                  className="bg-[#303030] hover:bg-[#1a1a1a] text-white font-semibold text-[12px] px-3.5 py-1.5 rounded-lg shadow-xs"
+                >
+                  Create order
+                </Link>
               </div>
             </div>
 
-            {/* Top 6-KPI Strip Matching Screenshot 7 */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-              <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
-                <span className="text-[11px] text-neutral-500 font-medium block">Orders</span>
-                <div className="text-xl font-black text-neutral-900 mt-1">{orders.length}</div>
-                <span className="text-[10px] text-neutral-400 font-medium flex items-center gap-0.5 mt-0.5">
-                  — {orders.length > 0 ? "100%" : "0%"}
-                </span>
+            {/* Unified 6-KPI Strip Bar matching exact reference */}
+            <div className="bg-white rounded-xl border border-[#e3e3e3] shadow-2xs flex flex-col lg:flex-row lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-[#ebebeb] overflow-hidden">
+              <div className="px-4 py-3 flex items-center justify-center shrink-0">
+                <select
+                  value={dateRange}
+                  onChange={(e) => setDateRange(e.target.value)}
+                  className="text-[12px] font-medium text-[#303030] bg-transparent outline-none cursor-pointer"
+                >
+                  <option value="Last 7 days">7 days</option>
+                  <option value="Last 30 days">30 days</option>
+                  <option value="Last 90 days">90 days</option>
+                  <option value="Today">Today</option>
+                </select>
               </div>
-              <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
-                <span className="text-[11px] text-neutral-500 font-medium block">Items ordered</span>
-                <div className="text-xl font-black text-neutral-900 mt-1">
-                  {orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0)}
+
+              <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[#616161] block">Orders</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-[14px] font-semibold text-[#303030]">{orders.length}</span>
+                    <span className="text-[11px] font-medium text-[#008060]">
+                      {orders.length > 0 ? "↗ 100%" : "— 0%"}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-[10px] text-neutral-400 font-medium flex items-center gap-0.5 mt-0.5">
-                  — {orders.length > 0 ? "100%" : "0%"}
-                </span>
+                <KpiSparkline active={orders.length > 0} />
               </div>
-              <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
-                <span className="text-[11px] text-neutral-500 font-medium block">Sales reversals</span>
-                <div className="text-xl font-black text-neutral-900 mt-1">₹0.00</div>
-                <span className="text-[10px] text-neutral-400 font-medium mt-0.5 block">— 0%</span>
-              </div>
-              <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
-                <span className="text-[11px] text-neutral-500 font-medium block">Orders fulfilled</span>
-                <div className="text-xl font-black text-neutral-900 mt-1">
-                  {orders.filter((o) => o.fulfillment.status === "Fulfilled" || o.fulfillment.status === "Delivered").length}
+
+              <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[#616161] block">Items ordered</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-[14px] font-semibold text-[#303030]">
+                      {orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0)}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#008060]">
+                      {orders.length > 0 ? "↗ 100%" : "— 0%"}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-[10px] text-neutral-400 font-medium mt-0.5 block">
-                  {orders.length > 0
-                    ? `${Math.round((orders.filter((o) => o.fulfillment.status === "Fulfilled" || o.fulfillment.status === "Delivered").length / orders.length) * 100)}%`
-                    : "0%"}
-                </span>
+                <KpiSparkline active={orders.length > 0} />
               </div>
-              <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
-                <span className="text-[11px] text-neutral-500 font-medium block">Orders delivered</span>
-                <div className="text-xl font-black text-neutral-900 mt-1">
-                  {orders.filter((o) => o.fulfillment.status === "Delivered").length}
+
+              <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[#616161] block">Sales reversals</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-[14px] font-semibold text-[#303030]">₹0</span>
+                    <span className="text-[11px] font-medium text-[#616161]">— 0%</span>
+                  </div>
                 </div>
-                <span className="text-[10px] text-neutral-400 font-medium mt-0.5 block">
-                  {orders.length > 0
-                    ? `${Math.round((orders.filter((o) => o.fulfillment.status === "Delivered").length / orders.length) * 100)}%`
-                    : "0%"}
-                </span>
+                <KpiSparkline active={false} />
               </div>
-              <div className="bg-white p-3.5 rounded-xl border border-neutral-200 shadow-2xs">
-                <span className="text-[11px] text-neutral-500 font-medium block">Order fulfillment time</span>
-                <div className="text-xl font-black text-neutral-900 mt-1">
-                  {orders.length > 0 ? "24h avg" : "—"}
+
+              <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[#616161] block">Orders fulfilled</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-[14px] font-semibold text-[#303030]">
+                      {orders.filter((o) => o.fulfillment.status === "Fulfilled" || o.fulfillment.status === "Delivered").length}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#008060]">
+                      {orders.length > 0
+                        ? `↗ ${Math.round((orders.filter((o) => o.fulfillment.status === "Fulfilled" || o.fulfillment.status === "Delivered").length / orders.length) * 100)}%`
+                        : "— 0%"}
+                    </span>
+                  </div>
                 </div>
-                <span className="text-[10px] text-neutral-400 font-medium mt-0.5 block">Live carrier avg</span>
+                <KpiSparkline active={metrics.fulfilledCount > 0} />
+              </div>
+
+              <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[#616161] block">Orders delivered</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-[14px] font-semibold text-[#303030]">
+                      {orders.filter((o) => o.fulfillment.status === "Delivered").length}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#008060]">
+                      {orders.length > 0
+                        ? `↗ ${Math.round((orders.filter((o) => o.fulfillment.status === "Delivered").length / orders.length) * 100)}%`
+                        : "— 0%"}
+                    </span>
+                  </div>
+                </div>
+                <KpiSparkline active={false} />
+              </div>
+
+              <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[11.5px] font-medium text-[#616161] block">Order to fulfillment time</span>
+                  <div className="flex items-baseline gap-1.5 mt-0.5">
+                    <span className="text-[14px] font-semibold text-[#303030]">
+                      {orders.length > 0 ? "24 hours" : "0 hours"}
+                    </span>
+                    <span className="text-[11px] font-medium text-[#616161]">— 0%</span>
+                  </div>
+                </div>
+                <KpiSparkline active={false} />
               </div>
             </div>
 
-            {/* Filter Tabs & Search Bar */}
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
-              <div className="p-3 border-b border-neutral-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                {/* Filter Pills */}
-                <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0 text-xs font-semibold">
+            {/* Table Card */}
+            <div className="bg-white rounded-xl border border-[#e3e3e3] shadow-2xs overflow-hidden">
+              {/* Filter Tabs & Search Toolbar */}
+              <div className="px-3 py-2 border-b border-[#ebebeb] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-1 overflow-x-auto text-[12px] font-medium">
                   <button
                     type="button"
                     onClick={() => setOrderStatusFilter("all")}
-                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
-                      orderStatusFilter === "all" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      orderStatusFilter === "all" ? "bg-[#ebebeb] text-[#303030] font-semibold" : "text-[#616161] hover:bg-[#f7f7f7]"
                     }`}
                   >
-                    All ({orders.length})
+                    All
                   </button>
                   <button
                     type="button"
                     onClick={() => setOrderStatusFilter("unfulfilled")}
-                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
-                      orderStatusFilter === "unfulfilled" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      orderStatusFilter === "unfulfilled" ? "bg-[#ebebeb] text-[#303030] font-semibold" : "text-[#616161] hover:bg-[#f7f7f7]"
                     }`}
                   >
-                    Unfulfilled ({metrics.unfulfilledCount})
+                    Unfulfilled
                   </button>
                   <button
                     type="button"
                     onClick={() => setOrderStatusFilter("paid")}
-                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
-                      orderStatusFilter === "paid" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      orderStatusFilter === "paid" ? "bg-[#ebebeb] text-[#303030] font-semibold" : "text-[#616161] hover:bg-[#f7f7f7]"
                     }`}
                   >
-                    Paid ({metrics.paidCount})
+                    Paid
                   </button>
                   <button
                     type="button"
                     onClick={() => setOrderStatusFilter("cod")}
-                    className={`px-3 py-1.5 rounded-lg cursor-pointer ${
-                      orderStatusFilter === "cod" ? "bg-neutral-100 text-black font-bold" : "text-neutral-600 hover:text-black"
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      orderStatusFilter === "cod" ? "bg-[#ebebeb] text-[#303030] font-semibold" : "text-[#616161] hover:bg-[#f7f7f7]"
                     }`}
                   >
-                    Cash on Delivery ({metrics.pendingPaymentCount})
+                    Payment pending
                   </button>
                 </div>
 
-                {/* Search Box */}
-                <div className="relative w-full sm:w-64">
-                  <input
-                    type="text"
-                    placeholder="Filter orders..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full text-xs bg-neutral-50 border border-neutral-300 rounded-lg pl-8 pr-3 py-1.5 outline-none focus:border-black text-black"
-                  />
-                  <svg className="w-3.5 h-3.5 text-neutral-400 absolute left-2.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <circle cx="11" cy="11" r="8" strokeWidth={2} />
-                    <line x1="21" y1="21" x2="16.65" y2="16.65" strokeWidth={2} />
-                  </svg>
+                <div className="flex items-center gap-2">
+                  <div className="relative w-full sm:w-56">
+                    <input
+                      type="text"
+                      placeholder="Search and filter"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="w-full text-[12px] bg-white border border-[#d4d4d4] rounded-lg pl-7 pr-3 py-1 outline-none focus:border-[#303030] text-[#303030]"
+                    />
+                    <svg className="w-3.5 h-3.5 text-[#616161] absolute left-2 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                      <circle cx="11" cy="11" r="8" strokeWidth={2} />
+                      <line x1="21" y1="21" x2="16.65" y2="16.65" strokeWidth={2} />
+                    </svg>
+                  </div>
                 </div>
               </div>
 
-              {/* Extended Orders Table Matching Screenshot 7 */}
+              {/* Extended Orders Table matching exact columns */}
               <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs text-neutral-700">
-                  <thead className="bg-neutral-50 border-b border-neutral-200 text-neutral-500 font-semibold uppercase text-[10px] tracking-wider">
+                <table className="w-full text-left text-[12px] text-[#303030]">
+                  <thead className="bg-[#f7f7f7] border-b border-[#ebebeb] text-[#616161] font-medium text-[11.5px]">
                     <tr>
-                      <th className="py-3 px-3 w-8">
-                        <input type="checkbox" className="rounded border-neutral-300" aria-label="Select all orders" />
+                      <th className="py-2.5 px-3 w-8">
+                        <input type="checkbox" className="rounded border-[#c9cccf]" aria-label="Select all orders" />
                       </th>
-                      <th className="py-3 px-3">Order</th>
-                      <th className="py-3 px-3">Date</th>
-                      <th className="py-3 px-3">Customer</th>
-                      <th className="py-3 px-3">Channel</th>
-                      <th className="py-3 px-3">Total</th>
-                      <th className="py-3 px-3">Payment status</th>
-                      <th className="py-3 px-3">Fulfillment status</th>
-                      <th className="py-3 px-3">Items</th>
-                      <th className="py-3 px-3">Delivery status</th>
-                      <th className="py-3 px-3">Delivery method</th>
-                      <th className="py-3 px-3">Tags</th>
-                      <th className="py-3 px-3 text-center">Action</th>
+                      <th className="py-2.5 px-3">Order</th>
+                      <th className="py-2.5 px-3">Date ↓</th>
+                      <th className="py-2.5 px-3">Customer</th>
+                      <th className="py-2.5 px-3">Fulfill by</th>
+                      <th className="py-2.5 px-3">Channel</th>
+                      <th className="py-2.5 px-3">Total</th>
+                      <th className="py-2.5 px-3">Payment status</th>
+                      <th className="py-2.5 px-3">Fulfillment status</th>
+                      <th className="py-2.5 px-3">Items</th>
+                      <th className="py-2.5 px-3">Delivery status</th>
+                      <th className="py-2.5 px-3">Delivery method</th>
+                      <th className="py-2.5 px-3">Tags</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-neutral-100">
+                  <tbody className="divide-y divide-[#f1f1f1]">
                     {filteredOrders.length === 0 ? (
                       <tr>
-                        <td colSpan={13} className="py-12 text-center text-neutral-400">
-                          No orders matching this filter.
+                        <td colSpan={13} className="py-14 text-center text-[#616161]">
+                          No orders placed yet. New store orders will appear here automatically.
                         </td>
                       </tr>
                     ) : (
                       filteredOrders.map((order) => {
                         const itemsCount = order.items.reduce((s, i) => s + i.quantity, 0);
+                        const isPaid = order.payment.status === "Paid";
+                        const isFulfilled =
+                          order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered";
+                        const delStatus =
+                          order.deliveryStatus || (isFulfilled ? "In transit" : "");
+
                         return (
                           <tr
                             key={order.id}
-                            className="hover:bg-neutral-50/80 transition-colors cursor-pointer group"
+                            className="hover:bg-[#fafafa] transition-colors cursor-pointer"
                             onClick={() => setSelectedOrder(order)}
                           >
-                            <td className="py-3.5 px-3" onClick={(e) => e.stopPropagation()}>
-                              <input type="checkbox" className="rounded border-neutral-300" aria-label={`Select order ${order.orderNumber}`} />
+                            <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
+                              <input type="checkbox" className="rounded border-[#c9cccf]" aria-label={`Select order ${order.orderNumber}`} />
                             </td>
-                            <td className="py-3.5 px-3 font-bold text-black group-hover:text-[#005bd3] whitespace-nowrap">
+                            <td className="py-2.5 px-3 font-semibold text-[#303030] whitespace-nowrap">
                               #{order.orderNumber}
-                              <span className="block text-[10px] text-neutral-400 font-mono">{order.id}</span>
                             </td>
-                            <td className="py-3.5 px-3 text-neutral-600 whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
                               {new Date(order.createdAt).toLocaleDateString("en-IN", {
                                 month: "short",
                                 day: "numeric",
@@ -1320,68 +1469,75 @@ export default function ShopifyAdminDashboard() {
                                 minute: "2-digit",
                               })}
                             </td>
-                            <td className="py-3.5 px-3 font-semibold text-black whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-[#303030] whitespace-nowrap">
                               {order.customer.firstName} {order.customer.lastName}
-                              <span className="block text-[11px] text-neutral-500 font-normal truncate max-w-[140px]">
-                                {order.delivery.city}, {order.delivery.state}
-                              </span>
                             </td>
-                            <td className="py-3.5 px-3 text-neutral-600 whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-[#616161] whitespace-nowrap">—</td>
+                            <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
                               {order.channel || "Online Store"}
                             </td>
-                            <td className="py-3.5 px-3 font-black text-black whitespace-nowrap">
-                              ₹{order.total.toLocaleString("en-IN")}
+                            <td className="py-2.5 px-3 font-medium text-[#303030] whitespace-nowrap">
+                              ₹{order.total.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                             </td>
-                            <td className="py-3.5 px-3 whitespace-nowrap">
-                              <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                                order.payment.status === "Paid"
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : "bg-amber-100 text-amber-800"
-                              }`}>
-                                <span className={`w-1.5 h-1.5 rounded-full ${order.payment.status === "Paid" ? "bg-emerald-600" : "bg-amber-600"}`} />
-                                {order.payment.status}
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                  isPaid
+                                    ? "bg-[#ebebeb] text-[#303030]"
+                                    : "bg-[#ffd6a4] text-[#5e3800]"
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    isPaid ? "bg-[#303030]" : "border-[1.5px] border-[#b26b00]"
+                                  }`}
+                                />
+                                {isPaid ? "Paid" : "Payment pending"}
                               </span>
                             </td>
-                            <td className="py-3.5 px-3 whitespace-nowrap">
-                              <span className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-0.5 rounded-full ${
-                                order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
-                                  ? "bg-neutral-100 text-neutral-800"
-                                  : "bg-amber-50 text-amber-700 border border-amber-200"
-                              }`}>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              <span
+                                className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                  isFulfilled
+                                    ? "bg-[#ebebeb] text-[#303030]"
+                                    : "bg-[#ffea8a] text-[#5e4200]"
+                                }`}
+                              >
+                                <span
+                                  className={`w-1.5 h-1.5 rounded-full ${
+                                    isFulfilled ? "bg-[#303030]" : "border-[1.5px] border-[#8a6100]"
+                                  }`}
+                                />
                                 {order.fulfillment.status}
                               </span>
                             </td>
-                            <td className="py-3.5 px-3 text-neutral-600 whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
                               {itemsCount} {itemsCount === 1 ? "item" : "items"}
                             </td>
-                            <td className="py-3.5 px-3 whitespace-nowrap">
-                              <span className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-100 text-neutral-700">
-                                {order.deliveryStatus || (order.fulfillment.status === "Fulfilled" ? "In transit" : "Order placed")}
-                              </span>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              {delStatus ? (
+                                <span
+                                  className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                    delStatus === "Failed delivery"
+                                      ? "bg-[#fecaca] text-[#991b1b]"
+                                      : delStatus === "In transit"
+                                        ? "bg-[#bae6fd] text-[#075985]"
+                                        : "bg-[#ebebeb] text-[#4a4a4a]"
+                                  }`}
+                                >
+                                  {delStatus}
+                                </span>
+                              ) : null}
                             </td>
-                            <td className="py-3.5 px-3 text-neutral-600 whitespace-nowrap">
+                            <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
                               {order.deliveryMethod || "Normal"}
                             </td>
-                            <td className="py-3.5 px-3 whitespace-nowrap">
-                              {order.tags ? (
-                                <span className="text-[10px] bg-neutral-100 px-1.5 py-0.5 rounded text-neutral-700 font-mono">
-                                  {order.tags}
+                            <td className="py-2.5 px-3 whitespace-nowrap">
+                              {order.tags && order.tags.length > 0 ? (
+                                <span className="text-[11px] bg-[#ebebeb] px-2 py-0.5 rounded-md text-[#303030]">
+                                  {Array.isArray(order.tags) ? order.tags.join(", ") : order.tags}
                                 </span>
-                              ) : (
-                                <span className="text-neutral-400">—</span>
-                              )}
-                            </td>
-                            <td className="py-3.5 px-3 text-center whitespace-nowrap">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedOrder(order);
-                                }}
-                                className="text-xs text-[#005bd3] hover:underline font-semibold cursor-pointer"
-                              >
-                                View ↗
-                              </button>
+                              ) : null}
                             </td>
                           </tr>
                         );
@@ -1390,6 +1546,31 @@ export default function ShopifyAdminDashboard() {
                   </tbody>
                 </table>
               </div>
+
+              {/* Bottom Pagination Footer */}
+              <div className="px-4 py-2.5 border-t border-[#ebebeb] bg-white flex items-center justify-between text-[11.5px] text-[#616161]">
+                <div className="inline-flex items-center gap-2 bg-[#f7f7f7] border border-[#e3e3e3] rounded-lg px-2.5 py-1">
+                  <span>‹</span>
+                  <span className="font-medium text-[#303030]">
+                    {filteredOrders.length === 0 ? "0" : `1-${filteredOrders.length}`}
+                  </span>
+                  <span>›</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Drafts / Abandoned / Content / Markets Clean Views */}
+        {(activeTab === "drafts" || activeTab === "abandoned" || activeTab === "content" || activeTab === "markets") && (
+          <div className="p-6 max-w-[1440px] mx-auto w-full space-y-4">
+            <h1 className="text-[19px] font-semibold text-[#303030] capitalize">{activeTab}</h1>
+            <div className="bg-white rounded-xl border border-[#e3e3e3] p-10 text-center text-xs text-[#616161]">
+              {activeTab === "content"
+                ? "Manage product media, reels, and showcase descriptions inside the Products tab."
+                : activeTab === "markets"
+                  ? "INR (₹) Primary Storefront active across Desktop & Mobile."
+                  : `No ${activeTab} recorded yet.`}
             </div>
           </div>
         )}
@@ -1708,60 +1889,135 @@ export default function ShopifyAdminDashboard() {
 
         {/* Tab 5: Products Catalog View */}
         {activeTab === "products" && (
-          <div className="p-6 sm:p-8 space-y-6 max-w-7xl mx-auto w-full animate-in fade-in duration-200">
-            <div className="flex items-center justify-between">
+          <div className="p-5 sm:p-6 space-y-5 max-w-[1440px] mx-auto w-full animate-in fade-in duration-200">
+            <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
-                <h1 className="text-xl font-bold text-black">Products</h1>
-                <p className="text-xs text-neutral-500">Manage catalog hardware, variants, and pricing</p>
+                <h1 className="text-[19px] font-semibold text-[#303030] tracking-tight">Products</h1>
+                <p className="text-xs text-[#616161]">Manage catalog hardware, photos, videos, variants, and pricing</p>
               </div>
-              <Link
-                href="/store"
-                target="_blank"
-                className="bg-black hover:bg-neutral-800 text-white font-semibold text-xs px-4 py-2 rounded-lg shadow-2xs"
-              >
-                View in Store
-              </Link>
+              <div className="flex items-center gap-2">
+                <Link
+                  href="/store"
+                  target="_blank"
+                  className="bg-white hover:bg-[#fafafa] text-[#303030] font-medium text-[12px] px-3 py-1.5 rounded-lg border border-[#d4d4d4] shadow-2xs"
+                >
+                  View in Store
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsCreatingProduct(true);
+                    setEditingProduct({
+                      id: "__new__",
+                      slug: "new-product",
+                      title: "",
+                      titleKey: "",
+                      headline: "",
+                      introduction: "",
+                      experienceTitle: "Real-Time Experience",
+                      experienceContent: [],
+                      keyFeatures: ["Dynamic RGB ambient lighting", "Easy installation"],
+                      perfectFor: ["Gaming Setups", "Living Rooms"],
+                      specs: [],
+                      whatsInTheBox: ["Controller", "Power Adapter", "Manual"],
+                      tagline: "Immersive ambient lighting.",
+                      category: "LIGHTINMOTION Collection",
+                      badge: "NEW ARRIVAL",
+                      basePriceInINR: 1999,
+                      compareAtPriceInINR: 2499,
+                      variants: [
+                        {
+                          id: `var-${Date.now()}`,
+                          name: "Standard Edition",
+                          priceInINR: 1999,
+                          compareAtPriceInINR: 2499,
+                        },
+                      ],
+                      images: [],
+                      shortDescription: "",
+                      fullDescription: [],
+                      features: [],
+                      shippingInfo: [],
+                      defaultReviews: [],
+                    });
+                  }}
+                  className="bg-[#303030] hover:bg-[#1a1a1a] text-white font-semibold text-[12px] px-3.5 py-1.5 rounded-lg shadow-xs cursor-pointer"
+                >
+                  Add product
+                </button>
+              </div>
             </div>
 
-            <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs overflow-hidden">
-              <div className="divide-y divide-neutral-100">
+            {syncStatus && !syncStatus.databaseConnected && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-xs text-amber-900 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                  <strong className="font-semibold">Cross-Device Cloud DB Pending:</strong>{" "}
+                  Changes currently save locally on this browser because the server cloud database is unreachable ({syncStatus.databaseError || "DATABASE_URL not active"}). Connect an active PostgreSQL/KV URL in Vercel to auto-sync changes to all mobile &amp; desktop devices.
+                </div>
+              </div>
+            )}
+
+            <div className="bg-white rounded-xl border border-[#e3e3e3] shadow-2xs overflow-hidden">
+              <div className="divide-y divide-[#f1f1f1]">
                 {catalogProducts.map((p) => {
                   const cleanImgs = (p.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
                   const primaryMedia = (cleanImgs.length > 0 ? cleanImgs[0] : null) || p.video;
-                  const isVideo = primaryMedia?.endsWith(".mp4") || primaryMedia?.startsWith("data:video/") || (cleanImgs.length === 0 && !!p.video);
+                  const isVideo =
+                    primaryMedia?.endsWith(".mp4") ||
+                    primaryMedia?.endsWith(".webm") ||
+                    primaryMedia?.endsWith(".mov") ||
+                    primaryMedia?.startsWith("data:video/") ||
+                    primaryMedia?.includes("/video/upload/") ||
+                    (cleanImgs.length === 0 && !!p.video);
 
                   return (
-                    <div key={p.id} onClick={() => setEditingProduct(p)} className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 transition-colors cursor-pointer group">
-                      <div className="flex items-center gap-4">
-                        <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
+                    <div
+                      key={p.id}
+                      onClick={() => {
+                        setIsCreatingProduct(false);
+                        setEditingProduct(p);
+                      }}
+                      className="p-3.5 px-5 flex items-center justify-between hover:bg-[#fafafa] transition-colors cursor-pointer group"
+                    >
+                      <div className="flex items-center gap-3.5">
+                        <div className="relative w-11 h-11 rounded-lg bg-[#f1f1f1] border border-[#e3e3e3] overflow-hidden shrink-0">
                           {isVideo ? (
                             <video src={primaryMedia} className="w-full h-full object-cover" muted playsInline />
                           ) : (
-                            <Image src={primaryMedia || "/logo.png"} alt={p.title} fill className="object-cover" />
+                            <Image
+                              src={primaryMedia || "/logo.png"}
+                              alt={p.title}
+                              fill
+                              unoptimized={Boolean(primaryMedia?.startsWith("data:") || primaryMedia?.startsWith("http"))}
+                              className="object-cover"
+                            />
                           )}
                         </div>
                         <div>
-                          <h4 className="text-xs font-bold text-black">{p.title}</h4>
-                          <span className="text-[11px] text-neutral-500 font-mono">
-                            {p.variants.length} variant(s) • Base ₹{p.basePriceInINR}
+                          <h4 className="text-[12.5px] font-semibold text-[#303030]">{p.title}</h4>
+                          <span className="text-[11px] text-[#616161]">
+                            {(p.variants || []).length} variant(s) • Base ₹{p.basePriceInINR}
                           </span>
                         </div>
                       </div>
                       <div className="flex items-center gap-3" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
-                          onClick={() => setEditingProduct(p)}
-                          className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-100 text-xs font-semibold text-neutral-800 transition-colors cursor-pointer"
+                          onClick={() => {
+                            setIsCreatingProduct(false);
+                            setEditingProduct(p);
+                          }}
+                          className="px-3 py-1 rounded-lg border border-[#d4d4d4] hover:bg-[#f1f1f1] text-[12px] font-medium text-[#303030] transition-colors cursor-pointer"
                         >
-                          Edit Product
+                          Edit
                         </button>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] bg-emerald-100 text-emerald-800 font-bold">
+                        <span className="px-2 py-0.5 rounded-full text-[11px] bg-[#cdfed4] text-[#0c5132] font-medium">
                           Active
                         </span>
                         <Link
                           href={`/products/${p.slug}`}
                           target="_blank"
-                          className="text-xs text-[#005bd3] hover:underline font-semibold"
+                          className="text-[12px] text-[#005bd3] hover:underline font-medium"
                         >
                           Preview ↗
                         </Link>
@@ -2032,6 +2288,28 @@ export default function ShopifyAdminDashboard() {
             )}
           </div>
         )}
+          {/* Bottom Floating Sidekick Bar matching exact screenshot */}
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 pointer-events-auto lg:ml-[114px]">
+            <div className="bg-white/95 backdrop-blur-md border border-[#e3e3e3] rounded-2xl shadow-[0_8px_30px_rgba(0,0,0,0.12)] px-4 py-2 flex items-center gap-4 text-[12px] text-[#616161]">
+              <button
+                type="button"
+                onClick={() => setActiveTab("home")}
+                className="flex items-center gap-2 font-medium text-[#303030] hover:text-black cursor-pointer"
+              >
+                <span className="w-5 h-5 rounded-md bg-purple-600 text-white text-[10px] flex items-center justify-center font-bold">
+                  ✦
+                </span>
+                <span>Work with Sidekick</span>
+              </button>
+              <div className="flex items-center gap-2 text-[#616161] pl-2 border-l border-[#ebebeb]">
+                <button type="button" onClick={() => setActiveTab("products")} title="Add product" className="hover:text-black cursor-pointer px-1">+</button>
+                <button type="button" onClick={() => setActiveTab("home")} title="Voice" className="hover:text-black cursor-pointer px-1">🎙</button>
+                <button type="button" onClick={() => setActiveTab("analytics")} title="Analytics" className="hover:text-black cursor-pointer px-1">📊</button>
+                <Link href="/store" target="_blank" title="Preview store" className="hover:text-black px-1">🖥</Link>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* 3. Order Details Slide-out Drawer */}
@@ -2273,73 +2551,116 @@ export default function ShopifyAdminDashboard() {
       {editingProduct && (
         <ProductEditorModal
           product={editingProduct}
+          isNew={isCreatingProduct}
           orders={orders}
           isOpen={!!editingProduct}
-          onClose={() => setEditingProduct(null)}
-          onSave={async (updatedProduct: any) => {
-            if (updatedProduct && PRODUCT_CATALOG[updatedProduct.id]) {
-              PRODUCT_CATALOG[updatedProduct.id] = {
-                ...PRODUCT_CATALOG[updatedProduct.id],
-                ...updatedProduct,
-              };
-
-              // 1. Sync full media to IndexedDB (supports unlimited file sizes without 413 or 5MB quota limits)
-              try {
-                await saveMediaToDB(updatedProduct.id, {
-                  images: updatedProduct.images,
-                  video: updatedProduct.video,
-                });
-              } catch (e) {
-                console.warn("IndexedDB sync warning:", e);
-              }
-
-              // 2. Sync lightweight metadata to localStorage
-              try {
-                const stored = localStorage.getItem("lim_catalog_overrides_v1");
-                const currentOverrides = stored ? JSON.parse(stored) : {};
-                // If video is base64 and > 1MB, avoid storing in localStorage to protect quota
-                const safeVideo = updatedProduct.video && updatedProduct.video.length > 800000 
-                  ? undefined 
-                  : updatedProduct.video;
-                currentOverrides[updatedProduct.id] = {
-                  ...updatedProduct,
-                  ...(safeVideo ? { video: safeVideo } : {}),
-                };
-                localStorage.setItem("lim_catalog_overrides_v1", JSON.stringify(currentOverrides));
-              } catch (e) {
-                console.warn("LocalStorage quota limit, media safely stored in IndexedDB");
-              }
-
-              // 3. Dispatch real-time live event for open tabs and storefront
-              window.dispatchEvent(new CustomEvent("lim_catalog_updated", { detail: updatedProduct }));
-              setCatalogProducts((prev) =>
-                prev.map((p) =>
-                  p.id === updatedProduct.id || p.slug === updatedProduct.slug
-                    ? { ...p, ...updatedProduct, images: Array.from(new Set(updatedProduct.images !== undefined ? updatedProduct.images : p.images)) }
-                    : p
-                )
-              );
-
-              // 4. Persist to /api/products server endpoint
-              try {
-                const isHeavyVideo = updatedProduct.video && updatedProduct.video.length > 3 * 1024 * 1024;
-                const payload = {
-                  productId: updatedProduct.id,
-                  updates: {
-                    ...updatedProduct,
-                    ...(isHeavyVideo ? { video: undefined } : {}),
-                  },
-                };
-                await fetch("/api/products", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify(payload),
-                });
-              } catch (e) {
-                console.warn("Server API sync:", e);
-              }
-            }
+          onClose={() => {
             setEditingProduct(null);
+            setIsCreatingProduct(false);
+          }}
+          onDeleteProduct={async (productId: string) => {
+            await removeProductEverywhere(productId);
+            setCatalogProducts((prev) =>
+              prev.filter((p) => resolveClientCanonicalId(p.id) !== resolveClientCanonicalId(productId))
+            );
+            setSaveToast("Product deleted across store.");
+            setTimeout(() => setSaveToast(null), 4000);
+          }}
+          onSave={async (updatedProduct: DetailedProduct) => {
+            const nowTs = Date.now();
+            const record = { ...updatedProduct, updatedAt: nowTs };
+
+            if (PRODUCT_CATALOG[record.id]) {
+              PRODUCT_CATALOG[record.id] = {
+                ...PRODUCT_CATALOG[record.id],
+                ...record,
+              };
+            }
+
+            // 1. Sync full media to IndexedDB
+            try {
+              await saveMediaToDB(record.id, {
+                images: record.images,
+                video: record.video,
+              });
+            } catch (e) {
+              console.warn("IndexedDB sync warning:", e);
+            }
+
+            // 2. Sync overrides + custom products to localStorage
+            try {
+              const stored = localStorage.getItem("lim_catalog_overrides_v1");
+              const currentOverrides = stored ? JSON.parse(stored) : {};
+              const safeVideo =
+                record.video && record.video.length > 800000 ? undefined : record.video;
+              currentOverrides[record.id] = {
+                ...record,
+                ...(safeVideo !== undefined ? { video: safeVideo } : {}),
+              };
+              localStorage.setItem("lim_catalog_overrides_v1", JSON.stringify(currentOverrides));
+
+              if (!PRODUCT_CATALOG[record.id]) {
+                const custRaw = localStorage.getItem("lim_custom_products_v1");
+                const cust: DetailedProduct[] = custRaw ? JSON.parse(custRaw) : [];
+                const idx = cust.findIndex((p) => p.id === record.id);
+                if (idx >= 0) cust[idx] = record;
+                else cust.push(record);
+                localStorage.setItem("lim_custom_products_v1", JSON.stringify(cust));
+              }
+            } catch {
+              console.warn("LocalStorage quota limit, media safely stored in IndexedDB");
+            }
+
+            // 3. Persist to /api/products cloud store
+            let syncedToCloud = false;
+            try {
+              const isHeavyVideo = record.video && record.video.length > 3 * 1024 * 1024;
+              const payload = {
+                productId: record.id,
+                updates: {
+                  ...record,
+                  ...(isHeavyVideo ? { video: undefined } : {}),
+                },
+              };
+              const res = await fetch("/api/products", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify(payload),
+              });
+              const json = await res.json();
+              syncedToCloud = Boolean(json?.persistedToCloud);
+            } catch (e) {
+              console.warn("Server API sync:", e);
+            }
+
+            // 4. Broadcast real-time update to all storefront components & tabs
+            broadcastCatalogUpdate(record);
+            setCatalogProducts((prev) => {
+              const exists = prev.some(
+                (p) => p.id === record.id || p.slug === record.slug
+              );
+              if (!exists) return [...prev, record];
+              return prev.map((p) =>
+                p.id === record.id || p.slug === record.slug
+                  ? {
+                      ...p,
+                      ...record,
+                      images: Array.from(
+                        new Set(record.images !== undefined ? record.images : p.images)
+                      ),
+                    }
+                  : p
+              );
+            });
+
+            setSaveToast(
+              syncedToCloud
+                ? "Saved & synced live across Mobile & PC!"
+                : "Saved on this browser (Connect Cloud DB for cross-device mobile sync)"
+            );
+            setTimeout(() => setSaveToast(null), 5000);
+            setEditingProduct(null);
+            setIsCreatingProduct(false);
             fetchOrders();
           }}
         />

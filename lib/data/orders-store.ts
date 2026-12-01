@@ -1,3 +1,5 @@
+import { getCloudValue, setCloudValue } from "./cloud-store";
+
 export interface OrderItem {
   id: string;
   productId: string;
@@ -53,42 +55,58 @@ export interface StoreOrder {
   notes?: string;
 }
 
-// In-memory store starting with ZERO mock data — strictly real orders only
+const ORDERS_KV_KEY = "lim_orders_v1";
+
+// Strictly real orders only (zero mock data)
 let ordersStore: StoreOrder[] = [];
+
+export async function getOrdersAsync(): Promise<StoreOrder[]> {
+  const remote = await getCloudValue<StoreOrder[]>(ORDERS_KV_KEY, ordersStore);
+  if (Array.isArray(remote)) {
+    ordersStore = remote;
+  }
+  return ordersStore;
+}
 
 export function getOrders(): StoreOrder[] {
   return ordersStore;
 }
 
-export function syncOrders(incomingOrders: StoreOrder[]): StoreOrder[] {
+export async function syncOrdersAsync(incomingOrders: StoreOrder[]): Promise<StoreOrder[]> {
+  await getOrdersAsync();
   const existingIds = new Set(ordersStore.map((o) => o.id));
   const newOrders = incomingOrders.filter((o) => !existingIds.has(o.id));
   if (newOrders.length > 0) {
     ordersStore = [...newOrders, ...ordersStore].sort(
       (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
     );
+    await setCloudValue(ORDERS_KV_KEY, ordersStore);
   }
   return ordersStore;
 }
 
-export function clearAllOrders(): void {
+export async function clearAllOrdersAsync(): Promise<void> {
   ordersStore = [];
+  await setCloudValue(ORDERS_KV_KEY, []);
 }
 
-export function addOrder(newOrder: Omit<StoreOrder, "orderNumber">): StoreOrder {
+export async function addOrderAsync(newOrder: Omit<StoreOrder, "orderNumber">): Promise<StoreOrder> {
+  await getOrdersAsync();
   const nextOrderNumber = (ordersStore[0]?.orderNumber || 1000) + 1;
   const order: StoreOrder = {
     ...newOrder,
     orderNumber: nextOrderNumber,
   };
   ordersStore = [order, ...ordersStore];
+  await setCloudValue(ORDERS_KV_KEY, ordersStore);
   return order;
 }
 
-export function updateOrderStatus(
+export async function updateOrderStatusAsync(
   orderId: string,
   updates: Partial<Pick<StoreOrder, "payment" | "fulfillment" | "notes" | "deliveryStatus" | "deliveryMethod" | "tags">>
-): StoreOrder | null {
+): Promise<StoreOrder | null> {
+  await getOrdersAsync();
   const index = ordersStore.findIndex((o) => o.id === orderId);
   if (index === -1) return null;
 
@@ -108,5 +126,6 @@ export function updateOrderStatus(
     tags: updates.tags !== undefined ? updates.tags : ordersStore[index].tags,
   };
 
+  await setCloudValue(ORDERS_KV_KEY, ordersStore);
   return ordersStore[index];
 }

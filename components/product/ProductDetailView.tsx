@@ -15,7 +15,12 @@ import { useLocalization } from "@/context/LocalizationContext";
 import { useCart } from "@/context/CartContext";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { cn } from "@/lib/utils/cn";
-import { getMediaFromDB, getAllMediaFromDB } from "@/lib/utils/media-db";
+import {
+  fetchSyncedCatalog,
+  getBaseUniqueProducts,
+  resolveClientCanonicalId,
+  subscribeCatalogUpdates,
+} from "@/lib/utils/catalog-sync";
 
 interface ProductDetailViewProps {
   product: DetailedProduct;
@@ -40,12 +45,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
   // Dynamic Related products state (synced across all surfaces)
   const [relatedProducts, setRelatedProducts] = useState<DetailedProduct[]>(() =>
-    Object.values(PRODUCT_CATALOG)
-      .filter(
-        (p, index, self) =>
-          p.id !== product.id &&
-          self.findIndex((t) => t.id === p.id) === index
-      )
+    getBaseUniqueProducts()
+      .filter((p) => p.id !== resolveClientCanonicalId(product.id))
       .slice(0, 4)
   );
 
@@ -56,125 +57,57 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   }, [currentProduct.images]);
 
   useEffect(() => {
-    // Helper to sync related products from media map and overrides
-    const applyRelatedSync = (mediaMap?: Record<string, any>, overrides?: Record<string, any>) => {
-      setRelatedProducts((prev) =>
-        prev.map((rel) => {
-          const m = mediaMap?.[rel.id] || mediaMap?.[rel.slug];
-          const ov = overrides?.[rel.id] || overrides?.[rel.slug];
-          let updatedImages = rel.images;
-          let updatedVideo = rel.video;
-          let updatedTitle = rel.title;
-          let updatedPrice = rel.basePriceInINR;
+    let mounted = true;
+    const canonicalTargetId = resolveClientCanonicalId(product.id);
 
-          if (ov) {
-            if (ov.images !== undefined) updatedImages = ov.images;
-            if (ov.video !== undefined) updatedVideo = ov.video;
-            if (ov.title) updatedTitle = ov.title;
-            if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
-          }
-          if (m) {
-            if (m.images !== undefined) updatedImages = m.images;
-            if (m.video !== undefined) updatedVideo = m.video;
-          }
-          return {
-            ...rel,
-            title: updatedTitle,
-            basePriceInINR: updatedPrice,
-            images: Array.from(new Set(updatedImages || [])),
-            video: updatedVideo,
-          };
-        })
+    const syncAll = async () => {
+      const { products } = await fetchSyncedCatalog();
+      if (!mounted) return;
+
+      const matched = products.find(
+        (p) =>
+          resolveClientCanonicalId(p.id) === canonicalTargetId ||
+          p.slug === product.slug
+      );
+      if (matched) {
+        setCurrentProduct(matched);
+      }
+
+      setRelatedProducts(
+        products
+          .filter((p) => resolveClientCanonicalId(p.id) !== canonicalTargetId)
+          .slice(0, 4)
       );
     };
 
-    // 1. Check IndexedDB first (holds full videos & photos without size limits)
-    getMediaFromDB(product.id).then((saved) => {
-      if (saved) {
-        setCurrentProduct((prev) => ({
-          ...prev,
-          ...(saved.images !== undefined ? { images: Array.from(new Set(saved.images)) } : {}),
-          ...(saved.video !== undefined ? { video: saved.video } : {}),
-        }));
-      }
-    }).catch(() => {});
+    syncAll();
+    const unsubscribe = subscribeCatalogUpdates(() => {
+      syncAll();
+    });
 
-    getAllMediaFromDB().then((mediaMap) => {
-      if (mediaMap && Object.keys(mediaMap).length > 0) {
-        applyRelatedSync(mediaMap);
-      }
-    }).catch(() => {});
-
-    // 2. Check local storage for immediate preview/updates
-    try {
-      const stored = localStorage.getItem("lim_catalog_overrides_v1");
-      if (stored) {
-        const overrides = JSON.parse(stored);
-        if (overrides[product.id]) {
-          setCurrentProduct((prev) => ({
-            ...prev,
-            ...overrides[product.id],
-            images: Array.from(new Set(overrides[product.id].images !== undefined ? overrides[product.id].images : prev.images)),
-          }));
-        }
-        applyRelatedSync(undefined, overrides);
-      }
-    } catch {}
-
-    // 3. Fetch from /api/products
-    fetch(`/api/products`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.success) {
-          if (data.overrides) {
-            applyRelatedSync(undefined, data.overrides);
-            if (data.overrides[product.id]) {
-              setCurrentProduct((prev) => ({
-                ...prev,
-                ...data.overrides[product.id],
-                images: Array.from(new Set(data.overrides[product.id].images !== undefined ? data.overrides[product.id].images : prev.images)),
-              }));
-            }
-          }
-        }
-      })
-      .catch(() => {});
-
-    fetch(`/api/products?id=${encodeURIComponent(product.id)}`)
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.success && data?.product) {
-          setCurrentProduct((prev) => ({
-            ...prev,
-            ...data.product,
-            images: Array.from(new Set(data.product.images !== undefined ? data.product.images : prev.images)),
-          }));
-        }
-      })
-      .catch(() => {});
-
-    // 4. Listen for live updates
-    const handleUpdate = (e: any) => {
-      if (e.detail?.id === product.id || e.detail?.slug === product.slug) {
-        setCurrentProduct((prev) => ({
-          ...prev,
-          ...e.detail,
-          images: Array.from(new Set(e.detail.images !== undefined ? e.detail.images : prev.images)),
-        }));
-      }
-      getAllMediaFromDB().then((mediaMap) => {
-        try {
-          const stored = localStorage.getItem("lim_catalog_overrides_v1");
-          const overrides = stored ? JSON.parse(stored) : {};
-          applyRelatedSync(mediaMap, overrides);
-        } catch {
-          applyRelatedSync(mediaMap);
-        }
-      }).catch(() => {});
+    return () => {
+      mounted = false;
+      unsubscribe();
     };
-    window.addEventListener("lim_catalog_updated", handleUpdate);
-    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
   }, [product.id, product.slug]);
+
+  // Keep selectedVariant synced with live variant pricing/details from admin
+  useEffect(() => {
+    const liveVariants = currentProduct.variants || [];
+    if (liveVariants.length === 0) {
+      setSelectedVariant({
+        id: "default",
+        name: "Standard",
+        priceInINR: currentProduct.basePriceInINR,
+        compareAtPriceInINR: currentProduct.compareAtPriceInINR,
+      });
+      return;
+    }
+    setSelectedVariant((prev) => {
+      const match = liveVariants.find((v) => v.id === prev?.id) || liveVariants[0];
+      return match;
+    });
+  }, [currentProduct.variants, currentProduct.basePriceInINR, currentProduct.compareAtPriceInINR]);
 
   // Quantity Stepper
   const [quantity, setQuantity] = useState<number>(1);
@@ -184,10 +117,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
     product.video ? "video" : "image"
   );
 
-  // Keep activeMedia on video if no images are present
+  // Keep activeMedia aligned with available media
   useEffect(() => {
     if (uniqueImages.length === 0 && currentProduct.video) {
       setActiveMedia("video");
+    } else if (!currentProduct.video && uniqueImages.length > 0) {
+      setActiveMedia("image");
     }
   }, [uniqueImages.length, currentProduct.video]);
   const [selectedImageIndex, setSelectedImageIndex] = useState<number>(0);
@@ -456,7 +391,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
             </Link>
             <span>/</span>
             <span className="text-black font-semibold truncate max-w-[200px] sm:max-w-none">
-              {product.title}
+              {currentProduct.title}
             </span>
           </nav>
 
@@ -502,6 +437,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                         alt={currentProduct.title}
                         fill
                         priority
+                        unoptimized={(uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("data:") || (uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("http")}
                         sizes="(max-width: 1024px) 100vw, 60vw"
                         className="object-contain rounded-2xl sm:rounded-3xl"
                       />
@@ -559,6 +495,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                         src={imgUrl}
                         alt={`${currentProduct.title} view ${idx + 1}`}
                         fill
+                        unoptimized={imgUrl?.startsWith("data:") || imgUrl?.startsWith("http")}
                         className="object-cover"
                       />
                     )}
@@ -573,7 +510,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
               {/* Product Title */}
               <div>
                 <h1 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-black leading-tight font-sans">
-                  {product.title}
+                  {currentProduct.title}
                 </h1>
 
                 {/* Converted Dynamic Price matching uploaded reference */}
@@ -581,25 +518,25 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                   <span className="text-2xl sm:text-3xl font-black text-black tracking-tight">
                     {formatPrice(selectedVariant.priceInINR)}
                   </span>
-                  {selectedVariant.compareAtPriceInINR && (
+                  {selectedVariant.compareAtPriceInINR && selectedVariant.compareAtPriceInINR > selectedVariant.priceInINR && (
                     <span className="text-base sm:text-lg text-neutral-400 line-through">
                       {formatPrice(selectedVariant.compareAtPriceInINR)}
                     </span>
                   )}
                   <span className="text-xs font-bold uppercase tracking-wider px-2.5 py-1 rounded-md bg-black text-white border border-black">
-                    {product.badge}
+                    {currentProduct.badge}
                   </span>
                 </div>
               </div>
 
               {/* Variants Selector Pills matching uploaded reference */}
-              {product.variants.length > 0 && (
+              {(currentProduct.variants || []).length > 0 && (
                 <div className="space-y-2.5 pt-2">
                   <span className="block text-xs font-mono tracking-wider uppercase text-neutral-600 font-bold">
                     Select Option / Size:
                   </span>
                   <div className="flex flex-wrap gap-2.5">
-                    {product.variants.map((variant) => {
+                    {currentProduct.variants.map((variant) => {
                       const isSelected = selectedVariant.id === variant.id;
                       return (
                         <button
@@ -688,7 +625,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 <div className="bg-emerald-500/15 border border-emerald-500/40 text-emerald-800 rounded-xl p-3.5 text-xs sm:text-sm font-medium flex items-center justify-between animate-in fade-in duration-200">
                   <span className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    Added {quantity} × {product.title} ({selectedVariant.name}) to cart!
+                    Added {quantity} × {currentProduct.title} ({selectedVariant.name}) to cart!
                   </span>
                   <button
                     type="button"
@@ -705,22 +642,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                 
                 {/* 1. One-Line Premium Headline */}
                 <h2 className="text-xl sm:text-2xl font-black tracking-tight text-black leading-snug font-sans">
-                  {product.headline}
+                  {currentProduct.headline}
                 </h2>
 
                 {/* 2. Short Emotional/Product Introduction */}
                 <p className="text-sm sm:text-base text-neutral-800 leading-relaxed font-sans">
-                  {product.introduction}
+                  {currentProduct.introduction}
                 </p>
 
                 {/* 3. How It Works / Experience */}
                 <div className="bg-white/85 border border-black/10 rounded-2xl p-5 sm:p-6 space-y-3 shadow-xs">
                   <h3 className="text-xs sm:text-sm font-mono font-bold tracking-wider uppercase text-black flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-black" />
-                    {product.experienceTitle}
+                    {currentProduct.experienceTitle}
                   </h3>
                   <div className="space-y-2 text-xs sm:text-sm text-neutral-700 leading-relaxed font-sans">
-                    {product.experienceContent.map((para, idx) => (
+                    {(currentProduct.experienceContent || []).map((para, idx) => (
                       <p key={idx}>{para}</p>
                     ))}
                   </div>
@@ -732,7 +669,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                     Key Features
                   </span>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                    {product.keyFeatures.map((feat, idx) => (
+                    {(currentProduct.keyFeatures || []).map((feat, idx) => (
                       <div
                         key={idx}
                         className="flex items-center gap-2.5 bg-white/70 border border-black/10 rounded-xl px-3.5 py-2.5 text-xs text-neutral-900 font-semibold"
@@ -749,7 +686,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                     Perfect For
                   </span>
                   <div className="flex flex-wrap gap-2">
-                    {product.perfectFor.map((item, idx) => (
+                    {(currentProduct.perfectFor || []).map((item, idx) => (
                       <span
                         key={idx}
                         className="px-3 py-1.5 rounded-full bg-white/80 border border-black/10 text-xs text-neutral-900 font-medium"
@@ -762,9 +699,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
                 {/* 8. Final LightinMotion Tagline Banner */}
                 <div className="p-4 rounded-xl bg-white/80 border-l-4 border-black border-y border-r border-black/10 text-sm text-black">
-                  <span className="font-black text-black not-italic font-mono">{product.title}</span>
+                  <span className="font-black text-black not-italic font-mono">{currentProduct.title}</span>
                   <span className="text-neutral-400 mx-2">—</span>
-                  <span className="italic text-neutral-700 font-medium">{product.tagline}</span>
+                  <span className="italic text-neutral-700 font-medium">{currentProduct.tagline}</span>
                 </div>
               </div>
 
@@ -792,7 +729,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                           Technical Specifications:
                         </span>
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                          {product.specs.map((spec, i) => (
+                          {(currentProduct.specs || []).map((spec, i) => (
                             <div key={i} className="flex flex-col bg-white/80 p-2.5 rounded-xl border border-black/10">
                               <span className="text-neutral-500 font-mono text-[10px] uppercase font-semibold">
                                 {spec.label}
@@ -811,7 +748,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                           What&apos;s Included:
                         </span>
                         <ul className="text-xs text-neutral-800 space-y-1.5 list-none">
-                          {product.whatsInTheBox.map((item, i) => (
+                          {(currentProduct.whatsInTheBox || []).map((item, i) => (
                             <li key={i} className="flex items-center gap-2">
                               <span className="text-black font-bold">✓</span>
                               <span>{item}</span>
@@ -1372,6 +1309,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                           src={primaryMedia || "/logo.png"}
                           alt={rel.title}
                           fill
+                          unoptimized={primaryMedia?.startsWith("data:") || primaryMedia?.startsWith("http")}
                           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                           className="object-cover group-hover:scale-105 transition-transform duration-300"
                         />

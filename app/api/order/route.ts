@@ -1,11 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrders, addOrder, updateOrderStatus, syncOrders, clearAllOrders } from "@/lib/data/orders-store";
-import { incrementDiscountUsage } from "@/lib/data/discounts-store";
+import {
+  getOrdersAsync,
+  addOrderAsync,
+  updateOrderStatusAsync,
+  syncOrdersAsync,
+  clearAllOrdersAsync,
+} from "@/lib/data/orders-store";
+import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export async function GET() {
   try {
-    const orders = getOrders();
+    const orders = await getOrdersAsync();
     return NextResponse.json({
       success: true,
       orders,
@@ -24,7 +33,7 @@ export async function POST(req: NextRequest) {
 
     const orderId = `LIM-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
 
-    const newOrder = addOrder({
+    const newOrder = await addOrderAsync({
       id: orderId,
       createdAt: new Date().toISOString(),
       channel: "Online Store",
@@ -48,7 +57,9 @@ export async function POST(req: NextRequest) {
       payment: {
         method: paymentMethod || "razorpay",
         status: paymentDetails?.status || (paymentMethod === "razorpay" ? "Paid" : "Pending"),
-        transactionId: paymentDetails?.transactionId || (paymentMethod === "razorpay" ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}` : undefined),
+        transactionId:
+          paymentDetails?.transactionId ||
+          (paymentMethod === "razorpay" ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}` : undefined),
       },
       fulfillment: {
         status: "Unfulfilled",
@@ -61,7 +72,7 @@ export async function POST(req: NextRequest) {
         variantName: it.variantName || "Standard",
         price: it.price || 0,
         compareAtPrice: it.compareAtPrice,
-        image: it.image || "/images/products/sync-controller-1.png",
+        image: it.image || "/logo.png",
         quantity: it.quantity || 1,
       })),
       subtotal: subtotal || total || 0,
@@ -72,47 +83,39 @@ export async function POST(req: NextRequest) {
     });
 
     if (discountCode) {
-      incrementDiscountUsage(discountCode);
+      await incrementDiscountUsageAsync(discountCode);
     }
 
-    // Automatically push new order directly to Shiprocket logistics
     try {
-      shiprocket.createOrder({
-        orderId,
-        customer: newOrder.customer,
-        delivery: newOrder.delivery,
-        items: newOrder.items,
-        paymentMethod: newOrder.payment.method,
-        subtotal: newOrder.subtotal,
-        total: newOrder.total,
-      }).then((res) => {
-        if (res.success && res.shipmentId) {
-          updateOrderStatus(orderId, {
-            fulfillment: {
-              status: "In Transit",
-              trackingNumber: res.awbCode || `SR-SHP-${res.shipmentId}`,
-              carrier: "Shiprocket Express",
-              fulfilledAt: new Date().toISOString(),
-            },
-            notes: `Auto-dispatched to Shiprocket (ID: ${res.orderId}, Shipment: ${res.shipmentId})`,
-          });
-          console.log(`[SHIPROCKET AUTO-SYNC SUCCESS] [${orderId}] Shipment ID: ${res.shipmentId}`);
-        }
-      }).catch((e) => {
-        console.warn(`[SHIPROCKET AUTO-SYNC NON-BLOCKING ERROR] [${orderId}]`, e);
-      });
+      shiprocket
+        .createOrder({
+          orderId,
+          customer: newOrder.customer,
+          delivery: newOrder.delivery,
+          items: newOrder.items,
+          paymentMethod: newOrder.payment.method,
+          subtotal: newOrder.subtotal,
+          total: newOrder.total,
+        })
+        .then(async (res) => {
+          if (res.success && res.shipmentId) {
+            await updateOrderStatusAsync(orderId, {
+              fulfillment: {
+                status: "In Transit",
+                trackingNumber: res.awbCode || `SR-SHP-${res.shipmentId}`,
+                carrier: "Shiprocket Express",
+                fulfilledAt: new Date().toISOString(),
+              },
+              notes: `Auto-dispatched to Shiprocket (ID: ${res.orderId}, Shipment: ${res.shipmentId})`,
+            });
+          }
+        })
+        .catch((e) => {
+          console.warn(`[SHIPROCKET AUTO-SYNC NON-BLOCKING ERROR] [${orderId}]`, e);
+        });
     } catch (e) {
       console.warn("[SHIPROCKET TRIGGER ERROR]", e);
     }
-
-    console.log(`[NEW STORE ORDER PLACED] [${orderId}]`, {
-      orderId,
-      customer: `${delivery.firstName} ${delivery.lastName}`,
-      email: contact.email,
-      phone: delivery.phone,
-      total,
-      itemCount: items?.length || 0,
-    });
 
     return NextResponse.json({
       success: true,
@@ -138,7 +141,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: "orderId is required" }, { status: 400 });
     }
 
-    const updated = updateOrderStatus(orderId, {
+    const updated = await updateOrderStatusAsync(orderId, {
       fulfillment: fulfillmentStatus
         ? {
             status: fulfillmentStatus,
@@ -166,11 +169,11 @@ export async function PUT(req: NextRequest) {
   try {
     const body = await req.json();
     if (body.clear === true) {
-      clearAllOrders();
+      await clearAllOrdersAsync();
       return NextResponse.json({ success: true, count: 0, orders: [] });
     }
     if (Array.isArray(body.orders)) {
-      const synced = syncOrders(body.orders);
+      const synced = await syncOrdersAsync(body.orders);
       return NextResponse.json({ success: true, count: synced.length, orders: synced });
     }
     return NextResponse.json({ success: false, error: "Invalid orders payload" }, { status: 400 });

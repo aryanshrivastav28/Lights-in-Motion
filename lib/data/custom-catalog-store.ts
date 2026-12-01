@@ -1,82 +1,213 @@
-import fs from "fs";
-import path from "path";
 import { DetailedProduct, PRODUCT_CATALOG } from "./product-catalog";
+import { getCloudValue, setCloudValue } from "./cloud-store";
 
-const STORE_PATH =
-  process.env.VERCEL || process.env.NODE_ENV === "production"
-    ? path.join("/tmp", "custom-products.json")
-    : path.join(process.cwd(), "lib", "data", "custom-products.json");
+export interface CatalogCloudState {
+  overrides: Record<string, Partial<DetailedProduct> & { updatedAt?: number }>;
+  customProducts: DetailedProduct[];
+  deletedIds: string[];
+}
 
-// In-memory runtime cache for serverless execution
-let inMemoryOverrides: Record<string, Partial<DetailedProduct>> = {};
+const CATALOG_KV_KEY = "lim_catalog_state_v1";
 
-// Helper to load overrides safely
-function loadOverrides(): Record<string, Partial<DetailedProduct>> {
-  try {
-    if (Object.keys(inMemoryOverrides).length > 0) {
-      return inMemoryOverrides;
-    }
-    if (fs.existsSync(STORE_PATH)) {
-      const content = fs.readFileSync(STORE_PATH, "utf-8");
-      inMemoryOverrides = JSON.parse(content || "{}");
-      return inMemoryOverrides;
-    }
-  } catch (err) {
-    console.error("Failed to read custom-products.json:", err);
+const DEFAULT_STATE: CatalogCloudState = {
+  overrides: {},
+  customProducts: [],
+  deletedIds: [],
+};
+
+export function resolveCanonicalId(idOrSlug: string): string {
+  const lower = idOrSlug.toLowerCase();
+  const aliasMap: Record<string, string> = {
+    "cloud-lights": "cloudlights",
+    "custom-sync-lights": "custom-strip-light",
+    "hdmi-sync-box": "sync-box",
+  };
+  if (aliasMap[lower]) return aliasMap[lower];
+  const base = PRODUCT_CATALOG[idOrSlug] || PRODUCT_CATALOG[lower];
+  return base ? base.id : idOrSlug;
+}
+
+export async function getCatalogState(): Promise<CatalogCloudState> {
+  const state = await getCloudValue<CatalogCloudState>(CATALOG_KV_KEY, DEFAULT_STATE);
+  return {
+    overrides: state?.overrides || {},
+    customProducts: Array.isArray(state?.customProducts) ? state.customProducts : [],
+    deletedIds: Array.isArray(state?.deletedIds) ? state.deletedIds : [],
+  };
+}
+
+export async function getAllCustomOverrides(): Promise<
+  Record<string, Partial<DetailedProduct> & { updatedAt?: number }>
+> {
+  const state = await getCatalogState();
+  return state.overrides;
+}
+
+export async function getAllMergedProducts(): Promise<DetailedProduct[]> {
+  const state = await getCatalogState();
+  const deletedSet = new Set(state.deletedIds.map((id) => resolveCanonicalId(id)));
+
+  const baseUnique = Object.values(PRODUCT_CATALOG).filter(
+    (product, index, self) => self.findIndex((p) => p.id === product.id) === index
+  );
+
+  const mergedBase = baseUnique
+    .filter((p) => !deletedSet.has(p.id))
+    .map((p) => {
+      const ov = state.overrides[p.id] || state.overrides[p.slug];
+      if (!ov) return p;
+      return {
+        ...p,
+        ...ov,
+        images: ov.images !== undefined ? Array.from(new Set(ov.images)) : p.images,
+      };
+    });
+
+  const mergedCustom = state.customProducts
+    .filter((p) => !deletedSet.has(p.id))
+    .map((p) => {
+      const ov = state.overrides[p.id] || state.overrides[p.slug];
+      if (!ov) return p;
+      return {
+        ...p,
+        ...ov,
+        images: ov.images !== undefined ? Array.from(new Set(ov.images)) : p.images,
+      };
+    });
+
+  return [...mergedBase, ...mergedCustom];
+}
+
+export async function getMergedProduct(id: string): Promise<DetailedProduct | null> {
+  const state = await getCatalogState();
+  const canonicalId = resolveCanonicalId(id);
+  const deletedSet = new Set(state.deletedIds.map((d) => resolveCanonicalId(d)));
+
+  if (deletedSet.has(canonicalId)) {
+    return null;
   }
-  return inMemoryOverrides;
-}
 
-// Helper to persist overrides safely
-function saveOverrides(overrides: Record<string, Partial<DetailedProduct>>) {
-  inMemoryOverrides = overrides;
-  try {
-    fs.writeFileSync(STORE_PATH, JSON.stringify(overrides, null, 2), "utf-8");
-  } catch (err) {
-    console.warn("Could not write to local file on serverless filesystem, kept in memory:", err);
-  }
-}
+  const base =
+    PRODUCT_CATALOG[canonicalId] ||
+    PRODUCT_CATALOG[id] ||
+    PRODUCT_CATALOG[id.toLowerCase()] ||
+    state.customProducts.find((p) => p.id === canonicalId || p.slug === id);
 
-export function getAllCustomOverrides(): Record<string, Partial<DetailedProduct>> {
-  return loadOverrides();
-}
-
-export function getMergedProduct(id: string): DetailedProduct | null {
-  const base = PRODUCT_CATALOG[id] || PRODUCT_CATALOG[id.toLowerCase()];
   if (!base) return null;
 
-  const overrides = loadOverrides();
-  const override = overrides[id] || overrides[base.id];
+  const override = state.overrides[canonicalId] || state.overrides[id] || state.overrides[base.slug];
   if (!override) return base;
 
   return {
     ...base,
     ...override,
+    images: override.images !== undefined ? Array.from(new Set(override.images)) : base.images,
   };
 }
 
-export function updateCustomProduct(id: string, updates: Partial<DetailedProduct>): DetailedProduct {
-  const overrides = loadOverrides();
-  const base = PRODUCT_CATALOG[id] || PRODUCT_CATALOG[id.toLowerCase()];
-  const canonicalId = base ? base.id : id;
+export async function updateCustomProduct(
+  id: string,
+  updates: Partial<DetailedProduct> & { updatedAt?: number }
+): Promise<{
+  product: DetailedProduct;
+  persistedToCloud: boolean;
+  provider: string;
+  error?: string;
+}> {
+  const state = await getCatalogState();
+  const canonicalId = resolveCanonicalId(id);
 
-  overrides[canonicalId] = {
-    ...(overrides[canonicalId] || {}),
+  // If resurrecting a deleted id via explicit create/update
+  state.deletedIds = state.deletedIds.filter((d) => resolveCanonicalId(d) !== canonicalId);
+
+  const base =
+    PRODUCT_CATALOG[canonicalId] ||
+    PRODUCT_CATALOG[id] ||
+    PRODUCT_CATALOG[id.toLowerCase()] ||
+    state.customProducts.find((p) => p.id === canonicalId || p.slug === id);
+
+  const cleanUpdates: Partial<DetailedProduct> & { updatedAt?: number } = {
     ...updates,
+    updatedAt: updates.updatedAt || Date.now(),
   };
 
-  saveOverrides(overrides);
-
-  // Also patch runtime PRODUCT_CATALOG
-  if (PRODUCT_CATALOG[canonicalId]) {
-    PRODUCT_CATALOG[canonicalId] = {
-      ...PRODUCT_CATALOG[canonicalId],
-      ...updates,
-    };
+  if (cleanUpdates.images !== undefined) {
+    cleanUpdates.images = Array.from(new Set(cleanUpdates.images));
   }
 
-  return {
+  // Recompute basePriceInINR from first variant if variants were updated and basePrice wasn't explicitly specified
+  if (
+    Array.isArray(cleanUpdates.variants) &&
+    cleanUpdates.variants.length > 0 &&
+    cleanUpdates.basePriceInINR === undefined
+  ) {
+    cleanUpdates.basePriceInINR = Math.min(
+      ...cleanUpdates.variants.map((v) => Number(v.priceInINR) || 0)
+    );
+  }
+
+  state.overrides[canonicalId] = {
+    ...(state.overrides[canonicalId] || {}),
+    ...cleanUpdates,
+  };
+
+  // Sync aliases if base has alternate keys
+  if (canonicalId === "cloudlights") state.overrides["cloud-lights"] = state.overrides[canonicalId];
+  if (canonicalId === "custom-strip-light")
+    state.overrides["custom-sync-lights"] = state.overrides[canonicalId];
+  if (canonicalId === "sync-box") state.overrides["hdmi-sync-box"] = state.overrides[canonicalId];
+
+  // If it's a brand-new product not in PRODUCT_CATALOG, add/update customProducts
+  if (!PRODUCT_CATALOG[canonicalId]) {
+    const existingIdx = state.customProducts.findIndex((p) => p.id === canonicalId);
+    const fullProduct = {
+      ...(base || {}),
+      ...cleanUpdates,
+      id: canonicalId,
+      slug: (cleanUpdates.slug || canonicalId) as string,
+    } as DetailedProduct;
+
+    if (existingIdx !== -1) {
+      state.customProducts[existingIdx] = fullProduct;
+    } else {
+      state.customProducts.push(fullProduct);
+    }
+  }
+
+  const persistResult = await setCloudValue(CATALOG_KV_KEY, state);
+
+  const mergedProduct = {
     ...(base || {}),
-    ...updates,
+    ...state.overrides[canonicalId],
   } as DetailedProduct;
+
+  return {
+    product: mergedProduct,
+    ...persistResult,
+  };
+}
+
+export async function deleteCatalogProduct(id: string): Promise<{
+  success: boolean;
+  persistedToCloud: boolean;
+  provider: string;
+}> {
+  const state = await getCatalogState();
+  const canonicalId = resolveCanonicalId(id);
+
+  if (!state.deletedIds.includes(canonicalId)) {
+    state.deletedIds.push(canonicalId);
+  }
+  state.customProducts = state.customProducts.filter(
+    (p) => p.id !== canonicalId && p.slug !== id
+  );
+  delete state.overrides[canonicalId];
+  delete state.overrides[id];
+
+  const persistResult = await setCloudValue(CATALOG_KV_KEY, state);
+  return {
+    success: true,
+    persistedToCloud: persistResult.persistedToCloud,
+    provider: persistResult.provider,
+  };
 }

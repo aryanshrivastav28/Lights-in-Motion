@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrders, updateOrderStatus } from "@/lib/data/orders-store";
+import { getOrdersAsync, updateOrderStatusAsync } from "@/lib/data/orders-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
 
 export async function POST(req: NextRequest) {
@@ -11,7 +11,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Order ID required" }, { status: 400 });
     }
 
-    const orders = getOrders();
+    const orders = await getOrdersAsync();
     const order = orders.find((o) => o.id === orderId);
 
     if (!order) {
@@ -32,8 +32,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: result.error }, { status: 500 });
     }
 
-    // Update store order with Shiprocket shipment details
-    const updated = updateOrderStatus(order.id, {
+    const updated = await updateOrderStatusAsync(order.id, {
       fulfillment: {
         status: "In Transit",
         trackingNumber: result.awbCode || `SR-SHP-${result.shipmentId}`,

@@ -1,102 +1,46 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { PRODUCT_CATALOG } from "@/lib/data/product-catalog";
+import { DetailedProduct } from "@/lib/data/product-catalog";
 import { useLocalization } from "@/context/LocalizationContext";
 import { Container } from "@/components/ui/Container";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
-import { getAllMediaFromDB } from "@/lib/utils/media-db";
+import {
+  fetchSyncedCatalog,
+  getBaseUniqueProducts,
+  subscribeCatalogUpdates,
+} from "@/lib/utils/catalog-sync";
 
 export const StorefrontCatalog: React.FC = () => {
-  const { t, formatPrice } = useLocalization();
+  const { formatPrice } = useLocalization();
   const [activeCategory, setActiveCategory] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
-  // Get distinct products from catalog (ignoring aliases) and dynamically sync with admin updates
-  const [catalogProducts, setCatalogProducts] = useState(() =>
-    Object.values(PRODUCT_CATALOG).filter(
-      (product, index, self) => self.findIndex((p) => p.id === product.id) === index
-    )
+  const [catalogProducts, setCatalogProducts] = useState<DetailedProduct[]>(() =>
+    getBaseUniqueProducts()
   );
 
-  React.useEffect(() => {
-    const applyCatalogSync = (mediaMap?: Record<string, any>, overrides?: Record<string, any>) => {
-      setCatalogProducts((prev) =>
-        prev.map((p) => {
-          const m = mediaMap?.[p.id] || mediaMap?.[p.slug];
-          const ov = overrides?.[p.id] || overrides?.[p.slug];
-          let updatedImages = p.images;
-          let updatedVideo = p.video;
-          let updatedTitle = p.title;
-          let updatedPrice = p.basePriceInINR;
-
-          if (ov) {
-            if (ov.images !== undefined) updatedImages = ov.images;
-            if (ov.video !== undefined) updatedVideo = ov.video;
-            if (ov.title) updatedTitle = ov.title;
-            if (ov.basePriceInINR) updatedPrice = ov.basePriceInINR;
-          }
-          if (m) {
-            if (m.images !== undefined) updatedImages = m.images;
-            if (m.video !== undefined) updatedVideo = m.video;
-          }
-          return {
-            ...p,
-            title: updatedTitle,
-            basePriceInINR: updatedPrice,
-            images: Array.from(new Set(updatedImages || [])),
-            video: updatedVideo,
-          };
-        })
-      );
+  useEffect(() => {
+    let mounted = true;
+    const syncAll = async () => {
+      const { products } = await fetchSyncedCatalog();
+      if (mounted) {
+        setCatalogProducts(products);
+      }
     };
 
-    // 1. Check IndexedDB
-    getAllMediaFromDB().then((mediaMap) => {
-      if (Object.keys(mediaMap).length > 0) {
-        applyCatalogSync(mediaMap);
-      }
-    }).catch(() => {});
+    syncAll();
+    const unsubscribe = subscribeCatalogUpdates(() => {
+      syncAll();
+    });
 
-    try {
-      const stored = localStorage.getItem("lim_catalog_overrides_v1");
-      if (stored) {
-        const overrides = JSON.parse(stored);
-        applyCatalogSync(undefined, overrides);
-      }
-    } catch {}
-
-    fetch("/api/products")
-      .then((r) => r.json())
-      .then((data) => {
-        if (data?.success && data?.overrides) {
-          applyCatalogSync(undefined, data.overrides);
-        }
-      })
-      .catch(() => {});
-
-    const handleUpdate = (e: any) => {
-      if (e.detail?.id) {
-        const d = e.detail;
-        setCatalogProducts((prev) =>
-          prev.map((p) => (p.id === d.id || p.slug === d.slug ? { ...p, ...d, images: Array.from(new Set(d.images || p.images)) } : p))
-        );
-      }
-      getAllMediaFromDB().then((mediaMap) => {
-        try {
-          const stored = localStorage.getItem("lim_catalog_overrides_v1");
-          const overrides = stored ? JSON.parse(stored) : {};
-          applyCatalogSync(mediaMap, overrides);
-        } catch {
-          applyCatalogSync(mediaMap);
-        }
-      }).catch(() => {});
+    return () => {
+      mounted = false;
+      unsubscribe();
     };
-    window.addEventListener("lim_catalog_updated", handleUpdate);
-    return () => window.removeEventListener("lim_catalog_updated", handleUpdate);
   }, []);
 
   const categories = [
@@ -107,13 +51,12 @@ export const StorefrontCatalog: React.FC = () => {
   ];
 
   const filteredProducts = catalogProducts.filter((product) => {
-    const matchesCategory =
-      activeCategory === "ALL" || product.category === activeCategory;
+    const matchesCategory = activeCategory === "ALL" || product.category === activeCategory;
     const matchesSearch =
       searchQuery === "" ||
       product.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      product.headline.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      product.introduction.toLowerCase().includes(searchQuery.toLowerCase());
+      (product.headline || "").toLowerCase().includes(searchQuery.toLowerCase()) ||
+      (product.introduction || "").toLowerCase().includes(searchQuery.toLowerCase());
     return matchesCategory && matchesSearch;
   });
 
@@ -232,9 +175,18 @@ export const StorefrontCatalog: React.FC = () => {
                   className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-[#ECEAE4] border border-black/5 shadow-inner block"
                 >
                   {(() => {
-                    const cleanImgs = (product.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
-                    const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || product.video;
-                    const isVid = primary?.endsWith(".mp4") || primary?.startsWith("data:video/") || (cleanImgs.length === 0 && !!product.video);
+                    const cleanImgs = (product.images || []).filter(
+                      (img, idx, arr) => arr.indexOf(img) === idx
+                    );
+                    const primary =
+                      (cleanImgs.length > 0 ? cleanImgs[0] : null) || product.video || "/logo.png";
+                    const isVid =
+                      primary?.endsWith(".mp4") ||
+                      primary?.endsWith(".webm") ||
+                      primary?.endsWith(".mov") ||
+                      primary?.startsWith("data:video/") ||
+                      primary?.includes("/video/upload/") ||
+                      (cleanImgs.length === 0 && !!product.video);
 
                     return isVid ? (
                       <video
@@ -250,6 +202,7 @@ export const StorefrontCatalog: React.FC = () => {
                         src={primary || "/logo.png"}
                         alt={product.title}
                         fill
+                        unoptimized={primary?.startsWith("data:") || primary?.startsWith("http")}
                         sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
                         className="object-cover transition-transform duration-500 group-hover:scale-105"
                       />
@@ -288,11 +241,12 @@ export const StorefrontCatalog: React.FC = () => {
                     <span className="text-black font-black text-xs sm:text-xl tracking-tight">
                       {formatPrice(product.basePriceInINR)}
                     </span>
-                    {product.compareAtPriceInINR && (
-                      <span className="text-neutral-500 line-through text-[10px] sm:text-sm font-normal">
-                        {formatPrice(product.compareAtPriceInINR)}
-                      </span>
-                    )}
+                    {product.compareAtPriceInINR &&
+                      product.compareAtPriceInINR > product.basePriceInINR && (
+                        <span className="text-neutral-500 line-through text-[10px] sm:text-sm font-normal">
+                          {formatPrice(product.compareAtPriceInINR)}
+                        </span>
+                      )}
                   </div>
                 </div>
 

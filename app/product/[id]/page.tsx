@@ -17,7 +17,7 @@ interface ProductPageProps {
 export async function generateMetadata({ params }: ProductPageProps): Promise<Metadata> {
   const { id } = await params;
   const product =
-    getMergedProduct(id) ||
+    (await getMergedProduct(id)) ||
     PRODUCT_CATALOG[id] ||
     PRODUCT_CATALOG[id.toLowerCase()] ||
     PRODUCT_CATALOG["cloudlights"];
@@ -31,7 +31,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
 export default async function ProductPage({ params }: ProductPageProps) {
   const { id } = await params;
   const product =
-    getMergedProduct(id) ||
+    (await getMergedProduct(id)) ||
     PRODUCT_CATALOG[id] ||
     PRODUCT_CATALOG[id.toLowerCase()] ||
     PRODUCT_CATALOG["cloudlights"];

@@ -3,7 +3,12 @@
 import { AnimatePresence, motion } from "framer-motion";
 import React, { useState, useEffect } from "react";
 import { cn } from "@/lib/utils/cn";
-import { SITE_IMAGES } from "@/lib/config/site-images";
+import { SITE_IMAGES, PRODUCTS_SHOWCASE } from "@/lib/config/site-images";
+import {
+  fetchSyncedCatalog,
+  resolveClientCanonicalId,
+  subscribeCatalogUpdates,
+} from "@/lib/utils/catalog-sync";
 
 export interface GalleryItem {
   src: string;
@@ -11,14 +16,79 @@ export interface GalleryItem {
   code: string;
   title?: string;
   fallback?: string;
+  isVideo?: boolean;
 }
 
 const DEFAULT_GALLERY_IMAGES: GalleryItem[] = SITE_IMAGES.gallery;
 
+function isVideoAsset(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.startsWith("data:video/") ||
+    url.endsWith(".mp4") ||
+    url.endsWith(".webm") ||
+    url.endsWith(".mov") ||
+    url.includes("/video/upload/")
+  );
+}
+
 export const HoverExpandGallery: React.FC<{
   images?: GalleryItem[];
   className?: string;
-}> = ({ images = DEFAULT_GALLERY_IMAGES, className }) => {
+}> = ({ images, className }) => {
+  const [syncedImages, setSyncedImages] = useState<GalleryItem[]>(images || DEFAULT_GALLERY_IMAGES);
+
+  useEffect(() => {
+    if (images) {
+      setSyncedImages(images);
+      return;
+    }
+
+    let mounted = true;
+    const syncGallery = async () => {
+      const { products } = await fetchSyncedCatalog();
+      if (!mounted) return;
+
+      const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
+
+      const updated = PRODUCTS_SHOWCASE.map((slot) => {
+        const live = byId.get(resolveClientCanonicalId(slot.id));
+        if (!live) {
+          return {
+            code: `# ${slot.code}`,
+            title: slot.name,
+            alt: slot.description,
+            src: slot.image,
+            fallback: slot.fallbackImage,
+            isVideo: isVideoAsset(slot.image),
+          };
+        }
+        const cleanImgs = (live.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+        const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || live.video || slot.image;
+        return {
+          code: `# ${slot.code}`,
+          title: live.title || slot.name,
+          alt: live.shortDescription || live.introduction || slot.description,
+          src: primary,
+          fallback: slot.fallbackImage,
+          isVideo: isVideoAsset(primary) || (cleanImgs.length === 0 && Boolean(live.video)),
+        };
+      });
+
+      setSyncedImages(updated);
+    };
+
+    syncGallery();
+    const unsub = subscribeCatalogUpdates(() => {
+      syncGallery();
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, [images]);
+
   return (
     <section
       id="hardware-showcase"
@@ -31,7 +101,7 @@ export const HoverExpandGallery: React.FC<{
       </div>
 
       <div className="flex h-full w-full items-center justify-center overflow-hidden">
-        <HoverExpand_001 className={className} images={images} />
+        <HoverExpand_001 className={className} images={syncedImages} />
       </div>
     </section>
   );
@@ -92,6 +162,7 @@ export const HoverExpand_001 = ({
         >
           {images.map((image, index) => {
             const isActive = activeImage === index;
+            const showVideo = image.isVideo || isVideoAsset(image.src);
 
             return (
               <motion.div
@@ -110,8 +181,12 @@ export const HoverExpand_001 = ({
                 initial={{ width: "4.5rem", height: "30rem" }}
                 animate={{
                   width: isActive
-                    ? (isMobile ? "min(21rem, calc(100vw - 4.5rem))" : "26rem")
-                    : (isMobile ? "2.75rem" : "4.5rem"),
+                    ? isMobile
+                      ? "min(21rem, calc(100vw - 4.5rem))"
+                      : "26rem"
+                    : isMobile
+                      ? "2.75rem"
+                      : "4.5rem",
                   height: isMobile ? "22rem" : "30rem",
                 }}
                 transition={{
@@ -124,28 +199,39 @@ export const HoverExpand_001 = ({
                 onHoverStart={() => setActiveImage(index)}
                 onKeyDown={(e) => handleKeyDown(e, index)}
               >
-                {/* Full-Cover Edge-to-Edge Product Image */}
+                {/* Full-Cover Edge-to-Edge Product Image or Video */}
                 <div className="relative w-full h-full overflow-hidden bg-neutral-100 flex items-center justify-center">
-                  <motion.img
-                    src={image.src}
-                    onError={(e) => {
-                      if (image.fallback) {
-                        (e.target as HTMLImageElement).src = image.fallback;
-                      }
-                    }}
-                    animate={{
-                      scale: isActive ? 1.04 : 1,
-                      opacity: isActive ? 1 : 0.65,
-                    }}
-                    transition={{
-                      type: "spring",
-                      stiffness: 280,
-                      damping: 26,
-                    }}
-                    className="w-full h-full object-cover object-center pointer-events-none transform-gpu"
-                    alt={image.alt}
-                    loading="lazy"
-                  />
+                  {showVideo ? (
+                    <video
+                      src={image.src}
+                      autoPlay
+                      loop
+                      muted
+                      playsInline
+                      className="w-full h-full object-cover object-center pointer-events-none"
+                    />
+                  ) : (
+                    <motion.img
+                      src={image.src}
+                      onError={(e) => {
+                        if (image.fallback) {
+                          (e.target as HTMLImageElement).src = image.fallback;
+                        }
+                      }}
+                      animate={{
+                        scale: isActive ? 1.04 : 1,
+                        opacity: isActive ? 1 : 0.65,
+                      }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 280,
+                        damping: 26,
+                      }}
+                      className="w-full h-full object-cover object-center pointer-events-none transform-gpu"
+                      alt={image.alt}
+                      loading="lazy"
+                    />
+                  )}
 
                   {/* Active Card Gradient Overlay */}
                   <AnimatePresence>
@@ -161,7 +247,7 @@ export const HoverExpand_001 = ({
                   </AnimatePresence>
                 </div>
 
-                {/* Active Module Info Bottom Bar (Professional Typography) */}
+                {/* Active Module Info Bottom Bar */}
                 <AnimatePresence>
                   {isActive && (
                     <motion.div

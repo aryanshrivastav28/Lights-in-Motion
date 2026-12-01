@@ -65,6 +65,24 @@ export async function getMediaFromDB(
   }
 }
 
+export async function deleteMediaFromDB(productId: string): Promise<void> {
+  try {
+    const db = await openDB();
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, "readwrite");
+      const store = tx.objectStore(STORE_NAME);
+      store.delete(productId);
+      if (productId.toLowerCase() !== productId) {
+        store.delete(productId.toLowerCase());
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch (err) {
+    console.warn("Could not delete media from IndexedDB:", err);
+  }
+}
+
 export async function getAllMediaFromDB(): Promise<
   Record<string, { images?: string[]; video?: string }>
 > {

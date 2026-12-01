@@ -1,8 +1,10 @@
+import { getCloudValue, setCloudValue } from "./cloud-store";
+
 export interface DiscountCoupon {
   id: string;
   code: string;
   type: "percentage" | "fixed";
-  value: number; // e.g. 10 for 10%, or 200 for ₹200
+  value: number;
   description: string;
   minSubtotal?: number;
   usedCount: number;
@@ -10,8 +12,9 @@ export interface DiscountCoupon {
   isActive: boolean;
 }
 
-// In-memory persistent discounts store initialized with standard default codes
-let discountsStore: DiscountCoupon[] = [
+const DISCOUNTS_KV_KEY = "lim_discounts_v1";
+
+const DEFAULT_DISCOUNTS: DiscountCoupon[] = [
   {
     id: "disc-1",
     code: "LIGHT10",
@@ -47,29 +50,37 @@ let discountsStore: DiscountCoupon[] = [
   },
 ];
 
-export function getDiscounts(): DiscountCoupon[] {
-  return discountsStore;
-}
+let discountsStore: DiscountCoupon[] = [...DEFAULT_DISCOUNTS];
 
-export function syncDiscounts(incomingDiscounts: DiscountCoupon[]): DiscountCoupon[] {
-  const existingCodes = new Set(discountsStore.map((d) => d.code.toUpperCase()));
-  const toAdd = incomingDiscounts.filter((d) => !existingCodes.has(d.code.toUpperCase()));
-  if (toAdd.length > 0) {
-    discountsStore = [...toAdd, ...discountsStore];
+export async function getDiscountsAsync(): Promise<DiscountCoupon[]> {
+  const remote = await getCloudValue<DiscountCoupon[]>(DISCOUNTS_KV_KEY, discountsStore);
+  if (Array.isArray(remote) && remote.length > 0) {
+    discountsStore = remote;
   }
   return discountsStore;
 }
 
-export function addDiscount(input: {
+export async function syncDiscountsAsync(incomingDiscounts: DiscountCoupon[]): Promise<DiscountCoupon[]> {
+  await getDiscountsAsync();
+  const existingCodes = new Set(discountsStore.map((d) => d.code.toUpperCase()));
+  const toAdd = incomingDiscounts.filter((d) => !existingCodes.has(d.code.toUpperCase()));
+  if (toAdd.length > 0) {
+    discountsStore = [...toAdd, ...discountsStore];
+    await setCloudValue(DISCOUNTS_KV_KEY, discountsStore);
+  }
+  return discountsStore;
+}
+
+export async function addDiscountAsync(input: {
   code: string;
   type: "percentage" | "fixed";
   value: number;
   description?: string;
   minSubtotal?: number;
-}): DiscountCoupon {
+}): Promise<DiscountCoupon> {
+  await getDiscountsAsync();
   const normalizedCode = input.code.trim().toUpperCase();
-  
-  // Check if exists
+
   const existingIndex = discountsStore.findIndex((d) => d.code === normalizedCode);
   if (existingIndex !== -1) {
     discountsStore[existingIndex] = {
@@ -80,6 +91,7 @@ export function addDiscount(input: {
       minSubtotal: input.minSubtotal || 0,
       isActive: true,
     };
+    await setCloudValue(DISCOUNTS_KV_KEY, discountsStore);
     return discountsStore[existingIndex];
   }
 
@@ -96,31 +108,40 @@ export function addDiscount(input: {
   };
 
   discountsStore = [newDiscount, ...discountsStore];
+  await setCloudValue(DISCOUNTS_KV_KEY, discountsStore);
   return newDiscount;
 }
 
-export function deleteDiscount(idOrCode: string): boolean {
+export async function deleteDiscountAsync(idOrCode: string): Promise<boolean> {
+  await getDiscountsAsync();
   const initialLength = discountsStore.length;
   discountsStore = discountsStore.filter(
     (d) => d.id !== idOrCode && d.code.toUpperCase() !== idOrCode.toUpperCase()
   );
-  return discountsStore.length < initialLength;
+  if (discountsStore.length < initialLength) {
+    await setCloudValue(DISCOUNTS_KV_KEY, discountsStore);
+    return true;
+  }
+  return false;
 }
 
-export function incrementDiscountUsage(code: string): void {
+export async function incrementDiscountUsageAsync(code: string): Promise<void> {
+  await getDiscountsAsync();
   const normalized = code.trim().toUpperCase();
   const index = discountsStore.findIndex((d) => d.code === normalized);
   if (index !== -1) {
     discountsStore[index].usedCount += 1;
+    await setCloudValue(DISCOUNTS_KV_KEY, discountsStore);
   }
 }
 
-export function validateCoupon(code: string, cartTotal: number): {
+export async function validateCouponAsync(code: string, cartTotal: number): Promise<{
   valid: boolean;
   discountAmount: number;
   message: string;
   coupon?: DiscountCoupon;
-} {
+}> {
+  await getDiscountsAsync();
   const normalized = code.trim().toUpperCase();
   const coupon = discountsStore.find((d) => d.code === normalized && d.isActive);
 

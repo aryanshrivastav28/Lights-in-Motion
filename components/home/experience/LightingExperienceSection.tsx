@@ -1,16 +1,20 @@
 "use client";
 
-import React, { useRef, useState } from "react";
-import Link from "next/link";
+import React, { useRef, useState, useEffect } from "react";
 import { AnimatePresence, motion, useScroll, useMotionValueEvent } from "framer-motion";
 import { PRODUCTS_SHOWCASE, ProductShowcaseItem } from "@/lib/config/site-images";
 import { cn } from "@/lib/utils/cn";
+import {
+  fetchSyncedCatalog,
+  resolveClientCanonicalId,
+  subscribeCatalogUpdates,
+} from "@/lib/utils/catalog-sync";
 
 // Rotational (Clockwise / Anti-clockwise) Motion Variants
 const rotationalVariants = {
   enter: (direction: number) => ({
     rotate: direction > 0 ? 12 : -12,
-    scale: 0.90,
+    scale: 0.9,
     opacity: 0,
     x: direction > 0 ? 60 : -60,
   }),
@@ -28,7 +32,7 @@ const rotationalVariants = {
   },
   exit: (direction: number) => ({
     rotate: direction > 0 ? -12 : 12,
-    scale: 0.90,
+    scale: 0.9,
     opacity: 0,
     x: direction > 0 ? -60 : 60,
     transition: {
@@ -42,9 +46,43 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
   className,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const [showcaseItems, setShowcaseItems] = useState<ProductShowcaseItem[]>(PRODUCTS_SHOWCASE);
   const [activeIdx, setActiveIdx] = useState<number>(0);
   const [direction, setDirection] = useState<number>(1);
   const [videoError, setVideoError] = useState<boolean>(false);
+
+  useEffect(() => {
+    let mounted = true;
+    const syncExperience = async () => {
+      const { products } = await fetchSyncedCatalog();
+      if (!mounted) return;
+      const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
+
+      setShowcaseItems(
+        PRODUCTS_SHOWCASE.map((slot) => {
+          const live = byId.get(resolveClientCanonicalId(slot.id));
+          if (!live) return slot;
+          const cleanImgs = (live.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+          return {
+            ...slot,
+            name: live.title || slot.name,
+            image: cleanImgs[0] || slot.image,
+            video: live.video !== undefined ? live.video : slot.video,
+          };
+        })
+      );
+    };
+
+    syncExperience();
+    const unsub = subscribeCatalogUpdates(() => {
+      syncExperience();
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
 
   const { scrollYProgress } = useScroll({
     target: containerRef,
@@ -52,11 +90,8 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
   });
 
   useMotionValueEvent(scrollYProgress, "change", (latest) => {
-    const total = PRODUCTS_SHOWCASE.length;
-    const computedIndex = Math.min(
-      total - 1,
-      Math.max(0, Math.floor(latest * total))
-    );
+    const total = showcaseItems.length;
+    const computedIndex = Math.min(total - 1, Math.max(0, Math.floor(latest * total)));
     if (computedIndex !== activeIdx) {
       setDirection(computedIndex > activeIdx ? 1 : -1);
       setActiveIdx(computedIndex);
@@ -64,15 +99,8 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
     }
   });
 
-  const handleStepClick = (targetIndex: number) => {
-    if (targetIndex !== activeIdx) {
-      setDirection(targetIndex > activeIdx ? 1 : -1);
-      setActiveIdx(targetIndex);
-      setVideoError(false);
-    }
-  };
-
-  const currentProduct: ProductShowcaseItem = PRODUCTS_SHOWCASE[activeIdx];
+  const currentProduct: ProductShowcaseItem = showcaseItems[activeIdx] || showcaseItems[0];
+  const hasVideo = Boolean(currentProduct?.video) && !videoError;
 
   return (
     <div
@@ -85,8 +113,6 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
     >
       {/* Sticky Viewport Container */}
       <div className="sticky top-0 w-full h-screen flex flex-col justify-between py-6 lg:py-8 overflow-hidden px-6 sm:px-10 max-w-7xl mx-auto">
-        
-
         {/* Main Content Showcase Stage */}
         <div className="w-full my-auto py-2 perspective-[1200px]">
           <AnimatePresence mode="wait" custom={direction}>
@@ -101,9 +127,8 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
             >
               {/* Centered Pure Media Showcase Stage */}
               <div className="relative w-full h-[65vh] sm:h-[72vh] lg:h-[80vh] rounded-[32px] overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_12px_45px_rgba(0,0,0,0.12)] group">
-                
                 {/* Ambient Backdrop Blur */}
-                {!videoError ? (
+                {hasVideo ? (
                   <video
                     key={`bg-${currentProduct.video}`}
                     src={currentProduct.video}
@@ -126,7 +151,7 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
                 )}
 
                 {/* Main Foreground Media Display - Full Bleed Uncropped Card Fill */}
-                {!videoError ? (
+                {hasVideo ? (
                   <video
                     key={currentProduct.video}
                     src={currentProduct.video}
@@ -152,9 +177,6 @@ export const LightingExperienceSection: React.FC<{ className?: string }> = ({
             </motion.div>
           </AnimatePresence>
         </div>
-
-
-
       </div>
     </div>
   );
