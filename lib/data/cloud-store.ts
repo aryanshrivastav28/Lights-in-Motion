@@ -74,7 +74,7 @@ function getKvRestConfig(): { url: string; token: string } | null {
   return null;
 }
 
-function getPool(): Pool | null {
+export function getPool(): Pool | null {
   const conn = getPostgresUrl();
   if (!conn) return null;
 
@@ -295,8 +295,14 @@ export async function checkCloudStatus(): Promise<{
   );
   const hasBlob = Boolean(blobTokenEntry);
 
-  const mediaStorageConfigured = hasCloudinary || hasBlob;
-  const mediaProvider = hasBlob ? "vercel-blob" : hasCloudinary ? "cloudinary" : "inline-data";
+  const mediaStorageConfigured = hasCloudinary || hasBlob || databaseConnected;
+  const mediaProvider = hasBlob
+    ? "vercel-blob"
+    : hasCloudinary
+      ? "cloudinary"
+      : databaseConnected
+        ? "postgresql-stream"
+        : "inline-data";
 
   return {
     databaseConnected,

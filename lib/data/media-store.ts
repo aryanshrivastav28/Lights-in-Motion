@@ -1,0 +1,151 @@
+import { Pool } from "pg";
+import { getPool } from "./cloud-store";
+
+export interface MediaMeta {
+  id: string;
+  filename: string;
+  mimeType: string;
+  totalSize: number;
+  chunkCount: number;
+  chunkSize: number;
+}
+
+export const DEFAULT_MEDIA_CHUNK_SIZE = 1536 * 1024; // 1.5 MB per chunk (well below Vercel 4.5MB limit)
+
+const globalForMedia = globalThis as unknown as {
+  __limMediaTablesReady?: boolean;
+  __limMemoryMedia?: Map<string, { meta: MediaMeta; chunks: Map<number, Buffer> }>;
+};
+
+if (!globalForMedia.__limMemoryMedia) {
+  globalForMedia.__limMemoryMedia = new Map();
+}
+
+async function ensureMediaTables(pool: Pool): Promise<void> {
+  if (globalForMedia.__limMediaTablesReady) return;
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS lim_media_meta (
+      id TEXT PRIMARY KEY,
+      filename TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      total_size INTEGER NOT NULL,
+      chunk_count INTEGER NOT NULL,
+      chunk_size INTEGER NOT NULL DEFAULT 1572864,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS lim_media_chunks (
+      media_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      data BYTEA NOT NULL,
+      PRIMARY KEY (media_id, chunk_index)
+    );
+  `);
+  globalForMedia.__limMediaTablesReady = true;
+}
+
+export async function saveMediaMeta(meta: MediaMeta): Promise<boolean> {
+  globalForMedia.__limMemoryMedia!.set(meta.id, {
+    meta,
+    chunks: globalForMedia.__limMemoryMedia!.get(meta.id)?.chunks || new Map(),
+  });
+
+  const pool = getPool();
+  if (!pool) return false;
+
+  await ensureMediaTables(pool);
+  await pool.query(
+    `
+    INSERT INTO lim_media_meta (id, filename, mime_type, total_size, chunk_count, chunk_size)
+    VALUES ($1, $2, $3, $4, $5, $6)
+    ON CONFLICT (id)
+    DO UPDATE SET
+      filename = EXCLUDED.filename,
+      mime_type = EXCLUDED.mime_type,
+      total_size = EXCLUDED.total_size,
+      chunk_count = EXCLUDED.chunk_count,
+      chunk_size = EXCLUDED.chunk_size;
+    `,
+    [meta.id, meta.filename, meta.mimeType, meta.totalSize, meta.chunkCount, meta.chunkSize]
+  );
+  return true;
+}
+
+export async function saveMediaChunk(
+  mediaId: string,
+  chunkIndex: number,
+  data: Buffer
+): Promise<boolean> {
+  const mem = globalForMedia.__limMemoryMedia!.get(mediaId);
+  if (mem) {
+    mem.chunks.set(chunkIndex, data);
+  }
+
+  const pool = getPool();
+  if (!pool) return false;
+
+  await ensureMediaTables(pool);
+  await pool.query(
+    `
+    INSERT INTO lim_media_chunks (media_id, chunk_index, data)
+    VALUES ($1, $2, $3)
+    ON CONFLICT (media_id, chunk_index)
+    DO UPDATE SET data = EXCLUDED.data;
+    `,
+    [mediaId, chunkIndex, data]
+  );
+  return true;
+}
+
+export async function getMediaMeta(mediaId: string): Promise<MediaMeta | null> {
+  const pool = getPool();
+  if (pool) {
+    try {
+      await ensureMediaTables(pool);
+      const res = await pool.query(
+        `SELECT id, filename, mime_type, total_size, chunk_count, chunk_size FROM lim_media_meta WHERE id = $1 LIMIT 1`,
+        [mediaId]
+      );
+      if (res.rows.length > 0) {
+        const r = res.rows[0];
+        return {
+          id: r.id,
+          filename: r.filename,
+          mimeType: r.mime_type,
+          totalSize: Number(r.total_size),
+          chunkCount: Number(r.chunk_count),
+          chunkSize: Number(r.chunk_size) || DEFAULT_MEDIA_CHUNK_SIZE,
+        };
+      }
+    } catch (err) {
+      console.warn("Postgres getMediaMeta error:", (err as Error).message);
+    }
+  }
+
+  const mem = globalForMedia.__limMemoryMedia!.get(mediaId);
+  return mem ? mem.meta : null;
+}
+
+export async function getMediaChunk(mediaId: string, chunkIndex: number): Promise<Buffer | null> {
+  const pool = getPool();
+  if (pool) {
+    try {
+      await ensureMediaTables(pool);
+      const res = await pool.query(
+        `SELECT data FROM lim_media_chunks WHERE media_id = $1 AND chunk_index = $2 LIMIT 1`,
+        [mediaId, chunkIndex]
+      );
+      if (res.rows.length > 0 && res.rows[0].data) {
+        return Buffer.isBuffer(res.rows[0].data)
+          ? res.rows[0].data
+          : Buffer.from(res.rows[0].data);
+      }
+    } catch (err) {
+      console.warn("Postgres getMediaChunk error:", (err as Error).message);
+    }
+  }
+
+  const mem = globalForMedia.__limMemoryMedia!.get(mediaId);
+  return mem?.chunks.get(chunkIndex) || null;
+}

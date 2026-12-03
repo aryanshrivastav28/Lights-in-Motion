@@ -1,5 +1,5 @@
 import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
-import { getAllMediaFromDB, deleteMediaFromDB } from "./media-db";
+import { getAllMediaFromDB, deleteMediaFromDB, saveMediaToDB } from "./media-db";
 
 export interface CatalogOverrideRecord extends Partial<DetailedProduct> {
   updatedAt?: number;
@@ -17,6 +17,8 @@ const ALIAS_MAP: Record<string, string> = {
   "hdmi-sync-box": "sync-box",
 };
 
+const MEDIA_CHUNK_SIZE = 1536 * 1024; // 1.5 MB
+
 export function resolveClientCanonicalId(idOrSlug: string): string {
   const lower = (idOrSlug || "").toLowerCase();
   if (ALIAS_MAP[lower]) return ALIAS_MAP[lower];
@@ -28,6 +30,132 @@ export function getBaseUniqueProducts(): DetailedProduct[] {
   return Object.values(PRODUCT_CATALOG).filter(
     (product, index, self) => self.findIndex((p) => p.id === product.id) === index
   );
+}
+
+export function isVideoUrl(url?: string): boolean {
+  if (!url) return false;
+  return (
+    url.startsWith("data:video/") ||
+    url.endsWith(".mp4") ||
+    url.endsWith(".webm") ||
+    url.endsWith(".mov") ||
+    url.includes("/videos/") ||
+    url.includes("/video/upload/")
+  );
+}
+
+function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const parts = dataUrl.split(",");
+    if (parts.length < 2) return null;
+    const mimeMatch = parts[0].match(/:(.*?);/);
+    const mime = mimeMatch ? mimeMatch[1] : "application/octet-stream";
+    const binary = atob(parts[1]);
+    const len = binary.length;
+    const bytes = new Uint8Array(len);
+    for (let i = 0; i < len; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}
+
+export async function uploadBlobToMediaApi(
+  blob: Blob,
+  filename: string,
+  mimeType: string
+): Promise<{ url: string; persistedToCloud: boolean }> {
+  const totalSize = blob.size;
+  const mediaId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+
+  if (totalSize <= MEDIA_CHUNK_SIZE) {
+    const fd = new FormData();
+    fd.append("action", "single");
+    fd.append("mediaId", mediaId);
+    fd.append("filename", filename);
+    fd.append("mimeType", mimeType);
+    fd.append("file", blob, filename);
+
+    const res = await fetch("/api/media", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok || !data?.success || !data?.url) {
+      throw new Error(data?.error || "Single media upload failed");
+    }
+    return { url: data.url, persistedToCloud: Boolean(data.persistedToCloud) };
+  }
+
+  const chunkCount = Math.ceil(totalSize / MEDIA_CHUNK_SIZE);
+  const initRes = await fetch("/api/media", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      action: "init",
+      mediaId,
+      filename,
+      mimeType,
+      totalSize,
+      chunkCount,
+      chunkSize: MEDIA_CHUNK_SIZE,
+    }),
+  });
+  const initData = await initRes.json();
+  if (!initRes.ok || !initData?.success || !initData?.url) {
+    throw new Error(initData?.error || "Failed to initialize chunked upload");
+  }
+
+  let persisted = Boolean(initData.persistedToCloud);
+  for (let idx = 0; idx < chunkCount; idx++) {
+    const start = idx * MEDIA_CHUNK_SIZE;
+    const end = Math.min(totalSize, start + MEDIA_CHUNK_SIZE);
+    const slice = blob.slice(start, end, mimeType);
+
+    const fd = new FormData();
+    fd.append("action", "chunk");
+    fd.append("mediaId", mediaId);
+    fd.append("chunkIndex", String(idx));
+    fd.append("chunk", slice, `${filename}.part${idx}`);
+
+    const chunkRes = await fetch("/api/media", { method: "POST", body: fd });
+    const chunkData = await chunkRes.json();
+    if (!chunkRes.ok || !chunkData?.success) {
+      throw new Error(chunkData?.error || `Failed uploading chunk ${idx + 1}/${chunkCount}`);
+    }
+    persisted = persisted && Boolean(chunkData.persistedToCloud);
+  }
+
+  return { url: initData.url, persistedToCloud: persisted };
+}
+
+export async function ensureCloudMediaUrl(
+  url: string,
+  suggestedName = "product-media"
+): Promise<string> {
+  if (!url || !url.startsWith("data:")) {
+    return url;
+  }
+
+  const blob = dataUrlToBlob(url);
+  if (!blob) return url;
+
+  const isVid = blob.type.startsWith("video/");
+  const ext = isVid ? "mp4" : "webp";
+  const filename = `${suggestedName}.${ext}`;
+
+  try {
+    const uploaded = await uploadBlobToMediaApi(
+      blob,
+      filename,
+      blob.type || (isVid ? "video/mp4" : "image/webp")
+    );
+    if (uploaded.persistedToCloud && uploaded.url) {
+      return uploaded.url;
+    }
+  } catch (err) {
+    console.warn("Could not promote data URL to /api/media:", err);
+  }
+  return url;
 }
 
 export async function fetchSyncedCatalog(): Promise<SyncedCatalogResult> {
@@ -104,20 +232,16 @@ export async function fetchSyncedCatalog(): Promise<SyncedCatalogResult> {
     const idbTs = Number(idbMedia.updatedAt || 0);
 
     // Server override is authoritative across devices unless local browser has a strictly newer edit
-    const primaryOv =
-      locTs > srvTs ? { ...srvOv, ...locOv } : { ...locOv, ...srvOv };
+    const primaryOv = locTs > srvTs ? { ...srvOv, ...locOv } : { ...locOv, ...srvOv };
 
-    let finalImages =
-      primaryOv.images !== undefined ? primaryOv.images : baseProd.images;
-    let finalVideo =
-      primaryOv.video !== undefined ? primaryOv.video : baseProd.video;
+    let finalImages = primaryOv.images !== undefined ? primaryOv.images : baseProd.images;
+    let finalVideo = primaryOv.video !== undefined ? primaryOv.video : baseProd.video;
 
-    // Overlay IndexedDB video/images ONLY if local DB entry is >= server timestamp or server omitted heavy video
     if (idbMedia) {
-      if (idbMedia.images !== undefined && idbTs >= srvTs) {
+      if (idbMedia.images !== undefined && (idbTs >= srvTs || srvTs === 0)) {
         finalImages = idbMedia.images;
       }
-      if (idbMedia.video !== undefined && (idbTs >= srvTs || (!finalVideo && idbMedia.video))) {
+      if (idbMedia.video !== undefined && (idbTs >= srvTs || srvTs === 0 || (!finalVideo && idbMedia.video))) {
         finalVideo = idbMedia.video;
       }
     }
@@ -144,6 +268,112 @@ export async function fetchSyncedCatalog(): Promise<SyncedCatalogResult> {
     overrides: mergedOverrides,
     deletedIds: Array.from(deletedSet),
   };
+}
+
+// Automatically push any pre-existing local/IndexedDB edits (including large videos!) into cloud Postgres
+export async function syncLocalCatalogToCloud(): Promise<{
+  syncedCount: number;
+  persistedToCloud: boolean;
+}> {
+  if (typeof window === "undefined") {
+    return { syncedCount: 0, persistedToCloud: false };
+  }
+
+  let serverOverrides: Record<string, CatalogOverrideRecord> = {};
+  try {
+    const res = await fetch(`/api/products?t=${Date.now()}`, { cache: "no-store" });
+    const data = await res.json();
+    if (data?.success) {
+      serverOverrides = data.overrides || {};
+    }
+  } catch {
+    return { syncedCount: 0, persistedToCloud: false };
+  }
+
+  let localOverrides: Record<string, CatalogOverrideRecord> = {};
+  try {
+    const raw = localStorage.getItem("lim_catalog_overrides_v1");
+    if (raw) localOverrides = JSON.parse(raw) || {};
+  } catch {}
+
+  let mediaMap: Record<string, { images?: string[]; video?: string; updatedAt?: number }> = {};
+  try {
+    mediaMap = (await getAllMediaFromDB()) as any;
+  } catch {}
+
+  const candidateIds = new Set<string>([
+    ...Object.keys(localOverrides).map(resolveClientCanonicalId),
+    ...Object.keys(mediaMap).map(resolveClientCanonicalId),
+  ]);
+
+  let syncedCount = 0;
+  let allPersisted = true;
+
+  for (const id of candidateIds) {
+    const srv = serverOverrides[id];
+    const loc = localOverrides[id] || {};
+    const idb = mediaMap[id] || {};
+
+    const needsSync =
+      !srv ||
+      (idb.video && idb.video.startsWith("data:") && (!srv.video || srv.video.startsWith("data:"))) ||
+      (Array.isArray(idb.images) &&
+        idb.images.some((img) => img.startsWith("data:")) &&
+        (!srv.images || srv.images.some((img) => img.startsWith("data:"))));
+
+    if (!needsSync) continue;
+
+    const rawImages = idb.images !== undefined ? idb.images : loc.images;
+    const rawVideo = idb.video !== undefined ? idb.video : loc.video;
+
+    const uploadedImages: string[] | undefined = rawImages
+      ? await Promise.all(
+          rawImages.map((img, i) => ensureCloudMediaUrl(img, `${id}-img-${i}`))
+        )
+      : undefined;
+
+    const uploadedVideo: string | undefined = rawVideo
+      ? await ensureCloudMediaUrl(rawVideo, `${id}-video`)
+      : undefined;
+
+    const updates: Record<string, unknown> = {
+      ...loc,
+      updatedAt: Date.now(),
+    };
+    if (uploadedImages !== undefined) updates.images = uploadedImages;
+    if (uploadedVideo !== undefined) updates.video = uploadedVideo;
+
+    try {
+      const postRes = await fetch("/api/products", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ productId: id, updates }),
+      });
+      const postJson = await postRes.json();
+      if (postJson?.persistedToCloud) {
+        syncedCount += 1;
+        // Update local caches with lightweight permanent /api/media URLs
+        localOverrides[id] = { ...(loc || {}), ...updates } as CatalogOverrideRecord;
+        await saveMediaToDB(id, {
+          images: uploadedImages,
+          video: uploadedVideo,
+        });
+      } else {
+        allPersisted = false;
+      }
+    } catch {
+      allPersisted = false;
+    }
+  }
+
+  if (syncedCount > 0) {
+    try {
+      localStorage.setItem("lim_catalog_overrides_v1", JSON.stringify(localOverrides));
+    } catch {}
+    broadcastCatalogUpdate({ fullSync: true });
+  }
+
+  return { syncedCount, persistedToCloud: allPersisted };
 }
 
 export function broadcastCatalogUpdate(detail?: unknown): void {
@@ -238,14 +468,18 @@ export async function removeProductEverywhere(productId: string): Promise<void> 
   broadcastCatalogUpdate({ deletedId: canonicalId });
 }
 
-export function compressImageToDataUrl(file: File, maxDim = 1400, quality = 0.82): Promise<string> {
+export function compressImageToDataUrl(
+  file: File,
+  maxDim = 1400,
+  quality = 0.82
+): Promise<{ dataUrl: string; blob: Blob | null }> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Failed to read image file"));
     reader.onload = () => {
       const rawUrl = reader.result as string;
       const img = new window.Image();
-      img.onerror = () => resolve(rawUrl);
+      img.onerror = () => resolve({ dataUrl: rawUrl, blob: file });
       img.onload = () => {
         try {
           let { width, height } = img;
@@ -262,16 +496,18 @@ export function compressImageToDataUrl(file: File, maxDim = 1400, quality = 0.82
           canvas.width = width;
           canvas.height = height;
           const ctx = canvas.getContext("2d");
-          if (!ctx) return resolve(rawUrl);
+          if (!ctx) return resolve({ dataUrl: rawUrl, blob: file });
           ctx.drawImage(img, 0, 0, width, height);
-          const webp = canvas.toDataURL("image/webp", quality);
-          if (webp && webp.startsWith("data:image/webp")) {
-            resolve(webp);
-          } else {
-            resolve(canvas.toDataURL("image/jpeg", quality));
-          }
+          canvas.toBlob(
+            (outBlob) => {
+              const dataUrl = canvas.toDataURL("image/webp", quality);
+              resolve({ dataUrl, blob: outBlob || file });
+            },
+            "image/webp",
+            quality
+          );
         } catch {
-          resolve(rawUrl);
+          resolve({ dataUrl: rawUrl, blob: file });
         }
       };
       img.src = rawUrl;
@@ -288,7 +524,7 @@ export async function uploadProductMediaFile(file: File): Promise<{
 }> {
   const isVideo = file.type.startsWith("video/");
 
-  // Check available cloud media provider
+  // 1. Check external CDN (Cloudinary / Vercel Blob) if configured
   try {
     const infoRes = await fetch("/api/upload", { cache: "no-store" });
     const info = await infoRes.json();
@@ -321,15 +557,43 @@ export async function uploadProductMediaFile(file: File): Promise<{
       }
     }
   } catch {
-    // Fallback to inline compressed/data URL
+    // Continue to Neon PostgreSQL chunked media upload
   }
 
+  // 2. Upload compressed image OR chunked video directly into Neon PostgreSQL (/api/media)
   if (!isVideo) {
-    const compressedUrl = await compressImageToDataUrl(file);
-    return { url: compressedUrl, isVideo: false, uploadedToCloudCdn: false };
+    const { dataUrl, blob } = await compressImageToDataUrl(file);
+    try {
+      const targetBlob = blob || file;
+      const uploaded = await uploadBlobToMediaApi(
+        targetBlob,
+        file.name.replace(/\.[^.]+$/, ".webp"),
+        targetBlob.type || "image/webp"
+      );
+      if (uploaded.persistedToCloud && uploaded.url) {
+        return { url: uploaded.url, isVideo: false, uploadedToCloudCdn: true };
+      }
+    } catch {
+      // Fallback to compressed inline dataUrl
+    }
+    return { url: dataUrl, isVideo: false, uploadedToCloudCdn: false };
   }
 
-  // Video fallback when no Cloud CDN is active
+  // Video upload via 1.5MB chunks into Neon Postgres (works for up to 35MB videos on Mobile & PC!)
+  try {
+    const uploaded = await uploadBlobToMediaApi(
+      file,
+      file.name || "product-video.mp4",
+      file.type || "video/mp4"
+    );
+    if (uploaded.persistedToCloud && uploaded.url) {
+      return { url: uploaded.url, isVideo: true, uploadedToCloudCdn: true };
+    }
+  } catch (err) {
+    console.warn("Chunked PostgreSQL video upload warning:", err);
+  }
+
+  // Final local IndexedDB fallback if offline/DB unavailable
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Failed to read video file"));
@@ -337,11 +601,10 @@ export async function uploadProductMediaFile(file: File): Promise<{
     reader.readAsDataURL(file);
   });
 
-  const isHeavy = dataUrl.length > 3 * 1024 * 1024;
   return {
     url: dataUrl,
     isVideo: true,
     uploadedToCloudCdn: false,
-    needsCdnForMobile: isHeavy,
+    needsCdnForMobile: dataUrl.length > 3 * 1024 * 1024,
   };
 }

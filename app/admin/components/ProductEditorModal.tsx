@@ -474,7 +474,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                           src={img}
                           alt={`Product media ${i + 1}`}
                           fill
-                          unoptimized={img.startsWith("data:") || img.startsWith("http")}
+                          unoptimized={img.startsWith("data:") || img.startsWith("http") || img.startsWith("/api/")}
                           className="object-cover"
                         />
                       )}

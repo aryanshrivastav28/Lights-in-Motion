@@ -12,11 +12,13 @@ import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
 import { saveMediaToDB } from "@/lib/utils/media-db";
 import {
   broadcastCatalogUpdate,
+  ensureCloudMediaUrl,
   fetchSyncedCatalog,
   getBaseUniqueProducts,
   removeProductEverywhere,
   resolveClientCanonicalId,
   subscribeCatalogUpdates,
+  syncLocalCatalogToCloud,
 } from "@/lib/utils/catalog-sync";
 
 type AdminTab =
@@ -117,6 +119,8 @@ export default function ShopifyAdminDashboard() {
     getBaseUniqueProducts()
   );
 
+  const [isSyncingAllMedia, setIsSyncingAllMedia] = useState(false);
+
   useEffect(() => {
     let mounted = true;
     const syncAdmin = async () => {
@@ -126,7 +130,18 @@ export default function ShopifyAdminDashboard() {
       }
     };
 
-    syncAdmin();
+    const runInitialCloudPush = async () => {
+      try {
+        const res = await syncLocalCatalogToCloud();
+        if (mounted && res.syncedCount > 0) {
+          setSaveToast(`Synced ${res.syncedCount} existing product upload(s) to live store!`);
+          setTimeout(() => setSaveToast(null), 5000);
+        }
+      } catch {}
+      await syncAdmin();
+    };
+
+    runInitialCloudPush();
     fetch("/api/sync-status", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -1896,6 +1911,29 @@ export default function ShopifyAdminDashboard() {
                 <p className="text-xs text-[#616161]">Manage catalog hardware, photos, videos, variants, and pricing</p>
               </div>
               <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={isSyncingAllMedia}
+                  onClick={async () => {
+                    setIsSyncingAllMedia(true);
+                    try {
+                      const res = await syncLocalCatalogToCloud();
+                      const { products } = await fetchSyncedCatalog();
+                      setCatalogProducts(products);
+                      setSaveToast(
+                        res.syncedCount > 0
+                          ? `Synced ${res.syncedCount} product(s) & media to live website!`
+                          : "All uploaded images & videos are already synced to live website!"
+                      );
+                    } finally {
+                      setIsSyncingAllMedia(false);
+                      setTimeout(() => setSaveToast(null), 5000);
+                    }
+                  }}
+                  className="bg-white hover:bg-[#fafafa] text-[#303030] font-medium text-[12px] px-3 py-1.5 rounded-lg border border-[#d4d4d4] shadow-2xs cursor-pointer disabled:opacity-50"
+                >
+                  {isSyncingAllMedia ? "Syncing Media..." : "Sync All Media Live"}
+                </button>
                 <Link
                   href="/store"
                   target="_blank"
@@ -1988,7 +2026,7 @@ export default function ShopifyAdminDashboard() {
                               src={primaryMedia || "/logo.png"}
                               alt={p.title}
                               fill
-                              unoptimized={Boolean(primaryMedia?.startsWith("data:") || primaryMedia?.startsWith("http"))}
+                              unoptimized={Boolean(primaryMedia?.startsWith("data:") || primaryMedia?.startsWith("http") || primaryMedia?.startsWith("/api/"))}
                               className="object-cover"
                             />
                           )}
@@ -2568,7 +2606,21 @@ export default function ShopifyAdminDashboard() {
           }}
           onSave={async (updatedProduct: DetailedProduct) => {
             const nowTs = Date.now();
-            const record = { ...updatedProduct, updatedAt: nowTs };
+            const promotedImages = await Promise.all(
+              (updatedProduct.images || []).map((img, i) =>
+                ensureCloudMediaUrl(img, `${updatedProduct.id}-img-${i}`)
+              )
+            );
+            const promotedVideo = updatedProduct.video
+              ? await ensureCloudMediaUrl(updatedProduct.video, `${updatedProduct.id}-video`)
+              : undefined;
+
+            const record: DetailedProduct & { updatedAt: number } = {
+              ...updatedProduct,
+              images: promotedImages,
+              video: promotedVideo,
+              updatedAt: nowTs,
+            };
 
             if (PRODUCT_CATALOG[record.id]) {
               PRODUCT_CATALOG[record.id] = {
@@ -2587,7 +2639,7 @@ export default function ShopifyAdminDashboard() {
               console.warn("IndexedDB sync warning:", e);
             }
 
-            // 2. Sync overrides + custom products to localStorage
+            // 2. Sync metadata + permanent URLs to localStorage
             try {
               const stored = localStorage.getItem("lim_catalog_overrides_v1");
               const currentOverrides = stored ? JSON.parse(stored) : {};
@@ -2611,15 +2663,16 @@ export default function ShopifyAdminDashboard() {
               console.warn("LocalStorage quota limit, media safely stored in IndexedDB");
             }
 
-            // 3. Persist to /api/products cloud store
+            // 3. Persist directly to /api/products cloud store
             let syncedToCloud = false;
             try {
-              const isHeavyVideo = record.video && record.video.length > 3 * 1024 * 1024;
+              const isHeavyInlineVideo =
+                record.video && record.video.startsWith("data:") && record.video.length > 3 * 1024 * 1024;
               const payload = {
                 productId: record.id,
                 updates: {
                   ...record,
-                  ...(isHeavyVideo ? { video: undefined } : {}),
+                  ...(isHeavyInlineVideo ? { video: undefined } : {}),
                 },
               };
               const res = await fetch("/api/products", {

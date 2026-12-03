@@ -96,7 +96,7 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
           return {
             ...r,
             productTitle: live.title || r.productTitle,
-            productImage: cleanImgs[0] || r.productImage,
+            productImage: cleanImgs[0] || live.video || r.productImage,
           };
         });
       } catch {}
@@ -449,16 +449,30 @@ export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) =
               <div className="pt-1 flex items-center justify-between bg-white/10 backdrop-blur-md rounded-2xl p-2.5 border border-white/15">
                 <div className="flex items-center gap-2.5 min-w-0">
                   <div className="relative w-10 h-10 rounded-xl overflow-hidden shrink-0 border border-white/20 bg-neutral-900">
-                    <Image
-                      src={activeReel.productImage || "/logo.png"}
-                      alt={activeReel.productTitle}
-                      fill
-                      unoptimized={
-                        activeReel.productImage?.startsWith("data:") ||
-                        activeReel.productImage?.startsWith("http")
-                      }
-                      className="object-cover"
-                    />
+                    {activeReel.productImage?.endsWith(".mp4") ||
+                    activeReel.productImage?.endsWith(".webm") ||
+                    activeReel.productImage?.startsWith("data:video/") ? (
+                      <video
+                        src={activeReel.productImage}
+                        muted
+                        loop
+                        autoPlay
+                        playsInline
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <Image
+                        src={activeReel.productImage || "/logo.png"}
+                        alt={activeReel.productTitle}
+                        fill
+                        unoptimized={
+                          activeReel.productImage?.startsWith("data:") ||
+                          activeReel.productImage?.startsWith("http") ||
+                          activeReel.productImage?.startsWith("/api/")
+                        }
+                        className="object-cover"
+                      />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <span className="block text-xs font-bold text-white truncate font-sans">

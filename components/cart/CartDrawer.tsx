@@ -59,6 +59,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = () => {
                         src={item.image || "/logo.png"}
                         alt={item.title}
                         fill
+                        unoptimized={
+                          item.image?.startsWith("data:") ||
+                          item.image?.startsWith("http") ||
+                          item.image?.startsWith("/api/")
+                        }
                         className="object-cover"
                       />
                     )}

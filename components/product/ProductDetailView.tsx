@@ -437,7 +437,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                         alt={currentProduct.title}
                         fill
                         priority
-                        unoptimized={(uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("data:") || (uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("http")}
+                        unoptimized={
+                          (uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("data:") ||
+                          (uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("http") ||
+                          (uniqueImages[selectedImageIndex] || uniqueImages[0] || "").startsWith("/api/")
+                        }
                         sizes="(max-width: 1024px) 100vw, 60vw"
                         className="object-contain rounded-2xl sm:rounded-3xl"
                       />
@@ -495,7 +499,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                         src={imgUrl}
                         alt={`${currentProduct.title} view ${idx + 1}`}
                         fill
-                        unoptimized={imgUrl?.startsWith("data:") || imgUrl?.startsWith("http")}
+                        unoptimized={
+                          imgUrl?.startsWith("data:") ||
+                          imgUrl?.startsWith("http") ||
+                          imgUrl?.startsWith("/api/")
+                        }
                         className="object-cover"
                       />
                     )}
@@ -1309,7 +1317,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
                           src={primaryMedia || "/logo.png"}
                           alt={rel.title}
                           fill
-                          unoptimized={primaryMedia?.startsWith("data:") || primaryMedia?.startsWith("http")}
+                          unoptimized={
+                            primaryMedia?.startsWith("data:") ||
+                            primaryMedia?.startsWith("http") ||
+                            primaryMedia?.startsWith("/api/")
+                          }
                           sizes="(max-width: 640px) 100vw, (max-width: 1024px) 50vw, 25vw"
                           className="object-cover group-hover:scale-105 transition-transform duration-300"
                         />

@@ -155,7 +155,11 @@ export const ProductCollectionGrid: React.FC = () => {
                     src={product.image || "/logo.png"}
                     alt={displayTitle}
                     fill
-                    unoptimized={product.image?.startsWith("data:") || product.image?.startsWith("http")}
+                    unoptimized={
+                      product.image?.startsWith("data:") ||
+                      product.image?.startsWith("http") ||
+                      product.image?.startsWith("/api/")
+                    }
                     sizes="(max-width: 640px) 50vw, (max-width: 1024px) 50vw, 25vw"
                     className="object-cover transition-transform duration-500 group-hover:scale-105"
                   />
