@@ -22,11 +22,14 @@ function getCloudinaryConfig() {
 }
 
 function getVercelBlobToken() {
-  const token = process.env.BLOB_READ_WRITE_TOKEN;
-  if (token && !token.includes("placeholder")) {
-    return token;
-  }
-  return null;
+  const entry = Object.entries(process.env).find(
+    ([k, v]) =>
+      (k === "BLOB_READ_WRITE_TOKEN" || k.endsWith("_BLOB_READ_WRITE_TOKEN")) &&
+      typeof v === "string" &&
+      v.trim().length > 0 &&
+      !v.includes("placeholder")
+  );
+  return entry ? entry[1] : null;
 }
 
 // GET /api/upload -> Returns direct client-to-CDN upload target so large videos bypass Vercel 4.5MB limit

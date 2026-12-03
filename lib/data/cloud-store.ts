@@ -18,18 +18,48 @@ if (!globalForStore.__limMemoryKv) {
 }
 
 function getPostgresUrl(): string | undefined {
+  const dynamicPrefixed = Object.entries(process.env)
+    .filter(
+      ([k, v]) =>
+        (k.endsWith("_DATABASE_URL") ||
+          k.endsWith("_POSTGRES_URL") ||
+          k.endsWith("_POSTGRES_PRISMA_URL")) &&
+        typeof v === "string" &&
+        (v.startsWith("postgres://") || v.startsWith("postgresql://")) &&
+        !v.includes("gkliawcdemqnzxvzreiz")
+    )
+    .map(([, v]) => v);
+
   const candidates = [
+    process.env.STORAGE_POSTGRES_PRISMA_URL,
+    process.env.STORAGE_POSTGRES_URL,
+    process.env.STORAGE_DATABASE_URL,
+    process.env.NEON_DATABASE_URL,
+    process.env.NEON_POSTGRES_URL,
+    ...dynamicPrefixed,
     process.env.POSTGRES_PRISMA_URL,
     process.env.POSTGRES_URL,
     process.env.DATABASE_URL,
     process.env.DIRECT_URL,
   ];
-  return candidates.find((url) => url && url.trim().length > 0 && !url.includes("placeholder"));
+  return candidates.find(
+    (url) =>
+      typeof url === "string" &&
+      url.trim().length > 0 &&
+      !url.includes("placeholder") &&
+      (url.startsWith("postgres://") || url.startsWith("postgresql://"))
+  );
 }
 
 function getKvRestConfig(): { url: string; token: string } | null {
-  const url = process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN;
+  const url =
+    process.env.STORAGE_KV_REST_API_URL ||
+    process.env.KV_REST_API_URL ||
+    process.env.UPSTASH_REDIS_REST_URL;
+  const token =
+    process.env.STORAGE_KV_REST_API_TOKEN ||
+    process.env.KV_REST_API_TOKEN ||
+    process.env.UPSTASH_REDIS_REST_TOKEN;
   if (url && token && !url.includes("placeholder")) {
     return { url: url.replace(/\/$/, ""), token };
   }
@@ -248,9 +278,14 @@ export async function checkCloudStatus(): Promise<{
     Boolean(process.env.CLOUDINARY_API_KEY && !process.env.CLOUDINARY_API_KEY.includes("placeholder")) &&
     Boolean(process.env.CLOUDINARY_API_SECRET && !process.env.CLOUDINARY_API_SECRET.includes("placeholder"));
 
-  const hasBlob = Boolean(
-    process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_READ_WRITE_TOKEN.includes("placeholder")
+  const blobTokenEntry = Object.entries(process.env).find(
+    ([k, v]) =>
+      (k === "BLOB_READ_WRITE_TOKEN" || k.endsWith("_BLOB_READ_WRITE_TOKEN")) &&
+      typeof v === "string" &&
+      v.trim().length > 0 &&
+      !v.includes("placeholder")
   );
+  const hasBlob = Boolean(blobTokenEntry);
 
   const mediaStorageConfigured = hasCloudinary || hasBlob;
   const mediaProvider = hasBlob ? "vercel-blob" : hasCloudinary ? "cloudinary" : "inline-data";
