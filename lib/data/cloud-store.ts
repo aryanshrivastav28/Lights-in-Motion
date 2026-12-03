@@ -21,19 +21,26 @@ function getPostgresUrl(): string | undefined {
   const dynamicPrefixed = Object.entries(process.env)
     .filter(
       ([k, v]) =>
-        (k.endsWith("_DATABASE_URL") ||
-          k.endsWith("_POSTGRES_URL") ||
-          k.endsWith("_POSTGRES_PRISMA_URL")) &&
+        (k.endsWith("_URL") || k.includes("POSTGRES") || k.includes("DATABASE")) &&
         typeof v === "string" &&
         (v.startsWith("postgres://") || v.startsWith("postgresql://")) &&
         !v.includes("gkliawcdemqnzxvzreiz")
     )
+    .sort(([a], [b]) => {
+      // Prefer non-unpooled / prisma / storage URLs first
+      const score = (key: string) =>
+        (key.includes("UNPOOLED") ? 10 : 0) +
+        (key.startsWith("STORAGE") ? -5 : 0) +
+        (key.includes("PRISMA") ? -2 : 0);
+      return score(a) - score(b);
+    })
     .map(([, v]) => v);
 
   const candidates = [
     process.env.STORAGE_POSTGRES_PRISMA_URL,
     process.env.STORAGE_POSTGRES_URL,
     process.env.STORAGE_DATABASE_URL,
+    process.env.STORAGE_URL,
     process.env.NEON_DATABASE_URL,
     process.env.NEON_POSTGRES_URL,
     ...dynamicPrefixed,
@@ -47,6 +54,7 @@ function getPostgresUrl(): string | undefined {
       typeof url === "string" &&
       url.trim().length > 0 &&
       !url.includes("placeholder") &&
+      !url.includes("gkliawcdemqnzxvzreiz") &&
       (url.startsWith("postgres://") || url.startsWith("postgresql://"))
   );
 }
