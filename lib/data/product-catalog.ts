@@ -142,7 +142,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
       "Free express doorstep delivery across India (2 - 4 business days)",
       "Real-time SMS and WhatsApp parcel tracking",
       "7-Day replacement guarantee for transit defects",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },
@@ -286,7 +286,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     shippingInfo: [
       "Free express doorstep delivery across India (2 - 4 business days)",
       "7-Day replacement guarantee",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },
@@ -369,7 +369,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     shippingInfo: [
       "Free express doorstep delivery across India (2 - 4 business days)",
       "7-Day replacement guarantee",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },
@@ -492,7 +492,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     shippingInfo: [
       "Free express doorstep delivery across India (2 - 4 business days)",
       "7-Day replacement guarantee",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },
@@ -573,7 +573,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     shippingInfo: [
       "Free express doorstep delivery across India (2 - 4 business days)",
       "7-Day replacement guarantee",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },
@@ -683,7 +683,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     shippingInfo: [
       "Free express doorstep delivery across India (2 - 4 business days)",
       "7-Day replacement guarantee",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },
@@ -769,7 +769,7 @@ export const PRODUCT_CATALOG: Record<string, DetailedProduct> = {
     shippingInfo: [
       "Free express doorstep delivery across India (2 - 4 business days)",
       "7-Day replacement guarantee",
-      "1-Year official manufacturer warranty",
+      "6-Month exchange warranty & free lifetime app support",
     ],
     defaultReviews: [],
   },

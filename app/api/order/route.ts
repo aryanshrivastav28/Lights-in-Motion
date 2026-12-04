@@ -8,6 +8,7 @@ import {
 } from "@/lib/data/orders-store";
 import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
+import { sendOrderInvoiceEmails } from "@/lib/email/mailer";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -117,10 +118,19 @@ export async function POST(req: NextRequest) {
       console.warn("[SHIPROCKET TRIGGER ERROR]", e);
     }
 
+    let emailSummary = { customerEmailSent: false, adminEmailSent: false, provider: "none" };
+    try {
+      emailSummary = await sendOrderInvoiceEmails(newOrder);
+    } catch (emailErr) {
+      console.warn(`[INVOICE EMAIL WARNING] [${orderId}]`, emailErr);
+    }
+
     return NextResponse.json({
       success: true,
       orderId,
       order: newOrder,
+      customerEmailSent: emailSummary.customerEmailSent,
+      adminEmailSent: emailSummary.adminEmailSent,
       message: "Order placed successfully! Order logged in Admin portal.",
     });
   } catch (error) {

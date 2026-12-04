@@ -86,10 +86,9 @@ export const AntiInspectSecurity: React.FC = () => {
       return false;
     };
 
-    // 4. DevTools Detection via Dimension Difference & Debugger Threshold
+    // 4. Lightweight DevTools resize detection without main-thread debugger pauses
     let devToolsOpen = false;
     const detectDevTools = () => {
-      // Dimension threshold (DevTools docked to right or bottom)
       const threshold = 160;
       const widthThreshold = window.outerWidth - window.innerWidth > threshold;
       const heightThreshold = window.outerHeight - window.innerHeight > threshold;
@@ -104,26 +103,7 @@ export const AntiInspectSecurity: React.FC = () => {
       }
     };
 
-    // 5. Anti-Debugging / Console Clear Trap
-    const debuggerInterval = setInterval(() => {
-      // Clear console continuously
-      try {
-        console.clear();
-      } catch {}
-
-      // Measure debugger timing
-      const start = performance.now();
-      // eslint-disable-next-line no-debugger
-      debugger;
-      const end = performance.now();
-
-      // If DevTools is open, debugger statement causes a measurable freeze (>100ms)
-      if (end - start > 100) {
-        showNotice("Security Alert: Developer debugging detected.");
-      }
-    }, 2000);
-
-    const resizeInterval = setInterval(detectDevTools, 1000);
+    const resizeInterval = setInterval(detectDevTools, 3000);
 
     // Attach event listeners
     document.addEventListener("contextmenu", handleContextMenu, { capture: true });
@@ -134,7 +114,6 @@ export const AntiInspectSecurity: React.FC = () => {
       document.removeEventListener("contextmenu", handleContextMenu, { capture: true });
       document.removeEventListener("keydown", handleKeyDown, { capture: true });
       document.removeEventListener("dragstart", handleDragStart, { capture: true });
-      clearInterval(debuggerInterval);
       clearInterval(resizeInterval);
     };
   }, []);

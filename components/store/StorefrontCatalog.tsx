@@ -34,7 +34,9 @@ export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }
       }
     };
 
-    syncAll();
+    if (!initialProducts || initialProducts.length === 0) {
+      syncAll();
+    }
     const unsubscribe = subscribeCatalogUpdates(() => {
       syncAll();
     });
@@ -43,7 +45,7 @@ export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }
       mounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [initialProducts]);
 
   const categories = [
     { id: "ALL", label: "All Products" },
@@ -156,7 +158,7 @@ export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-2.5 sm:gap-6">
-            {filteredProducts.map((product) => (
+            {filteredProducts.map((product, index) => (
               <div
                 key={product.id}
                 className="bg-white/90 rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-black/10 shadow-[0_2px_12px_rgba(0,0,0,0.04)] sm:shadow-[0_4px_20px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/30 hover:shadow-[0_10px_30px_rgba(0,0,0,0.12)] transition-all duration-300 group"
@@ -204,6 +206,9 @@ export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }
                         src={primary || "/logo.png"}
                         alt={product.title}
                         fill
+                        priority={index < 4}
+                        loading="eager"
+                        decoding="async"
                         unoptimized={
                           primary?.startsWith("data:") ||
                           primary?.startsWith("http") ||

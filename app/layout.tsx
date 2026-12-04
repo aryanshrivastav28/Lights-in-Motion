@@ -4,6 +4,7 @@ import { SiteHeader } from "@/components/layout/SiteHeader";
 import { SiteFooter } from "@/components/layout/SiteFooter";
 import { LocalizationProvider } from "@/context/LocalizationContext";
 import { CartProvider } from "@/context/CartContext";
+import { AuthProvider } from "@/context/AuthContext";
 import { AntiInspectSecurity } from "@/components/security/AntiInspectSecurity";
 import "./globals.css";
 
@@ -51,17 +52,18 @@ export default function RootLayout({
           backgroundImage: "url('/textures/crumpled-paper.jpg')",
           backgroundRepeat: "repeat",
           backgroundSize: "850px 850px",
-          backgroundAttachment: "fixed",
         }}
       >
-        <LocalizationProvider>
-          <CartProvider>
-            <AntiInspectSecurity />
-            <SiteHeader overlay={true} />
-            <main className="relative z-10">{children}</main>
-            <SiteFooter />
-          </CartProvider>
-        </LocalizationProvider>
+        <AuthProvider>
+          <LocalizationProvider>
+            <CartProvider>
+              <AntiInspectSecurity />
+              <SiteHeader overlay={true} />
+              <main className="relative z-10">{children}</main>
+              <SiteFooter />
+            </CartProvider>
+          </LocalizationProvider>
+        </AuthProvider>
       </body>
     </html>
   );

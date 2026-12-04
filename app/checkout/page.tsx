@@ -5,10 +5,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { useLocalization } from "@/context/LocalizationContext";
+import { useAuth } from "@/context/AuthContext";
 
 export default function CheckoutPage() {
   const { cart, cartCount, cartTotal, clearCart, closeCart } = useCart();
   const { formatPrice } = useLocalization();
+  const { user } = useAuth();
 
   // Ensure cart drawer is never open on the checkout page
   useEffect(() => {
@@ -23,6 +25,18 @@ export default function CheckoutPage() {
   const [country, setCountry] = useState("India");
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
+
+  useEffect(() => {
+    if (!user) return;
+    setEmail((prev) => prev || user.email || "");
+    if (user.name) {
+      const parts = user.name.trim().split(/\s+/);
+      setFirstName((prev) => prev || parts[0] || "");
+      if (parts.length > 1) {
+        setLastName((prev) => prev || parts.slice(1).join(" "));
+      }
+    }
+  }, [user]);
   const [address, setAddress] = useState("");
   const [apartment, setApartment] = useState("");
   const [city, setCity] = useState("");

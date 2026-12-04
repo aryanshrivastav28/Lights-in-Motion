@@ -92,9 +92,31 @@ export const ReelsShowcase: React.FC<{
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const modalVideoRef = useRef<HTMLVideoElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const [sectionInView, setSectionInView] = useState(false);
 
-  // Fetch dynamically from /api/reels and sync linked product titles/images from catalog!
   useEffect(() => {
+    const el = sectionRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setSectionInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setSectionInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "250px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  // Fetch dynamically from /api/reels when section nears viewport or updates arrive
+  useEffect(() => {
+    if (!sectionInView) return;
     let mounted = true;
     const syncReelsAndCatalog = async () => {
       let baseReels = INITIAL_REELS;
@@ -109,8 +131,11 @@ export const ReelsShowcase: React.FC<{
       }
 
       try {
-        const { products } = await fetchSyncedCatalog();
-        const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
+        const productsList =
+          initialProducts && initialProducts.length > 0
+            ? initialProducts
+            : (await fetchSyncedCatalog()).products;
+        const byId = new Map(productsList.map((p) => [resolveClientCanonicalId(p.id), p]));
         baseReels = baseReels.map((r) => {
           const live = byId.get(resolveClientCanonicalId(r.productSlug));
           if (!live) return r;
@@ -136,7 +161,7 @@ export const ReelsShowcase: React.FC<{
       mounted = false;
       unsub();
     };
-  }, []);
+  }, [sectionInView, initialProducts]);
 
   // Scroll left/right buttons for horizontal carousel
   const scroll = (direction: "left" | "right") => {
@@ -219,6 +244,7 @@ export const ReelsShowcase: React.FC<{
 
   return (
     <section
+      ref={sectionRef}
       className={cn(
         "relative w-full bg-transparent py-16 sm:py-24 text-black overflow-hidden select-none border-t border-black/10",
         className
@@ -286,15 +312,20 @@ export const ReelsShowcase: React.FC<{
                 onClick={() => openReelModal(index)}
                 className="relative flex-shrink-0 w-[270px] xs:w-[290px] sm:w-[350px] md:w-[380px] lg:w-[410px] h-[480px] sm:h-[620px] md:h-[680px] rounded-2xl sm:rounded-3xl overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_12px_45px_rgba(0,0,0,0.12)] cursor-pointer group hover:border-black/30 hover:shadow-[0_20px_60px_rgba(0,0,0,0.18)] transition-all duration-300 transform hover:-translate-y-2 snap-start"
               >
-                {/* Background Video Loop Preview */}
-                <video
-                  src={reel.src}
-                  muted
-                  loop
-                  autoPlay
-                  playsInline
-                  className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                />
+                {/* Background Video Loop Preview (loads lazily once scrolled near section) */}
+                {sectionInView ? (
+                  <video
+                    src={reel.src}
+                    preload="metadata"
+                    muted
+                    loop
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="w-full h-full bg-neutral-900" />
+                )}
 
                 {/* Dark Vignette Overlay */}
                 <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />

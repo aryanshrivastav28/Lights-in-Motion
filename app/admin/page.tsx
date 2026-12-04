@@ -9,6 +9,8 @@ import { GrowthView } from "@/app/admin/components/GrowthView";
 import { LiveView } from "@/app/admin/components/LiveView";
 import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
+import { SetupGuideManager } from "@/app/admin/components/SetupGuideManager";
+import { InquiriesManager } from "@/app/admin/components/InquiriesManager";
 import { saveMediaToDB } from "@/lib/utils/media-db";
 import {
   broadcastCatalogUpdate,
@@ -31,6 +33,8 @@ type AdminTab =
   | "growth"
   | "analytics"
   | "content"
+  | "setup-guides"
+  | "inquiries"
   | "markets"
   | "live-view"
   | "discounts";
@@ -120,6 +124,20 @@ export default function ShopifyAdminDashboard() {
   );
 
   const [isSyncingAllMedia, setIsSyncingAllMedia] = useState(false);
+  const [pendingInquiriesCount, setPendingInquiriesCount] = useState<number>(0);
+
+  useEffect(() => {
+    fetch("/api/contact", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.inquiries)) {
+          setPendingInquiriesCount(
+            d.inquiries.filter((it: { status?: string }) => (it.status || "pending") === "pending").length
+          );
+        }
+      })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -916,6 +934,43 @@ export default function ShopifyAdminDashboard() {
 
             <button
               type="button"
+              onClick={() => setActiveTab("setup-guides")}
+              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "setup-guides"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
+              </svg>
+              <span>Setup Guides</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("inquiries")}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "inquiries"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
+                </svg>
+                <span>Inquiries</span>
+              </div>
+              {pendingInquiriesCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-amber-500/20 text-amber-300 font-semibold">
+                  {pendingInquiriesCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab("markets")}
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
                 activeTab === "markets"
@@ -1588,6 +1643,14 @@ export default function ShopifyAdminDashboard() {
                   : `No ${activeTab} recorded yet.`}
             </div>
           </div>
+        )}
+
+        {activeTab === "setup-guides" && (
+          <SetupGuideManager products={catalogProducts} />
+        )}
+
+        {activeTab === "inquiries" && (
+          <InquiriesManager onPendingCountChange={setPendingInquiriesCount} />
         )}
 
         {/* Tab 3: Customers Directory */}

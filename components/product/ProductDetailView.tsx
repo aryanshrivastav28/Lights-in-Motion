@@ -80,13 +80,16 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
       );
     };
 
-    syncAll();
+    const timer = setTimeout(() => {
+      syncAll();
+    }, 800);
     const unsubscribe = subscribeCatalogUpdates(() => {
       syncAll();
     });
 
     return () => {
       mounted = false;
+      clearTimeout(timer);
       unsubscribe();
     };
   }, [product.id, product.slug]);

@@ -158,7 +158,30 @@ export async function ensureCloudMediaUrl(
   return url;
 }
 
-export async function fetchSyncedCatalog(): Promise<SyncedCatalogResult> {
+let cachedCatalogResult: SyncedCatalogResult | null = null;
+let cachedCatalogTimestamp = 0;
+let inflightCatalogPromise: Promise<SyncedCatalogResult> | null = null;
+const CATALOG_CACHE_TTL_MS = 12_000;
+
+export function invalidateCatalogCache(): void {
+  cachedCatalogResult = null;
+  cachedCatalogTimestamp = 0;
+}
+
+export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCatalogResult> {
+  if (
+    !forceRefresh &&
+    cachedCatalogResult &&
+    Date.now() - cachedCatalogTimestamp < CATALOG_CACHE_TTL_MS
+  ) {
+    return cachedCatalogResult;
+  }
+
+  if (!forceRefresh && inflightCatalogPromise) {
+    return inflightCatalogPromise;
+  }
+
+  const run = async (): Promise<SyncedCatalogResult> => {
   let serverOverrides: Record<string, CatalogOverrideRecord> = {};
   let serverCustomProducts: DetailedProduct[] = [];
   let serverDeletedIds: string[] = [];
@@ -263,11 +286,20 @@ export async function fetchSyncedCatalog(): Promise<SyncedCatalogResult> {
     mergedProducts.push(merged);
   }
 
-  return {
+  const finalResult: SyncedCatalogResult = {
     products: mergedProducts,
     overrides: mergedOverrides,
     deletedIds: Array.from(deletedSet),
   };
+  cachedCatalogResult = finalResult;
+  cachedCatalogTimestamp = Date.now();
+  return finalResult;
+  };
+
+  inflightCatalogPromise = run().finally(() => {
+    inflightCatalogPromise = null;
+  });
+  return inflightCatalogPromise;
 }
 
 // Automatically push any pre-existing local/IndexedDB edits (including large videos!) into cloud Postgres
@@ -377,6 +409,7 @@ export async function syncLocalCatalogToCloud(): Promise<{
 }
 
 export function broadcastCatalogUpdate(detail?: unknown): void {
+  invalidateCatalogCache();
   if (typeof window === "undefined") return;
   try {
     window.dispatchEvent(new CustomEvent("lim_catalog_updated", { detail }));
@@ -403,9 +436,17 @@ export function subscribeCatalogUpdates(callback: () => void): () => void {
       callback();
     }
   };
-  const onFocus = () => callback();
+  let lastNotify = Date.now();
+  const throttledRefresh = () => {
+    if (Date.now() - lastNotify < 20_000) return;
+    lastNotify = Date.now();
+    invalidateCatalogCache();
+    callback();
+  };
+
+  const onFocus = () => throttledRefresh();
   const onVisibility = () => {
-    if (document.visibilityState === "visible") callback();
+    if (document.visibilityState === "visible") throttledRefresh();
   };
 
   window.addEventListener("lim_catalog_updated", onCustom);

@@ -113,7 +113,9 @@ export const HoverExpandGallery: React.FC<{
       setSyncedImages(buildGalleryItemsFromProducts(products));
     };
 
-    syncGallery();
+    if (!initialProducts || initialProducts.length === 0) {
+      syncGallery();
+    }
     const unsub = subscribeCatalogUpdates(() => {
       syncGallery();
     });
@@ -122,7 +124,7 @@ export const HoverExpandGallery: React.FC<{
       mounted = false;
       unsub();
     };
-  }, [images]);
+  }, [images, initialProducts]);
 
   return (
     <section

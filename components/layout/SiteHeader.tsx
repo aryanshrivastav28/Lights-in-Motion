@@ -9,6 +9,7 @@ import { MenuIcon, CloseIcon, ChevronRightIcon } from "@/components/ui/Icons";
 import { CartDrawer } from "@/components/cart/CartDrawer";
 import { AuthModal } from "@/components/account/AuthModal";
 import { useCart } from "@/context/CartContext";
+import { useAuth } from "@/context/AuthContext";
 import {
   useLocalization,
   CURRENCIES,
@@ -34,6 +35,13 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const pathname = usePathname();
   const { currency, setCurrency, language, setLanguage, t } = useLocalization();
   const { cartCount: liveCartCount, openCart } = useCart();
+  const {
+    user,
+    authModalOpen,
+    authDefaultTab,
+    openAuthModal,
+    closeAuthModal,
+  } = useAuth();
   const effectiveCartCount = cartCount || liveCartCount;
 
   // On checkout or admin pages, suppress the store navigation header completely
@@ -41,7 +49,6 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [authModalOpen, setAuthModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [currencyDropdownOpen, setCurrencyDropdownOpen] = useState(false);
   const [languageDropdownOpen, setLanguageDropdownOpen] = useState(false);
@@ -84,7 +91,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     if (onOpenAccount) {
       onOpenAccount();
     } else {
-      setAuthModalOpen(true);
+      openAuthModal("signin");
     }
   };
 
@@ -93,6 +100,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const navItems = [
     { label: t("home"), href: "/", external: false },
     { label: t("store"), href: "/store", external: false },
+    { label: "Setup Guide", href: "/setup-guide", external: false },
     { label: t("app"), href: APP_URL, external: true },
   ];
 
@@ -296,18 +304,35 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                 type="button"
                 aria-label="Account"
                 onClick={handleAccountClick}
-                className="p-1 text-black hover:text-neutral-600 transition-colors focus-visible:outline-none cursor-pointer"
+                className="flex items-center gap-1.5 p-1 text-black hover:text-neutral-600 transition-colors focus-visible:outline-none cursor-pointer"
               >
-                <svg
-                  className="w-5 h-5"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                  viewBox="0 0 24 24"
-                >
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                  <circle cx="12" cy="7" r="4" />
-                </svg>
+                {user?.avatar ? (
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    className="w-6 h-6 rounded-full object-cover border border-black/20"
+                  />
+                ) : user ? (
+                  <span className="w-6 h-6 rounded-full bg-black text-white text-[11px] font-bold flex items-center justify-center uppercase">
+                    {(user.name || user.email).slice(0, 1)}
+                  </span>
+                ) : (
+                  <svg
+                    className="w-5 h-5"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth={2}
+                    viewBox="0 0 24 24"
+                  >
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                )}
+                {user && (
+                  <span className="hidden xl:inline text-xs font-bold tracking-tight max-w-[90px] truncate">
+                    {user.name.split(" ")[0]}
+                  </span>
+                )}
               </button>
 
               {/* Shopping Bag Icon with Paper Aesthetic & Corner Accent */}
@@ -340,6 +365,24 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
 
             {/* Mobile Controls */}
             <div className="flex md:hidden items-center space-x-3">
+              <button
+                type="button"
+                aria-label="Account"
+                onClick={handleAccountClick}
+                className="p-1.5 text-black hover:text-neutral-700"
+              >
+                {user ? (
+                  <span className="w-6 h-6 rounded-full bg-black text-white text-[11px] font-bold flex items-center justify-center uppercase">
+                    {(user.name || user.email).slice(0, 1)}
+                  </span>
+                ) : (
+                  <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                    <circle cx="12" cy="7" r="4" />
+                  </svg>
+                )}
+              </button>
+
               <button
                 type="button"
                 aria-label="Shopping Bag"
@@ -483,7 +526,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
       <CartDrawer />
       <AuthModal
         isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
+        onClose={closeAuthModal}
+        defaultTab={authDefaultTab}
       />
     </>
   );

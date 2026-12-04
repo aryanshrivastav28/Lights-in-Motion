@@ -99,6 +99,11 @@ export async function saveMediaChunk(
 }
 
 export async function getMediaMeta(mediaId: string): Promise<MediaMeta | null> {
+  const cached = globalForMedia.__limMemoryMedia!.get(mediaId);
+  if (cached?.meta) {
+    return cached.meta;
+  }
+
   const pool = getPool();
   if (pool) {
     try {
@@ -109,7 +114,7 @@ export async function getMediaMeta(mediaId: string): Promise<MediaMeta | null> {
       );
       if (res.rows.length > 0) {
         const r = res.rows[0];
-        return {
+        const meta: MediaMeta = {
           id: r.id,
           filename: r.filename,
           mimeType: r.mime_type,
@@ -117,17 +122,31 @@ export async function getMediaMeta(mediaId: string): Promise<MediaMeta | null> {
           chunkCount: Number(r.chunk_count),
           chunkSize: Number(r.chunk_size) || DEFAULT_MEDIA_CHUNK_SIZE,
         };
+        if (globalForMedia.__limMemoryMedia!.size > 80) {
+          const oldestKey = globalForMedia.__limMemoryMedia!.keys().next().value;
+          if (oldestKey) globalForMedia.__limMemoryMedia!.delete(oldestKey);
+        }
+        globalForMedia.__limMemoryMedia!.set(mediaId, {
+          meta,
+          chunks: new Map(),
+        });
+        return meta;
       }
     } catch (err) {
       console.warn("Postgres getMediaMeta error:", (err as Error).message);
     }
   }
 
-  const mem = globalForMedia.__limMemoryMedia!.get(mediaId);
-  return mem ? mem.meta : null;
+  return null;
 }
 
 export async function getMediaChunk(mediaId: string, chunkIndex: number): Promise<Buffer | null> {
+  const cached = globalForMedia.__limMemoryMedia!.get(mediaId);
+  const memChunk = cached?.chunks.get(chunkIndex);
+  if (memChunk) {
+    return memChunk;
+  }
+
   const pool = getPool();
   if (pool) {
     try {
@@ -137,15 +156,18 @@ export async function getMediaChunk(mediaId: string, chunkIndex: number): Promis
         [mediaId, chunkIndex]
       );
       if (res.rows.length > 0 && res.rows[0].data) {
-        return Buffer.isBuffer(res.rows[0].data)
+        const buf = Buffer.isBuffer(res.rows[0].data)
           ? res.rows[0].data
           : Buffer.from(res.rows[0].data);
+        if (cached && buf.length <= 2 * 1024 * 1024 && cached.chunks.size < 4) {
+          cached.chunks.set(chunkIndex, buf);
+        }
+        return buf;
       }
     } catch (err) {
       console.warn("Postgres getMediaChunk error:", (err as Error).message);
     }
   }
 
-  const mem = globalForMedia.__limMemoryMedia!.get(mediaId);
-  return mem?.chunks.get(chunkIndex) || null;
+  return null;
 }

@@ -16,11 +16,33 @@ export async function GET(
   try {
     const { filename } = await context.params;
     const mediaId = extractMediaId(decodeURIComponent(filename));
+    const etag = `"${mediaId}"`;
+
+    if (request.headers.get("if-none-match") === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          "Cache-Control": "public, max-age=31536000, immutable",
+          "CDN-Cache-Control": "public, max-age=31536000, immutable",
+          "Vercel-CDN-Cache-Control": "public, max-age=31536000, immutable",
+        },
+      });
+    }
+
     const meta = await getMediaMeta(mediaId);
 
     if (!meta || meta.totalSize <= 0) {
       return new NextResponse("Media not found", { status: 404 });
     }
+
+    const cacheHeaders = {
+      "Accept-Ranges": "bytes",
+      ETag: etag,
+      "Cache-Control": "public, max-age=31536000, immutable",
+      "CDN-Cache-Control": "public, max-age=31536000, immutable",
+      "Vercel-CDN-Cache-Control": "public, max-age=31536000, immutable",
+    };
 
     const totalSize = meta.totalSize;
     const chunkSize = meta.chunkSize || 1536 * 1024;
@@ -67,14 +89,29 @@ export async function GET(
             "Content-Type": meta.mimeType,
             "Content-Range": `bytes ${start}-${end}/${totalSize}`,
             "Content-Length": String(combined.length),
-            "Accept-Ranges": "bytes",
-            "Cache-Control": "public, max-age=31536000, immutable",
+            ...cacheHeaders,
           },
         });
       }
     }
 
-    // Non-range request: stream chunks sequentially so images & full media stream smoothly
+    // Fast path for single-chunk images/videos
+    if (meta.chunkCount === 1) {
+      const singleBuf = await getMediaChunk(mediaId, 0);
+      if (!singleBuf) {
+        return new NextResponse("Missing media chunk", { status: 404 });
+      }
+      return new NextResponse(new Uint8Array(singleBuf), {
+        status: 200,
+        headers: {
+          "Content-Type": meta.mimeType,
+          "Content-Length": String(singleBuf.length),
+          ...cacheHeaders,
+        },
+      });
+    }
+
+    // Multi-chunk streaming
     const stream = new ReadableStream({
       async start(controller) {
         try {
@@ -95,8 +132,7 @@ export async function GET(
       headers: {
         "Content-Type": meta.mimeType,
         "Content-Length": String(totalSize),
-        "Accept-Ranges": "bytes",
-        "Cache-Control": "public, max-age=31536000, immutable",
+        ...cacheHeaders,
       },
     });
   } catch (error) {

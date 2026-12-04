@@ -65,7 +65,9 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
       }
     };
 
-    syncAll();
+    if (!initialProducts || initialProducts.length === 0) {
+      syncAll();
+    }
     const unsubscribe = subscribeCatalogUpdates(() => {
       syncAll();
     });
@@ -74,7 +76,7 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
       mounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [initialProducts]);
 
   const tabs = [
     { id: "LIGHTINMOTION Collection", labelKey: "lightinmotionCollection" },
@@ -160,6 +162,8 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
                     src={product.image || "/logo.png"}
                     alt={displayTitle}
                     fill
+                    loading="eager"
+                    decoding="async"
                     unoptimized={
                       product.image?.startsWith("data:") ||
                       product.image?.startsWith("http") ||

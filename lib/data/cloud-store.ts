@@ -11,10 +11,14 @@ const globalForStore = globalThis as unknown as {
   __limPgPool?: Pool;
   __limTableReady?: boolean;
   __limMemoryKv?: Record<string, unknown>;
+  __limMemoryKvTs?: Record<string, number>;
 };
 
 if (!globalForStore.__limMemoryKv) {
   globalForStore.__limMemoryKv = {};
+}
+if (!globalForStore.__limMemoryKvTs) {
+  globalForStore.__limMemoryKvTs = {};
 }
 
 function getPostgresUrl(): string | undefined {
@@ -82,9 +86,9 @@ export function getPool(): Pool | null {
     globalForStore.__limPgPool = new Pool({
       connectionString: conn,
       ssl: conn.includes("localhost") || conn.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
-      max: 5,
+      max: 15,
       connectionTimeoutMillis: 4500,
-      idleTimeoutMillis: 15000,
+      idleTimeoutMillis: 20000,
     });
   }
   return globalForStore.__limPgPool;
@@ -134,6 +138,12 @@ function writeLocalFallbackFile(key: string, value: unknown): void {
 }
 
 export async function getCloudValue<T>(key: string, fallbackValue: T): Promise<T> {
+  const now = Date.now();
+  const cachedTs = globalForStore.__limMemoryKvTs?.[key] || 0;
+  if (globalForStore.__limMemoryKv?.[key] !== undefined && now - cachedTs < 5000) {
+    return globalForStore.__limMemoryKv[key] as T;
+  }
+
   // 1. Try Upstash / Vercel KV REST API if configured
   const kvRest = getKvRestConfig();
   if (kvRest) {
@@ -147,6 +157,7 @@ export async function getCloudValue<T>(key: string, fallbackValue: T): Promise<T
         if (json?.result !== undefined && json.result !== null) {
           const parsed = typeof json.result === "string" ? JSON.parse(json.result) : json.result;
           globalForStore.__limMemoryKv![key] = parsed;
+          globalForStore.__limMemoryKvTs![key] = now;
           return parsed as T;
         }
       }
@@ -164,6 +175,7 @@ export async function getCloudValue<T>(key: string, fallbackValue: T): Promise<T
       if (result.rows.length > 0 && result.rows[0].value !== undefined) {
         const val = result.rows[0].value as T;
         globalForStore.__limMemoryKv![key] = val;
+        globalForStore.__limMemoryKvTs![key] = now;
         return val;
       }
     } catch (err) {
@@ -185,6 +197,9 @@ export async function setCloudValue<T>(
   value: T
 ): Promise<{ persistedToCloud: boolean; provider: string; error?: string }> {
   writeLocalFallbackFile(key, value);
+  if (globalForStore.__limMemoryKvTs) {
+    globalForStore.__limMemoryKvTs[key] = Date.now();
+  }
 
   // 1. Try Upstash / Vercel KV REST API
   const kvRest = getKvRestConfig();

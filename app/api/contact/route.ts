@@ -1,20 +1,38 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getCloudValue, setCloudValue } from "@/lib/data/cloud-store";
+import {
+  addInquiryAsync,
+  deleteInquiryAsync,
+  getAllInquiriesAsync,
+  InquiryStatus,
+  StoredInquiry,
+  updateInquiryStatusAsync,
+} from "@/lib/data/inquiries-store";
+import { getEmailProviderStatus, sendInquiryNotificationEmails } from "@/lib/email/mailer";
 
-interface StoredInquiry {
-  ticketId: string;
-  type: string;
-  name?: string;
-  email: string;
-  phone?: string;
-  company?: string;
-  orderId?: string;
-  variant?: string;
-  message: string;
-  receivedAt: string;
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+export async function GET() {
+  try {
+    const inquiries = await getAllInquiriesAsync();
+    const emailStatus = getEmailProviderStatus();
+    return NextResponse.json(
+      {
+        success: true,
+        inquiries,
+        count: inquiries.length,
+        emailStatus,
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
+  } catch (error) {
+    console.error("GET /api/contact error:", error);
+    return NextResponse.json(
+      { success: false, error: "Failed to fetch inquiries" },
+      { status: 500 }
+    );
+  }
 }
-
-const INQUIRIES_KV_KEY = "lim_inquiries_v1";
 
 export async function POST(req: NextRequest) {
   try {
@@ -42,20 +60,30 @@ export async function POST(req: NextRequest) {
       orderId,
       variant,
       message,
+      status: "pending",
       receivedAt: new Date().toISOString(),
     };
 
     try {
-      const existing = await getCloudValue<StoredInquiry[]>(INQUIRIES_KV_KEY, []);
-      const updated = [entry, ...(Array.isArray(existing) ? existing : [])].slice(0, 500);
-      await setCloudValue(INQUIRIES_KV_KEY, updated);
+      await addInquiryAsync(entry);
     } catch (persistErr) {
       console.warn("Non-fatal inquiry persistence warning:", persistErr);
+    }
+
+    let emailOutcome = { adminEmailSent: false, customerAckSent: false, provider: "none" };
+    try {
+      emailOutcome = await sendInquiryNotificationEmails(entry);
+      if (emailOutcome.adminEmailSent) {
+        await updateInquiryStatusAsync(ticketId, { adminEmailSent: true });
+      }
+    } catch (emailErr) {
+      console.warn("Non-fatal inquiry email notification warning:", emailErr);
     }
 
     return NextResponse.json({
       success: true,
       ticketId,
+      adminEmailSent: emailOutcome.adminEmailSent,
       message: `Your request (${ticketId}) has been logged successfully. Our team will contact you at ${email} within 24 hours.`,
     });
   } catch (error) {
@@ -64,5 +92,45 @@ export async function POST(req: NextRequest) {
       { success: false, error: "Failed to process your request. Please try again." },
       { status: 500 }
     );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  try {
+    const body = await req.json();
+    const { ticketId, status, adminNote } = body as {
+      ticketId?: string;
+      status?: InquiryStatus;
+      adminNote?: string;
+    };
+
+    if (!ticketId) {
+      return NextResponse.json({ success: false, error: "ticketId is required" }, { status: 400 });
+    }
+
+    const updated = await updateInquiryStatusAsync(ticketId, { status, adminNote });
+    if (!updated) {
+      return NextResponse.json({ success: false, error: "Inquiry not found" }, { status: 404 });
+    }
+
+    return NextResponse.json({ success: true, inquiry: updated });
+  } catch (error) {
+    console.error("PATCH /api/contact error:", error);
+    return NextResponse.json({ success: false, error: "Failed to update inquiry" }, { status: 500 });
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  try {
+    const { searchParams } = new URL(req.url);
+    const ticketId = searchParams.get("ticketId");
+    if (!ticketId) {
+      return NextResponse.json({ success: false, error: "ticketId is required" }, { status: 400 });
+    }
+    const deleted = await deleteInquiryAsync(ticketId);
+    return NextResponse.json({ success: deleted });
+  } catch (error) {
+    console.error("DELETE /api/contact error:", error);
+    return NextResponse.json({ success: false, error: "Failed to delete inquiry" }, { status: 500 });
   }
 }

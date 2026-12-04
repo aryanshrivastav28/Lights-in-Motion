@@ -1,3 +1,4 @@
+import { cache } from "react";
 import { DetailedProduct, PRODUCT_CATALOG } from "./product-catalog";
 import { getCloudValue, setCloudValue } from "./cloud-store";
 
@@ -27,14 +28,14 @@ export function resolveCanonicalId(idOrSlug: string): string {
   return base ? base.id : idOrSlug;
 }
 
-export async function getCatalogState(): Promise<CatalogCloudState> {
+export const getCatalogState = cache(async (): Promise<CatalogCloudState> => {
   const state = await getCloudValue<CatalogCloudState>(CATALOG_KV_KEY, DEFAULT_STATE);
   return {
     overrides: state?.overrides || {},
     customProducts: Array.isArray(state?.customProducts) ? state.customProducts : [],
     deletedIds: Array.isArray(state?.deletedIds) ? state.deletedIds : [],
   };
-}
+});
 
 export async function getAllCustomOverrides(): Promise<
   Record<string, Partial<DetailedProduct> & { updatedAt?: number }>
@@ -43,7 +44,7 @@ export async function getAllCustomOverrides(): Promise<
   return state.overrides;
 }
 
-export async function getAllMergedProducts(): Promise<DetailedProduct[]> {
+export const getAllMergedProducts = cache(async (): Promise<DetailedProduct[]> => {
   const state = await getCatalogState();
   const deletedSet = new Set(state.deletedIds.map((id) => resolveCanonicalId(id)));
 
@@ -76,9 +77,9 @@ export async function getAllMergedProducts(): Promise<DetailedProduct[]> {
     });
 
   return [...mergedBase, ...mergedCustom];
-}
+});
 
-export async function getMergedProduct(id: string): Promise<DetailedProduct | null> {
+export const getMergedProduct = cache(async (id: string): Promise<DetailedProduct | null> => {
   const state = await getCatalogState();
   const canonicalId = resolveCanonicalId(id);
   const deletedSet = new Set(state.deletedIds.map((d) => resolveCanonicalId(d)));
@@ -103,7 +104,7 @@ export async function getMergedProduct(id: string): Promise<DetailedProduct | nu
     ...override,
     images: override.images !== undefined ? Array.from(new Set(override.images)) : base.images,
   };
-}
+});
 
 export async function updateCustomProduct(
   id: string,
