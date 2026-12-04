@@ -198,6 +198,8 @@ export const ReelsShowcase: React.FC<{
   const [volume, setVolume] = useState<number>(1.0);
   const [progress, setProgress] = useState<number>(0);
   const [duration, setDuration] = useState<number>(0);
+  const [isBuffering, setIsBuffering] = useState<boolean>(false);
+  const [videoError, setVideoError] = useState<boolean>(false);
 
   const carouselRef = useRef<HTMLDivElement>(null);
   const modalVideoRef = useRef<HTMLVideoElement>(null);
@@ -217,7 +219,7 @@ export const ReelsShowcase: React.FC<{
           observer.disconnect();
         }
       },
-      { rootMargin: "250px" }
+      { rootMargin: "600px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -283,8 +285,11 @@ export const ReelsShowcase: React.FC<{
     }
   };
 
-  // Open modal player with full audio enabled
+  // Open modal player cleanly
   const openReelModal = (index: number) => {
+    setProgress(0);
+    setVideoError(false);
+    setIsBuffering(true);
     setActiveReelIndex(index);
     setIsPlaying(true);
     setIsMuted(false);
@@ -340,6 +345,9 @@ export const ReelsShowcase: React.FC<{
   const nextReel = () => {
     if (activeReelIndex !== null) {
       const nextIdx = (activeReelIndex + 1) % reels.length;
+      setProgress(0);
+      setVideoError(false);
+      setIsBuffering(true);
       setActiveReelIndex(nextIdx);
       setIsPlaying(true);
     }
@@ -348,27 +356,88 @@ export const ReelsShowcase: React.FC<{
   const prevReel = () => {
     if (activeReelIndex !== null) {
       const prevIdx = (activeReelIndex - 1 + reels.length) % reels.length;
+      setProgress(0);
+      setVideoError(false);
+      setIsBuffering(true);
       setActiveReelIndex(prevIdx);
       setIsPlaying(true);
     }
   };
 
-  // Synchronize modal video playback & sound
+  const togglePlayPause = () => {
+    const video = modalVideoRef.current;
+    if (!video) return;
+    if (video.paused || video.ended) {
+      video
+        .play()
+        .then(() => {
+          setIsPlaying(true);
+        })
+        .catch(() => {
+          video.muted = true;
+          setIsMuted(true);
+          video
+            .play()
+            .then(() => setIsPlaying(true))
+            .catch(() => setIsPlaying(false));
+        });
+    } else {
+      video.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const toggleMute = () => {
+    const nextMuted = !isMuted;
+    setIsMuted(nextMuted);
+    const video = modalVideoRef.current;
+    if (video) {
+      video.muted = nextMuted;
+      if (!nextMuted && video.paused) {
+        video.play().catch(() => {});
+      }
+    }
+  };
+
+  // Start playing newly selected reel; fall back to muted autoplay if browser blocks unmuted autoplay
   useEffect(() => {
+    if (activeReelIndex === null) return;
     const video = modalVideoRef.current;
     if (!video) return;
 
     video.muted = isMuted;
     video.volume = volume;
+    video.load();
 
-    if (isPlaying) {
-      video.play().catch(() => {
-        // Autoplay policy fallback: if browser blocks audio autoplay, user can click to unmute
+    const p = video.play();
+    if (p !== undefined) {
+      p.then(() => {
+        setIsPlaying(true);
+        setIsBuffering(false);
+      }).catch(() => {
+        video.muted = true;
+        setIsMuted(true);
+        video
+          .play()
+          .then(() => {
+            setIsPlaying(true);
+            setIsBuffering(false);
+          })
+          .catch(() => {
+            setIsPlaying(false);
+            setIsBuffering(false);
+          });
       });
-    } else {
-      video.pause();
     }
-  }, [isPlaying, isMuted, volume, activeReelIndex]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeReelIndex]);
+
+  useEffect(() => {
+    const video = modalVideoRef.current;
+    if (!video) return;
+    video.muted = isMuted;
+    video.volume = volume;
+  }, [isMuted, volume]);
 
   const handleTimeUpdate = () => {
     if (modalVideoRef.current) {
@@ -555,18 +624,85 @@ export const ReelsShowcase: React.FC<{
               className="relative w-full max-w-[420px] h-[90dvh] sm:h-[85vh] max-h-[780px] bg-black rounded-3xl overflow-hidden border border-white/20 shadow-[0_20px_70px_rgba(0,0,0,1)] flex flex-col justify-between cursor-default"
             >
             
-            {/* Native Video Element WITH FULL AUDIO */}
+            {/* Native Video Element */}
             <video
               ref={modalVideoRef}
               key={activeReel.src}
               src={activeReel.src}
+              preload="auto"
               autoPlay
+              muted={isMuted}
               playsInline
               loop
+              onPlay={() => {
+                setIsPlaying(true);
+                setIsBuffering(false);
+                setVideoError(false);
+              }}
+              onPause={() => setIsPlaying(false)}
+              onWaiting={() => setIsBuffering(true)}
+              onCanPlay={() => setIsBuffering(false)}
+              onPlaying={() => {
+                setIsBuffering(false);
+                setVideoError(false);
+                setIsPlaying(true);
+              }}
+              onError={() => {
+                setIsBuffering(false);
+                setVideoError(true);
+                setIsPlaying(false);
+              }}
               onTimeUpdate={handleTimeUpdate}
-              onClick={() => setIsPlaying(!isPlaying)}
+              onClick={togglePlayPause}
               className="absolute inset-0 w-full h-full object-contain bg-black cursor-pointer"
             />
+
+            {/* Center Buffering / Paused / Error Overlay */}
+            {(isBuffering || !isPlaying || videoError) && (
+              <div
+                onClick={togglePlayPause}
+                className="absolute inset-0 z-10 flex items-center justify-center bg-black/25 cursor-pointer"
+              >
+                {videoError ? (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="mx-6 px-5 py-4 rounded-2xl bg-black/85 border border-white/20 text-center space-y-2.5"
+                  >
+                    <p className="text-xs font-semibold text-white">
+                      Could not stream video inside modal.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoError(false);
+                        setIsBuffering(true);
+                        modalVideoRef.current?.load();
+                        togglePlayPause();
+                      }}
+                      className="px-4 py-1.5 rounded-full bg-white text-black text-xs font-bold cursor-pointer"
+                    >
+                      Retry Playback
+                    </button>
+                  </div>
+                ) : isBuffering ? (
+                  <div className="w-12 h-12 rounded-full border-2 border-white/30 border-t-white animate-spin" />
+                ) : (
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      togglePlayPause();
+                    }}
+                    aria-label="Play reel"
+                    className="w-16 h-16 rounded-full bg-white/95 text-black flex items-center justify-center shadow-2xl hover:scale-105 transition-transform cursor-pointer"
+                  >
+                    <svg className="w-7 h-7 fill-current ml-1" viewBox="0 0 24 24">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </button>
+                )}
+              </div>
+            )}
 
             {/* Top Bar with Close Button & Audio Controls */}
             <div className="relative z-20 flex items-center justify-between p-3.5 sm:p-4 bg-gradient-to-b from-black/80 via-black/40 to-transparent">
@@ -583,10 +719,10 @@ export const ReelsShowcase: React.FC<{
                 ✕
               </button>
 
-              {/* Sound / Unmute Button (User explicitly wanted audio!) */}
+              {/* Sound / Unmute Button */}
               <button
                 type="button"
-                onClick={() => setIsMuted(!isMuted)}
+                onClick={toggleMute}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-black/60 hover:bg-black/90 border border-white/30 text-xs font-bold text-white transition-colors cursor-pointer shadow-lg"
               >
                 {isMuted ? (
@@ -595,7 +731,7 @@ export const ReelsShowcase: React.FC<{
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M5.586 15H4a1 1 0 01-1-1v-4a1 1 0 011-1h1.586l4.707-4.707C10.923 3.663 12 4.109 12 5v14c0 .891-1.077 1.337-1.707.707L5.586 15z" />
                       <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17 14l2-2m0 0l2-2m-2 2l-2-2m2 2l2 2" />
                     </svg>
-                    <span>Unmute Audio</span>
+                    <span>Tap to Unmute</span>
                   </>
                 ) : (
                   <>
@@ -635,7 +771,7 @@ export const ReelsShowcase: React.FC<{
 
                 <button
                   type="button"
-                  onClick={() => setIsPlaying(!isPlaying)}
+                  onClick={togglePlayPause}
                   className="w-10 h-10 rounded-full bg-white text-black flex items-center justify-center hover:bg-neutral-200 transition-colors cursor-pointer"
                 >
                   {isPlaying ? (

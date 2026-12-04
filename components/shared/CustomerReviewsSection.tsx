@@ -199,9 +199,19 @@ export const CustomerReviewsSection: React.FC<{
           {lightboxMedia.type === "video" ? (
             <video
               src={lightboxMedia.url}
+              preload="auto"
               controls
               autoPlay
               playsInline
+              onCanPlay={(e) => {
+                const vid = e.currentTarget;
+                if (vid.paused) {
+                  vid.play().catch(() => {
+                    vid.muted = true;
+                    vid.play().catch(() => {});
+                  });
+                }
+              }}
               onClick={(e) => e.stopPropagation()}
               className="max-w-full max-h-[85vh] rounded-xl shadow-2xl bg-black cursor-default"
             />

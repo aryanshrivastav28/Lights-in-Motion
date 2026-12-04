@@ -417,6 +417,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     <video
                       key={currentProduct.video}
                       src={currentProduct.video}
+                      preload="auto"
                       autoPlay
                       loop
                       muted
@@ -430,7 +431,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <div className="relative w-full h-full flex items-center justify-center bg-neutral-900">
                     {uniqueImages[selectedImageIndex]?.endsWith(".mp4") || uniqueImages[selectedImageIndex]?.startsWith("data:video/") ? (
                       <video
+                        key={uniqueImages[selectedImageIndex]}
                         src={uniqueImages[selectedImageIndex]}
+                        preload="auto"
                         autoPlay
                         loop
                         muted
@@ -1380,9 +1383,19 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             {activeMediaModal.type === "video" ? (
               <video
                 src={activeMediaModal.url}
+                preload="auto"
                 controls
                 autoPlay
                 playsInline
+                onCanPlay={(e) => {
+                  const vid = e.currentTarget;
+                  if (vid.paused) {
+                    vid.play().catch(() => {
+                      vid.muted = true;
+                      vid.play().catch(() => {});
+                    });
+                  }
+                }}
                 className="max-h-[75vh] w-auto max-w-full rounded-lg"
               />
             ) : (
