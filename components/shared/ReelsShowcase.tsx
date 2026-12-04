@@ -91,6 +91,28 @@ const INITIAL_REELS: ReelItem[] = [
     productImage: "/products/tv-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/Df34HNCPACU/",
   },
+  {
+    id: "instagram-reel-7",
+    filename: "instagram-reel-7.mp4",
+    src: "/reels/instagram-reel-7.mp4",
+    title: "Desk Lighting Setup by @deskify._",
+    badge: "FEATURED",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DgfHaj9hlJI/",
+  },
+  {
+    id: "instagram-reel-8",
+    filename: "instagram-reel-8.mp4",
+    src: "/reels/instagram-reel-8.mp4",
+    title: "Clean Aesthetic Desk Setup Showcase",
+    badge: "TRENDING",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DgZaQDdzlyk/",
+  },
 ];
 
 function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): ReelItem[] {
