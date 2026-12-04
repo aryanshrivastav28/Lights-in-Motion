@@ -20,6 +20,7 @@ export async function GET() {
       success: true,
       orders,
       count: orders.length,
+      shiprocketConfigured: shiprocket.isConfigured(),
     });
   } catch (error) {
     console.error("Failed to fetch orders:", error);
@@ -87,48 +88,66 @@ export async function POST(req: NextRequest) {
       await incrementDiscountUsageAsync(discountCode);
     }
 
-    try {
-      shiprocket
-        .createOrder({
+    const shiprocketTask = async () => {
+      try {
+        const res = await shiprocket.createOrder({
           orderId,
           customer: newOrder.customer,
           delivery: newOrder.delivery,
           items: newOrder.items,
           paymentMethod: newOrder.payment.method,
           subtotal: newOrder.subtotal,
+          discount: newOrder.discount,
           total: newOrder.total,
-        })
-        .then(async (res) => {
-          if (res.success && res.shipmentId) {
-            await updateOrderStatusAsync(orderId, {
-              fulfillment: {
-                status: "In Transit",
-                trackingNumber: res.awbCode || `SR-SHP-${res.shipmentId}`,
-                carrier: "Shiprocket Express",
-                fulfilledAt: new Date().toISOString(),
-              },
-              notes: `Auto-dispatched to Shiprocket (ID: ${res.orderId}, Shipment: ${res.shipmentId})`,
-            });
-          }
-        })
-        .catch((e) => {
-          console.warn(`[SHIPROCKET AUTO-SYNC NON-BLOCKING ERROR] [${orderId}]`, e);
         });
-    } catch (e) {
-      console.warn("[SHIPROCKET TRIGGER ERROR]", e);
-    }
 
-    let emailSummary = { customerEmailSent: false, adminEmailSent: false, provider: "none" };
-    try {
-      emailSummary = await sendOrderInvoiceEmails(newOrder);
-    } catch (emailErr) {
-      console.warn(`[INVOICE EMAIL WARNING] [${orderId}]`, emailErr);
-    }
+        if (res.success && (res.shipmentId || res.orderId)) {
+          const updated = await updateOrderStatusAsync(orderId, {
+            fulfillment: {
+              status: res.awbCode ? "In Transit" : "Unfulfilled",
+              trackingNumber:
+                res.awbCode || `SR-SHP-${res.shipmentId || res.orderId}`,
+              carrier: "Shiprocket Logistics",
+              fulfilledAt: res.awbCode ? new Date().toISOString() : undefined,
+            },
+            notes: `Published instantly to Shiprocket (Order ID: ${res.orderId}, Shipment ID: ${res.shipmentId})`,
+          });
+          return { ...res, updatedOrder: updated };
+        }
+
+        if (res.error) {
+          await updateOrderStatusAsync(orderId, {
+            notes: `Shiprocket auto-publish notice: ${res.error}`,
+          });
+        }
+        return res;
+      } catch (e: any) {
+        console.warn(`[SHIPROCKET AUTO-SYNC ERROR] [${orderId}]`, e);
+        return { success: false, error: e?.message || "Shiprocket trigger error" };
+      }
+    };
+
+    const emailTask = async () => {
+      try {
+        return await sendOrderInvoiceEmails(newOrder);
+      } catch (emailErr) {
+        console.warn(`[INVOICE EMAIL WARNING] [${orderId}]`, emailErr);
+        return { customerEmailSent: false, adminEmailSent: false, provider: "none" };
+      }
+    };
+
+    const [srOutcome, emailSummary] = await Promise.all([shiprocketTask(), emailTask()]);
+    const latestOrder = ("updatedOrder" in srOutcome && srOutcome.updatedOrder) || newOrder;
 
     return NextResponse.json({
       success: true,
       orderId,
-      order: newOrder,
+      order: latestOrder,
+      shiprocketPublished: Boolean(srOutcome?.success),
+      shiprocketOrderId: srOutcome && "orderId" in srOutcome ? srOutcome.orderId : undefined,
+      shiprocketShipmentId:
+        srOutcome && "shipmentId" in srOutcome ? srOutcome.shipmentId : undefined,
+      shiprocketError: srOutcome?.success ? undefined : srOutcome?.error,
       customerEmailSent: emailSummary.customerEmailSent,
       adminEmailSent: emailSummary.adminEmailSent,
       message: "Order placed successfully! Order logged in Admin portal.",
