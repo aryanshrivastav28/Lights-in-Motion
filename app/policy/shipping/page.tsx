@@ -42,9 +42,13 @@ export default function ShippingPolicyPage() {
       <Container size="wide">
         {/* Breadcrumb */}
         <div className="flex items-center gap-2 text-xs font-mono text-neutral-500 mb-8 uppercase tracking-wider">
-          <Link href="/" className="hover:text-black transition-colors">Home</Link>
+          <Link href="/" className="hover:text-black transition-colors">
+            Home
+          </Link>
           <span>/</span>
-          <Link href="/store" className="hover:text-black transition-colors">Store</Link>
+          <Link href="/store" className="hover:text-black transition-colors">
+            Store
+          </Link>
           <span>/</span>
           <span className="text-black font-bold">Shipping Policy</span>
         </div>
@@ -53,28 +57,40 @@ export default function ShippingPolicyPage() {
         <div className="max-w-3xl mb-12">
           <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-black/5 border border-black/10 text-xs font-semibold text-neutral-700 mb-4">
             <span className="w-1.5 h-1.5 rounded-full bg-black animate-pulse" />
-            <span>Fulfilment & Delivery</span>
+            <span>Fulfilment &amp; Delivery</span>
           </div>
           <h1 className="text-4xl sm:text-5xl font-black tracking-tight text-black font-sans leading-tight">
-            Shipping & Delivery Policy
+            Shipping Policy
           </h1>
           <p className="text-sm sm:text-base text-neutral-700 mt-4 leading-relaxed font-sans font-medium">
-            Fast, insured, and bench-tested delivery across India and international destinations. Every LIGHTINMOTION ambient unit is hand-inspected before dispatch.
+            We offer both prepaid and Cash on Delivery (COD) payment options for eligible orders. COD availability may depend on your delivery location and order details.
           </p>
         </div>
 
-        {/* Live Tracking Interactive Box (Connected to Backend) */}
+        {/* Live Tracking Interactive Box */}
         <div className="bg-white/85 backdrop-blur-md rounded-2xl p-6 sm:p-8 border border-black/15 shadow-[0_4px_25px_rgba(0,0,0,0.06)] mb-16 max-w-3xl">
           <div className="flex items-center gap-3 mb-4">
             <div className="w-9 h-9 rounded-xl bg-black text-white flex items-center justify-center">
               <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z" />
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 11a3 3 0 11-6 0 3 3 0 016 0z" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"
+                />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  strokeWidth={2}
+                  d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"
+                />
               </svg>
             </div>
             <div>
               <h2 className="text-lg font-black text-black">Track Your Shipment Live</h2>
-              <p className="text-xs text-neutral-600">Enter your LIGHTINMOTION Order ID (e.g. LIM-94821) or Courier AWB number.</p>
+              <p className="text-xs text-neutral-600">
+                Enter your LIGHTINMOTION Order ID (e.g. LIM-94821) or Courier AWB number.
+              </p>
             </div>
           </div>
 
@@ -106,7 +122,9 @@ export default function ShippingPolicyPage() {
                   <span className="text-xs font-mono text-neutral-500 uppercase">Status</span>
                   <div className="flex items-center gap-2 mt-0.5">
                     <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
-                    <span className="font-extrabold text-sm sm:text-base text-black">{trackingResult.status}</span>
+                    <span className="font-extrabold text-sm sm:text-base text-black">
+                      {trackingResult.status}
+                    </span>
                   </div>
                 </div>
                 <div className="text-right">
@@ -115,18 +133,21 @@ export default function ShippingPolicyPage() {
                 </div>
                 <div className="text-right">
                   <span className="text-xs font-mono text-neutral-500 uppercase">ETA</span>
-                  <p className="font-bold text-sm text-emerald-800">{trackingResult.estimatedDelivery}</p>
+                  <p className="font-bold text-sm text-emerald-800">
+                    {trackingResult.estimatedDelivery}
+                  </p>
                 </div>
               </div>
 
-              {/* Progress Milestones */}
               <div className="space-y-2.5 pt-3">
                 {trackingResult.steps.map((st: any, i: number) => (
                   <div key={i} className="flex items-center justify-between text-xs sm:text-sm">
                     <span className="flex items-center gap-2">
-                      <span className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${
-                        st.done ? "bg-black text-white" : "bg-neutral-200 text-neutral-400"
-                      }`}>
+                      <span
+                        className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                          st.done ? "bg-black text-white" : "bg-neutral-200 text-neutral-400"
+                        }`}
+                      >
                         {st.done ? "✓" : "○"}
                       </span>
                       <span className={st.done ? "text-black font-semibold" : "text-neutral-400"}>
@@ -141,60 +162,71 @@ export default function ShippingPolicyPage() {
           )}
         </div>
 
-        {/* Policy Details Accordions & Cards */}
+        {/* Policy Details Cards */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-8 max-w-5xl">
-          {/* Dispatch Timeline */}
+          {/* 01: Order Confirmation */}
           <div className="bg-white/70 p-6 sm:p-7 rounded-2xl border border-black/10 shadow-xs space-y-3">
             <div className="w-8 h-8 rounded-lg bg-black/5 flex items-center justify-center text-black font-mono font-bold text-sm">
               01
             </div>
-            <h2 className="text-lg font-black text-black">Dispatch Timelines & Bench-Testing</h2>
+            <h2 className="text-lg font-black text-black">Order Confirmation</h2>
             <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
-              Every LIGHTINMOTION sync controller and LED array undergoes a 2-hour color temperature benchmark test before packaging. Orders placed before <strong>2:00 PM IST (Mon-Fri)</strong> are dispatched on the same business day. Orders placed on weekends are processed on the next business day.
+              Every order must be confirmed with you by WhatsApp or phone call before it is shipped. Please provide accurate contact details and respond to our confirmation message or call. We’ll ship your order only after confirmation.
             </p>
           </div>
 
-          {/* Transit Times */}
+          {/* 02: Delivery Options */}
           <div className="bg-white/70 p-6 sm:p-7 rounded-2xl border border-black/10 shadow-xs space-y-3">
             <div className="w-8 h-8 rounded-lg bg-black/5 flex items-center justify-center text-black font-mono font-bold text-sm">
               02
             </div>
-            <h2 className="text-lg font-black text-black">Delivery Times by Region</h2>
-            <ul className="text-xs sm:text-sm text-neutral-700 space-y-2 list-none">
-              <li className="flex items-center justify-between border-b border-black/5 pb-1">
-                <span>Metro Cities (Bengaluru, Mumbai, Delhi-NCR, Hyderabad)</span>
-                <strong className="text-black font-mono">1 – 3 Days</strong>
-              </li>
-              <li className="flex items-center justify-between border-b border-black/5 pb-1">
-                <span>Tier 1 & Tier 2 Cities Across India</span>
-                <strong className="text-black font-mono">2 – 4 Days</strong>
-              </li>
-              <li className="flex items-center justify-between">
-                <span>Rest of India & Northeast</span>
-                <strong className="text-black font-mono">3 – 6 Days</strong>
-              </li>
-            </ul>
+            <h2 className="text-lg font-black text-black">Delivery Options</h2>
+            <div className="text-xs sm:text-sm text-neutral-700 space-y-2.5 leading-relaxed">
+              <p>
+                <strong className="text-black">Standard Delivery:</strong> Usually takes 7–8 days from dispatch.
+              </p>
+              <p>
+                <strong className="text-black">Fast Delivery:</strong> Usually takes 4–5 days from dispatch and is available for an additional charge. Availability and the extra fee will be confirmed before dispatch.
+              </p>
+              <p className="text-xs text-neutral-600 pt-1">
+                Delivery timelines are estimates and may vary depending on your location, courier availability, weather, public holidays, or other circumstances.
+              </p>
+            </div>
           </div>
 
-          {/* Courier Partners */}
+          {/* 03: Order Processing and Tracking */}
           <div className="bg-white/70 p-6 sm:p-7 rounded-2xl border border-black/10 shadow-xs space-y-3">
             <div className="w-8 h-8 rounded-lg bg-black/5 flex items-center justify-center text-black font-mono font-bold text-sm">
               03
             </div>
-            <h2 className="text-lg font-black text-black">Tier-1 Air Courier Logistics</h2>
+            <h2 className="text-lg font-black text-black">Order Processing and Tracking</h2>
             <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
-              We partner exclusively with <strong>BlueDart Express, Delhivery Air, and DTDC Air Express</strong>. All shipments are packed in tamper-proof bubble mailers with custom shock-absorption foam to safeguard high-density LEDs and microchips.
+              Orders are processed after payment is confirmed, where applicable, and after you confirm the order by WhatsApp or phone call. Once your order is dispatched, we’ll share tracking details. Tracking updates may take some time to appear.
             </p>
           </div>
 
-          {/* Shipping Rates */}
+          {/* 04: Delivery Details */}
           <div className="bg-white/70 p-6 sm:p-7 rounded-2xl border border-black/10 shadow-xs space-y-3">
             <div className="w-8 h-8 rounded-lg bg-black/5 flex items-center justify-center text-black font-mono font-bold text-sm">
               04
             </div>
-            <h2 className="text-lg font-black text-black">Free Shipping & Insurance</h2>
+            <h2 className="text-lg font-black text-black">Delivery Details</h2>
             <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
-              We offer <strong>Free Standard Express Shipping</strong> on all orders across India above ₹999. Every single shipment includes 100% transit insurance against theft or accidental transit damage at no extra cost to you.
+              Please make sure your shipping address and phone number are complete and correct. Incorrect or incomplete details may delay delivery.
+            </p>
+          </div>
+
+          {/* 05: Delays, Damage, or Missing Orders */}
+          <div className="md:col-span-2 bg-white/70 p-6 sm:p-7 rounded-2xl border border-black/10 shadow-xs space-y-3">
+            <div className="w-8 h-8 rounded-lg bg-black/5 flex items-center justify-center text-black font-mono font-bold text-sm">
+              05
+            </div>
+            <h2 className="text-lg font-black text-black">Delays, Damage, or Missing Orders</h2>
+            <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
+              If your order is delayed, arrives damaged, or tracking shows it was delivered but you haven’t received it, contact us with your order number. For damaged packages, please include photos so we can investigate.
+            </p>
+            <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+              Delivery dates are estimates and are not guaranteed. We’ll do our best to help resolve shipping issues as quickly as possible.
             </p>
           </div>
         </div>
@@ -202,8 +234,10 @@ export default function ShippingPolicyPage() {
         {/* Need Help CTA */}
         <div className="mt-16 p-8 rounded-2xl bg-neutral-900 text-white flex flex-col md:flex-row items-center justify-between gap-6 max-w-5xl">
           <div>
-            <h2 className="text-xl font-black">Need custom shipping or urgent expedited dispatch?</h2>
-            <p className="text-xs text-neutral-400 mt-1">Contact our fulfilment desk for same-day courier dispatch or bulk shipment logistics.</p>
+            <h2 className="text-xl font-black">Need help with an order or fast delivery?</h2>
+            <p className="text-xs text-neutral-400 mt-1">
+              Contact our fulfilment desk with your order number for assistance.
+            </p>
           </div>
           <Link
             href="/reseller"
