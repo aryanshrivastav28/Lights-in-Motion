@@ -59,7 +59,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else if (authError) {
         const map: Record<string, string> = {
           google_not_configured:
-            "Google Sign-In needs GOOGLE_CLIENT_ID & GOOGLE_CLIENT_SECRET added in Vercel Environment Variables. You can still Register & Sign In with email right below!",
+            "Google Sign-In is temporarily unavailable while setup is finalized. Please register or sign in with Email below!",
           cancelled: "Google sign-in was cancelled.",
           invalid_state: "Google sign-in session expired. Please try again.",
           google_token_failed: "Could not complete Google verification. Please try again.",

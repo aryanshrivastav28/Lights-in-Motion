@@ -96,12 +96,15 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   };
 
   const APP_URL = "https://lightinmotion-web.vercel.app/#downloads";
+  const INSTAGRAM_URL =
+    "https://www.instagram.com/lightinmotionofficial?utm_source=qr&bqrl=MXFjazlocm91NWI3Mw==";
 
   const navItems = [
-    { label: t("home"), href: "/", external: false },
-    { label: t("store"), href: "/store", external: false },
-    { label: "Setup Guide", href: "/setup-guide", external: false },
-    { label: t("app"), href: APP_URL, external: true },
+    { label: t("home"), href: "/", external: false, isInstagram: false },
+    { label: t("store"), href: "/store", external: false, isInstagram: false },
+    { label: "Setup Guide", href: "/setup-guide", external: false, isInstagram: false },
+    { label: t("app"), href: APP_URL, external: true, isInstagram: false },
+    { label: "Instagram", href: INSTAGRAM_URL, external: true, isInstagram: true },
   ];
 
   return (
@@ -136,8 +139,17 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                       <a
                         key={item.href}
                         href={item.href}
-                        className="text-xs sm:text-sm font-semibold tracking-wide uppercase transition-colors py-1 text-neutral-600 hover:text-black"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold tracking-wide uppercase transition-colors py-1 text-neutral-600 hover:text-black"
                       >
+                        {item.isInstagram && (
+                          <svg className="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                            <rect x="2" y="2" width="20" height="20" rx="5" />
+                            <circle cx="12" cy="12" r="4" />
+                            <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+                          </svg>
+                        )}
                         <span>{item.label}</span>
                       </a>
                     );
@@ -462,10 +474,21 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
                   <a
                     key={item.href}
                     href={item.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
                     onClick={() => setMobileMenuOpen(false)}
                     className="flex items-center justify-between py-3.5 px-4 rounded-xl border border-black/10 bg-black/[0.03] text-base font-semibold text-black tracking-wider hover:bg-black/[0.06] transition-colors"
                   >
-                    <span>{item.label}</span>
+                    <span className="inline-flex items-center gap-2">
+                      {item.isInstagram && (
+                        <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2}>
+                          <rect x="2" y="2" width="20" height="20" rx="5" />
+                          <circle cx="12" cy="12" r="4" />
+                          <circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none" />
+                        </svg>
+                      )}
+                      {item.label}
+                    </span>
                     <ChevronRightIcon size={16} className="text-neutral-500" />
                   </a>
                 );

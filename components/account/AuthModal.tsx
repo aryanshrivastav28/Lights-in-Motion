@@ -1,9 +1,7 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { Modal } from "@/components/ui/Modal";
-import { Button } from "@/components/ui/Button";
 import { cn } from "@/lib/utils/cn";
 import { useAuth } from "@/context/AuthContext";
 
@@ -13,9 +11,9 @@ export interface AuthModalProps {
   defaultTab?: "signin" | "register";
 }
 
-const DARK_INPUT_CLASSES = cn(
-  "w-full bg-white/[0.04] border border-white/15 rounded-sm px-4 py-3 text-sm text-white placeholder:text-neutral-500 outline-none focus:border-white/50 transition-colors",
-  "[&:-webkit-autofill]:[-webkit-text-fill-color:#ffffff] [&:-webkit-autofill]:[box-shadow:0_0_0_1000px_#141414_inset]"
+const UNDERLINE_INPUT_CLASSES = cn(
+  "w-full bg-transparent border-0 border-b border-neutral-300 focus:border-black rounded-none px-0.5 py-2.5 text-sm text-neutral-900 placeholder:text-neutral-400 outline-none transition-colors",
+  "[&:-webkit-autofill]:[-webkit-text-fill-color:#111111] [&:-webkit-autofill]:[box-shadow:0_0_0_1000px_#f4f4f4_inset]"
 );
 
 export const AuthModal: React.FC<AuthModalProps> = ({
@@ -33,6 +31,26 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
+
+  const handleKeyDown = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    },
+    [onClose]
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      document.body.style.overflow = "hidden";
+      window.addEventListener("keydown", handleKeyDown);
+    } else {
+      document.body.style.overflow = "";
+    }
+    return () => {
+      document.body.style.overflow = "";
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isOpen, handleKeyDown]);
 
   useEffect(() => {
     setTab(defaultTab);
@@ -118,300 +136,318 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     }, 600);
   };
 
+  if (!isOpen) return null;
+
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={onClose}
-      title={
-        user
-          ? "YOUR ACCOUNT"
-          : tab === "signin"
-            ? "ACCOUNT SIGN IN"
-            : "CREATE ACCOUNT"
-      }
-      subtitle="LIGHT IN MOTION"
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={user ? "Your Account" : tab === "signin" ? "Welcome Back" : "Create Account"}
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 font-sans"
     >
-      {user ? (
-        <div className="space-y-5">
-          <div className="flex items-center gap-4 p-4 rounded-sm bg-white/[0.04] border border-white/10">
-            {user.avatar ? (
-              <img
-                src={user.avatar}
-                alt={user.name}
-                className="w-12 h-12 rounded-full object-cover border border-white/20"
-              />
-            ) : (
-              <div className="w-12 h-12 rounded-full bg-white text-black flex items-center justify-center font-bold text-lg uppercase shrink-0">
-                {(user.name || user.email || "U").slice(0, 1)}
-              </div>
-            )}
-            <div className="min-w-0 flex-1">
-              <p className="text-sm font-semibold text-white truncate">{user.name}</p>
-              <p className="text-xs font-mono text-neutral-400 truncate">{user.email}</p>
-              <span className="inline-block mt-1.5 text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded-sm bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-                {user.authProvider === "google" ? "Google Account" : "Registered Member"}
-              </span>
-            </div>
-          </div>
+      {/* Ambient Backdrop matching minimalist glass card theme */}
+      <div
+        className="fixed inset-0 bg-neutral-900/45 backdrop-blur-md transition-opacity duration-200"
+        onClick={onClose}
+        aria-hidden="true"
+      />
 
-          {successMessage && (
-            <div className="p-3 rounded-sm bg-emerald-500/15 border border-emerald-500/30 text-xs text-emerald-300 font-mono">
-              {successMessage}
-            </div>
-          )}
+      {/* Decorative Geometric Ambient 3D Blocks behind the Frosted Glass Card */}
+      <div className="relative w-full max-w-[420px] z-10 animate-in fade-in zoom-in-95 duration-200">
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-5 -left-5 w-16 h-16 rounded-2xl bg-gradient-to-br from-neutral-800 to-black rotate-12 shadow-xl opacity-90"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-4 -left-4 w-14 h-14 rounded-2xl bg-gradient-to-tr from-neutral-900 to-neutral-700 -rotate-12 shadow-xl opacity-90"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -top-3 -right-4 w-12 h-12 rounded-xl bg-gradient-to-bl from-neutral-900 to-neutral-600 rotate-[24deg] shadow-lg opacity-85"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute -bottom-5 right-6 w-20 h-14 rounded-2xl bg-neutral-900/25 blur-lg"
+        />
 
-          <div className="grid grid-cols-2 gap-3">
-            <Link
-              href="/store"
-              onClick={onClose}
-              className="py-3 px-4 text-center rounded-sm bg-white text-black text-xs font-mono font-semibold uppercase tracking-wider hover:bg-neutral-200 transition-colors"
-            >
-              Browse Store
-            </Link>
-            <Link
-              href="/checkout"
-              onClick={onClose}
-              className="py-3 px-4 text-center rounded-sm border border-white/20 text-white text-xs font-mono uppercase tracking-wider hover:bg-white/10 transition-colors"
-            >
-              Go to Checkout
-            </Link>
-          </div>
-
-          <Button
-            type="button"
-            variant="ghost"
-            size="lg"
-            className="w-full border border-white/10 text-neutral-300 hover:text-white hover:bg-white/5"
-            onClick={handleSignOut}
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? "SIGNING OUT..." : "SIGN OUT"}
-          </Button>
-        </div>
-      ) : (
-        <div className="space-y-5">
-          {/* Tabs Switcher */}
-          <div className="flex border border-white/10 p-1 rounded-sm">
-            <button
-              type="button"
-              onClick={() => {
-                setTab("signin");
-                resetMessages();
-              }}
-              className={cn(
-                "flex-1 py-2 text-xs font-mono tracking-widest uppercase transition-colors rounded-sm cursor-pointer",
-                tab === "signin"
-                  ? "bg-white text-black font-semibold"
-                  : "text-neutral-400 hover:text-white"
-              )}
-            >
-              Sign In
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab("register");
-                resetMessages();
-              }}
-              className={cn(
-                "flex-1 py-2 text-xs font-mono tracking-widest uppercase transition-colors rounded-sm cursor-pointer",
-                tab === "register"
-                  ? "bg-white text-black font-semibold"
-                  : "text-neutral-400 hover:text-white"
-              )}
-            >
-              Register
-            </button>
-          </div>
-
-          {/* Continue with Google Button */}
+        {/* Light Frosted Glass Card Surface matching reference */}
+        <div className="relative bg-[#f4f4f4]/95 backdrop-blur-2xl border border-white/80 rounded-[28px] shadow-[0_24px_70px_rgba(0,0,0,0.22)] px-7 sm:px-9 py-8 text-neutral-900 overflow-hidden">
+          {/* Close button */}
           <button
             type="button"
-            onClick={handleGoogleLogin}
-            className="w-full flex items-center justify-center gap-3 py-3 px-4 rounded-sm bg-white text-black hover:bg-neutral-200 transition-colors text-xs font-mono font-semibold tracking-wider uppercase cursor-pointer"
+            onClick={onClose}
+            aria-label="Close modal"
+            className="absolute top-5 right-5 w-8 h-8 rounded-full bg-black/[0.05] hover:bg-black/10 text-neutral-600 hover:text-black flex items-center justify-center text-sm font-semibold transition-colors cursor-pointer"
           >
-            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-              <path
-                fill="#4285F4"
-                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-              />
-              <path
-                fill="#34A853"
-                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-              />
-              <path
-                fill="#FBBC05"
-                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-              />
-              <path
-                fill="#EA4335"
-                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-              />
-            </svg>
-            <span>Continue with Google</span>
+            ✕
           </button>
 
-          <div className="flex items-center gap-3">
-            <div className="h-px flex-1 bg-white/10" />
-            <span className="text-[10px] font-mono uppercase tracking-[0.2em] text-neutral-500">
-              OR USE EMAIL
-            </span>
-            <div className="h-px flex-1 bg-white/10" />
-          </div>
-
-          {errorMessage && (
-            <div className="p-3 rounded-sm bg-red-500/15 border border-red-500/35 text-xs text-red-300 leading-relaxed">
-              {errorMessage}
-            </div>
-          )}
-
-          {successMessage && (
-            <div className="p-3 rounded-sm bg-emerald-500/15 border border-emerald-500/35 text-xs text-emerald-300 leading-relaxed">
-              {successMessage}
-            </div>
-          )}
-
-          {showForgotHelp && (
-            <div className="p-3 rounded-sm bg-white/[0.05] border border-white/15 text-xs text-neutral-300 leading-relaxed space-y-1.5">
-              <p className="font-semibold text-white">Need help accessing your account?</p>
-              <p>
-                If you originally used Google, click <strong className="text-white">Continue with Google</strong> above. Otherwise contact LIGHTINMOTION support with your registered email address for verification.
-              </p>
-            </div>
-          )}
-
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {tab === "register" && (
+          {user ? (
+            <div className="space-y-6 pt-1">
               <div>
-                <label
-                  htmlFor="auth-name"
-                  className="block text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-400 mb-2"
-                >
-                  Full Name
-                </label>
-                <input
-                  id="auth-name"
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Enter your name"
-                  className={DARK_INPUT_CLASSES}
-                />
+                <h2 className="text-2xl font-bold tracking-tight text-neutral-950">
+                  Welcome Back, {user.name.split(" ")[0]}!
+                </h2>
+                <p className="text-xs text-neutral-500 mt-1">
+                  Your LIGHTINMOTION account is signed in.
+                </p>
               </div>
-            )}
 
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-400 mb-2"
-              >
-                Email Address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                required
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="you@example.com"
-                className={DARK_INPUT_CLASSES}
-              />
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between mb-2">
-                <label
-                  htmlFor="auth-password"
-                  className="block text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-400"
-                >
-                  Password
-                </label>
-                {tab === "signin" && (
-                  <button
-                    type="button"
-                    onClick={() => setShowForgotHelp((prev) => !prev)}
-                    className="text-[11px] font-mono text-neutral-400 hover:text-white transition-colors cursor-pointer"
-                  >
-                    FORGOT?
-                  </button>
+              <div className="flex items-center gap-4 p-4 rounded-2xl bg-white/80 border border-black/8 shadow-2xs">
+                {user.avatar ? (
+                  <img
+                    src={user.avatar}
+                    alt={user.name}
+                    className="w-12 h-12 rounded-full object-cover border border-black/10"
+                  />
+                ) : (
+                  <div className="w-12 h-12 rounded-full bg-black text-white flex items-center justify-center font-bold text-lg uppercase shrink-0">
+                    {(user.name || user.email || "U").slice(0, 1)}
+                  </div>
                 )}
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm font-bold text-neutral-950 truncate">{user.name}</p>
+                  <p className="text-xs text-neutral-500 truncate">{user.email}</p>
+                  <span className="inline-block mt-1.5 text-[10px] font-semibold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                    {user.authProvider === "google" ? "Google Account" : "Registered Member"}
+                  </span>
+                </div>
               </div>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  type={showPassword ? "text" : "password"}
-                  required
-                  minLength={6}
-                  autoComplete={tab === "register" ? "new-password" : "current-password"}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={tab === "register" ? "Minimum 6 characters" : "Enter your password"}
-                  className={cn(DARK_INPUT_CLASSES, "pr-16")}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-mono uppercase tracking-wider text-neutral-400 hover:text-white cursor-pointer"
+
+              {successMessage && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                  {successMessage}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <Link
+                  href="/store"
+                  onClick={onClose}
+                  className="py-3 px-4 text-center rounded-full bg-black text-white text-xs font-semibold hover:bg-neutral-800 transition-colors"
                 >
-                  {showPassword ? "HIDE" : "SHOW"}
-                </button>
+                  Browse Store
+                </Link>
+                <Link
+                  href="/checkout"
+                  onClick={onClose}
+                  className="py-3 px-4 text-center rounded-full bg-white border border-black/15 text-black text-xs font-semibold hover:bg-neutral-100 transition-colors"
+                >
+                  Checkout
+                </Link>
               </div>
+
+              <button
+                type="button"
+                onClick={handleSignOut}
+                disabled={isSubmitting}
+                className="w-full py-2.5 text-xs font-semibold text-neutral-500 hover:text-black transition-colors cursor-pointer"
+              >
+                {isSubmitting ? "Signing out..." : "Sign Out"}
+              </button>
             </div>
+          ) : (
+            <div className="space-y-6">
+              {/* Header Title & Subtitle */}
+              <div className="pr-6">
+                <h2 className="text-[28px] font-bold tracking-tight text-neutral-950 leading-tight">
+                  {tab === "signin" ? "Welcome Back!" : "Create Account"}
+                </h2>
+                <p className="text-xs text-neutral-500 mt-1">
+                  {tab === "signin"
+                    ? "Sign in to your LIGHTINMOTION account."
+                    : "Register once for fast checkout & support."}
+                </p>
+              </div>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              className="w-full mt-2"
-              disabled={isSubmitting}
-            >
-              {isSubmitting
-                ? tab === "signin"
-                  ? "SIGNING IN..."
-                  : "CREATING ACCOUNT..."
-                : tab === "signin"
-                  ? "SIGN IN"
-                  : "CREATE ACCOUNT"}
-            </Button>
-          </form>
-
-          <p className="text-[11px] text-center text-neutral-400 font-sans">
-            {tab === "signin" ? (
-              <>
-                New here?{" "}
-                <button
-                  type="button"
-                  onClick={() => {
-                    setTab("register");
-                    resetMessages();
-                  }}
-                  className="text-white underline hover:text-neutral-200 cursor-pointer"
-                >
-                  Register first
-                </button>
-              </>
-            ) : (
-              <>
-                Already registered?{" "}
+              {/* Clean Segmented Pill Switcher */}
+              <div className="flex bg-black/[0.06] p-1 rounded-full">
                 <button
                   type="button"
                   onClick={() => {
                     setTab("signin");
                     resetMessages();
                   }}
-                  className="text-white underline hover:text-neutral-200 cursor-pointer"
+                  className={cn(
+                    "flex-1 py-1.5 text-xs font-semibold transition-all rounded-full cursor-pointer",
+                    tab === "signin"
+                      ? "bg-white text-black shadow-xs"
+                      : "text-neutral-600 hover:text-black"
+                  )}
                 >
-                  Sign In instead
+                  Sign In
                 </button>
-              </>
-            )}
-          </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTab("register");
+                    resetMessages();
+                  }}
+                  className={cn(
+                    "flex-1 py-1.5 text-xs font-semibold transition-all rounded-full cursor-pointer",
+                    tab === "register"
+                      ? "bg-white text-black shadow-xs"
+                      : "text-neutral-600 hover:text-black"
+                  )}
+                >
+                  Register
+                </button>
+              </div>
+
+              {errorMessage && (
+                <div className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 leading-relaxed">
+                  {errorMessage}
+                </div>
+              )}
+
+              {successMessage && (
+                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-700 leading-relaxed">
+                  {successMessage}
+                </div>
+              )}
+
+              {showForgotHelp && (
+                <div className="p-3 rounded-2xl bg-white/90 border border-black/10 text-xs text-neutral-600 leading-relaxed">
+                  If you signed up with Google, tap <strong className="text-black">Continue with Google</strong> below. Otherwise contact{" "}
+                  <span className="font-semibold text-black">lightinmotion34@gmail.com</span> with your registered email.
+                </div>
+              )}
+
+              {/* Minimal Underline Inputs Form matching reference */}
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {tab === "register" && (
+                  <div>
+                    <input
+                      id="auth-name"
+                      type="text"
+                      required
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="Full Name"
+                      aria-label="Full Name"
+                      className={UNDERLINE_INPUT_CLASSES}
+                    />
+                  </div>
+                )}
+
+                <div>
+                  <input
+                    id="auth-email"
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="Email Address"
+                    aria-label="Email Address"
+                    className={UNDERLINE_INPUT_CLASSES}
+                  />
+                </div>
+
+                <div>
+                  <div className="relative flex items-center">
+                    <input
+                      id="auth-password"
+                      type={showPassword ? "text" : "password"}
+                      required
+                      minLength={6}
+                      autoComplete={tab === "register" ? "new-password" : "current-password"}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={tab === "register" ? "Password (min 6 chars)" : "Password"}
+                      aria-label="Password"
+                      className={cn(UNDERLINE_INPUT_CLASSES, "pr-9")}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((prev) => !prev)}
+                      aria-label={showPassword ? "Hide password" : "Show password"}
+                      className="absolute right-1 p-1 text-neutral-500 hover:text-black cursor-pointer transition-colors"
+                    >
+                      {showPassword ? (
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M3 3l18 18M10.584 10.587a2 2 0 002.828 2.83M9.363 5.365A9.466 9.466 0 0112 5c4.478 0 8.268 2.943 9.543 7a9.97 9.97 0 01-1.563 3.029m-5.858.908A3 3 0 119.88 9.88" />
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M17.94 17.94A10.07 10.07 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 012.228-3.672" />
+                        </svg>
+                      ) : (
+                        <svg className="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.8}>
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
+                          <path strokeLinecap="round" strokeLinejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
+                        </svg>
+                      )}
+                    </button>
+                  </div>
+                  {tab === "signin" && (
+                    <div className="flex justify-end mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setShowForgotHelp((prev) => !prev)}
+                        className="text-[11px] font-medium text-neutral-500 hover:text-black transition-colors cursor-pointer"
+                      >
+                        Forgot password?
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                {/* Primary Solid Black Pill Submit Button */}
+                <button
+                  type="submit"
+                  disabled={isSubmitting}
+                  className="w-full py-3.5 px-6 rounded-full bg-black hover:bg-neutral-800 text-white text-sm font-semibold tracking-wide transition-all active:scale-[0.99] shadow-md cursor-pointer disabled:opacity-60 mt-2"
+                >
+                  {isSubmitting
+                    ? tab === "signin"
+                      ? "Logging in..."
+                      : "Creating Account..."
+                    : tab === "signin"
+                      ? "Log In"
+                      : "Register"}
+                </button>
+              </form>
+
+              {/* Divider + Continue with Google Pill */}
+              <div className="space-y-3">
+                <div className="flex items-center gap-3">
+                  <div className="h-px flex-1 bg-black/10" />
+                  <span className="text-[11px] font-medium text-neutral-400 uppercase tracking-wider">
+                    or
+                  </span>
+                  <div className="h-px flex-1 bg-black/10" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGoogleLogin}
+                  className="w-full flex items-center justify-center gap-2.5 py-3 px-5 rounded-full bg-white hover:bg-neutral-50 border border-black/12 text-neutral-900 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+                >
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
+                    />
+                  </svg>
+                  <span>Continue with Google</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
-      )}
-    </Modal>
+      </div>
+    </div>
   );
 };
 
