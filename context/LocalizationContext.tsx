@@ -63,7 +63,7 @@ export const TRANSLATIONS: Record<LanguageCode, Record<string, string>> = {
     enterEmail: "Enter email address...",
     thankYouSubscribe: "Thank you for subscribing!",
     programs: "Programs",
-    affiliateProgram: "Affiliate Program",
+    affiliateProgram: "Creator Hunt",
     explore: "Explore",
     officialOnlineStore: "Official Online Store",
     onlineReseller: "Online Reseller",
