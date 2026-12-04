@@ -113,6 +113,17 @@ const INITIAL_REELS: ReelItem[] = [
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DgZaQDdzlyk/",
   },
+  {
+    id: "instagram-reel-9",
+    filename: "instagram-reel-9.mp4",
+    src: "/reels/instagram-reel-9.mp4",
+    title: "Real-Time Display Sync by Samarth Deore",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DdMW8MOovOw/",
+  },
 ];
 
 function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): ReelItem[] {
