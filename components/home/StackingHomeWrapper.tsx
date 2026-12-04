@@ -7,6 +7,7 @@ import { HoverExpandGallery } from "@/components/home/HoverExpandGallery";
 import { PlatformMarquee } from "@/components/home/PlatformMarquee";
 import { ProductCollectionGrid } from "@/components/home/ProductCollectionGrid";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
+import { CustomerReviewsSection } from "@/components/shared/CustomerReviewsSection";
 import { DetailedProduct } from "@/lib/data/product-catalog";
 
 export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[] }> = ({
@@ -62,6 +63,7 @@ export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[]
       <div className="relative z-20 w-full bg-transparent text-black">
         <ProductCollectionGrid initialProducts={initialProducts} />
         <ReelsShowcase initialProducts={initialProducts} />
+        <CustomerReviewsSection />
         <PlatformMarquee />
       </div>
     </div>

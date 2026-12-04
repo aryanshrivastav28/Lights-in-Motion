@@ -2,6 +2,7 @@ import React from "react";
 import { notFound } from "next/navigation";
 import { PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 import { getMergedProduct } from "@/lib/data/custom-catalog-store";
+import { getProductReviewsAsync } from "@/lib/data/reviews-store";
 import { ProductDetailView } from "@/components/product/ProductDetailView";
 import type { Metadata } from "next";
 
@@ -39,5 +40,6 @@ export default async function ProductPage({ params }: ProductPageProps) {
     notFound();
   }
 
-  return <ProductDetailView product={product} />;
+  const initialReviews = await getProductReviewsAsync(product.id);
+  return <ProductDetailView product={product} initialReviews={initialReviews} />;
 }

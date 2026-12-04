@@ -24,9 +24,13 @@ import {
 
 interface ProductDetailViewProps {
   product: DetailedProduct;
+  initialReviews?: ReviewItem[];
 }
 
-export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product }) => {
+export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
+  product,
+  initialReviews = [],
+}) => {
   const router = useRouter();
   const { t, formatPrice } = useLocalization();
   const { addToCart, openCart, closeCart } = useCart();
@@ -137,8 +141,8 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
   // Cart action feedback
   const [addedToCartToast, setAddedToCartToast] = useState<boolean>(false);
 
-  // Real Reviews state (Zero fake reviews) with server API & localStorage sync
-  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  // Real Reviews state with SSR initialReviews + server API & localStorage sync
+  const [reviews, setReviews] = useState<ReviewItem[]>(initialReviews);
   const [writeReviewOpen, setWriteReviewOpen] = useState<boolean>(false);
   const [reviewSubmittedToast, setReviewSubmittedToast] = useState<boolean>(false);
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
@@ -1201,10 +1205,12 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({ product })
 
                     {/* Review Title & Body */}
                     <div>
-                      <h4 className="text-base font-extrabold text-black">
-                        {rev.title}
-                      </h4>
-                      <p className="mt-1.5 text-sm text-neutral-700 leading-relaxed font-sans">
+                      {rev.title && (
+                        <h4 className="text-base font-extrabold text-black">
+                          {rev.title}
+                        </h4>
+                      )}
+                      <p className={rev.title ? "mt-1.5 text-sm text-neutral-700 leading-relaxed font-sans" : "text-sm text-neutral-700 leading-relaxed font-sans"}>
                         {rev.comment}
                       </p>
                     </div>

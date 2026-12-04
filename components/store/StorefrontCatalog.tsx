@@ -7,6 +7,7 @@ import { DetailedProduct } from "@/lib/data/product-catalog";
 import { useLocalization } from "@/context/LocalizationContext";
 import { Container } from "@/components/ui/Container";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
+import { CustomerReviewsSection } from "@/components/shared/CustomerReviewsSection";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
 import {
   fetchSyncedCatalog,
@@ -271,6 +272,9 @@ export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }
 
       {/* Watch. Explore. Choose. Reels Video Showcase on Store Page */}
       <ReelsShowcase initialProducts={catalogProducts} className="mt-20 border-t border-black/10" />
+
+      {/* Verified Customer Reviews */}
+      <CustomerReviewsSection />
     </div>
   );
 };
