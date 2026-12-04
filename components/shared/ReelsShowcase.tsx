@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
 import { cn } from "@/lib/utils/cn";
@@ -214,6 +215,26 @@ export const ReelsShowcase: React.FC<{
     setIsMuted(false);
   };
 
+  useEffect(() => {
+    if (activeReelIndex === null) return;
+    const prevBodyOverflow = document.body.style.overflow;
+    const prevHtmlOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setActiveReelIndex(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.body.style.overflow = prevBodyOverflow;
+      document.documentElement.style.overflow = prevHtmlOverflow;
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [activeReelIndex]);
+
   const closeReelModal = () => {
     setActiveReelIndex(null);
     if (modalVideoRef.current) {
@@ -379,62 +400,64 @@ export const ReelsShowcase: React.FC<{
       </div>
 
       {/* ============================================================== */}
-      {/* INTERACTIVE FULL-SCREEN REELS PLAYER WITH AUDIO */}
+      {/* INTERACTIVE FULL-SCREEN REELS PLAYER WITH AUDIO (PORTAL TO BODY) */}
       {/* ============================================================== */}
-      {activeReel && (
-        <div
-          onClick={closeReelModal}
-          className="fixed inset-0 z-50 bg-black/95 backdrop-blur-2xl flex items-center justify-center p-2 sm:p-6 animate-in fade-in duration-200 cursor-pointer"
-        >
-          {/* Close Backdrop Button */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              closeReelModal();
-            }}
-            aria-label="Close reel and return to page"
-            className="fixed top-4 right-4 sm:top-6 sm:right-6 z-[100] px-4 py-2.5 rounded-full bg-white text-black hover:bg-neutral-200 border-2 border-black flex items-center gap-2 text-xs sm:text-sm font-black cursor-pointer transition-all shadow-[0_8px_30px_rgba(0,0,0,0.8)] hover:scale-105 active:scale-95"
-          >
-            <span className="text-base font-black leading-none">✕</span>
-            <span>Close</span>
-          </button>
-
-          {/* Previous Reel Navigation Button (desktop) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              prevReel();
-            }}
-            aria-label="Previous reel"
-            className="hidden md:flex absolute left-8 top-1/2 -translate-y-1/2 z-50 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 text-white items-center justify-center transition-colors cursor-pointer"
-          >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-            </svg>
-          </button>
-
-          {/* Next Reel Navigation Button (desktop) */}
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              nextReel();
-            }}
-            aria-label="Next reel"
-            className="hidden md:flex absolute right-8 top-1/2 -translate-y-1/2 z-50 w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 text-white items-center justify-center transition-colors cursor-pointer"
-          >
-            <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
-          </button>
-
-          {/* Reel Frame Container */}
+      {activeReel &&
+        typeof document !== "undefined" &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-[420px] h-[85vh] max-h-[780px] bg-black rounded-3xl overflow-hidden border border-white/20 shadow-[0_20px_70px_rgba(0,0,0,1)] flex flex-col justify-between cursor-default"
+            onClick={closeReelModal}
+            className="fixed inset-0 z-[99999] bg-black flex items-center justify-center p-2 sm:p-6 animate-in fade-in duration-200 cursor-pointer overscroll-none"
           >
+            {/* Close Backdrop Button */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeReelModal();
+              }}
+              aria-label="Close reel and return to page"
+              className="fixed top-4 right-4 sm:top-6 sm:right-6 z-[100000] px-4 py-2.5 rounded-full bg-white text-black hover:bg-neutral-200 border-2 border-black flex items-center gap-2 text-xs sm:text-sm font-black cursor-pointer transition-all shadow-[0_8px_30px_rgba(0,0,0,0.8)] hover:scale-105 active:scale-95"
+            >
+              <span className="text-base font-black leading-none">✕</span>
+              <span>Close</span>
+            </button>
+
+            {/* Previous Reel Navigation Button (desktop) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                prevReel();
+              }}
+              aria-label="Previous reel"
+              className="hidden md:flex absolute left-8 top-1/2 -translate-y-1/2 z-[100000] w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 text-white items-center justify-center transition-colors cursor-pointer"
+            >
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+              </svg>
+            </button>
+
+            {/* Next Reel Navigation Button (desktop) */}
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                nextReel();
+              }}
+              aria-label="Next reel"
+              className="hidden md:flex absolute right-8 top-1/2 -translate-y-1/2 z-[100000] w-12 h-12 rounded-full bg-white/10 hover:bg-white/25 border border-white/20 text-white items-center justify-center transition-colors cursor-pointer"
+            >
+              <svg className="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+              </svg>
+            </button>
+
+            {/* Reel Frame Container */}
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="relative w-full max-w-[420px] h-[90dvh] sm:h-[85vh] max-h-[780px] bg-black rounded-3xl overflow-hidden border border-white/20 shadow-[0_20px_70px_rgba(0,0,0,1)] flex flex-col justify-between cursor-default"
+            >
             
             {/* Native Video Element WITH FULL AUDIO */}
             <video
@@ -598,8 +621,8 @@ export const ReelsShowcase: React.FC<{
             </div>
 
           </div>
-
-        </div>
+        </div>,
+        document.body
       )}
     </section>
   );

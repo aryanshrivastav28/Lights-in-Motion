@@ -611,131 +611,102 @@ export default function CheckoutPage() {
   };
 
   // ==============================================================
-  // ORDER CONFIRMED SCREEN — "THE GOLDEN SOCIETY" / CINEMATIC LUXURY THEME
+  // ==============================================================
+  // ORDER CONFIRMED SCREEN — CLEAN SIMPLE LIGHT THEME OVER WEBSITE PAPER BG
   // ==============================================================
   if (orderConfirmed) {
     return (
-      <div
-        className="min-h-screen relative font-sans text-[#FAF7F0] py-12 sm:py-20 px-4 sm:px-6 flex flex-col items-center justify-center overflow-hidden bg-[#12160F]"
-        style={{
-          backgroundImage: "radial-gradient(ellipse at 50% 15%, rgba(142, 133, 90, 0.32) 0%, rgba(20, 25, 18, 0.88) 60%, #0d110a 100%), url('/images/thankyou-bg.jpg')",
-          backgroundSize: "cover",
-          backgroundPosition: "center",
-          backgroundAttachment: "fixed",
-        }}
-      >
-        {/* Subtle Ambient Darkness Overlay */}
-        <div className="absolute inset-0 bg-black/45 backdrop-blur-[1px] pointer-events-none" />
-
-        <div className="relative z-10 w-full max-w-2xl mx-auto space-y-8 animate-in fade-in zoom-in-95 duration-500">
-          {/* Header Brand & Society Tag matching Golden Society reference */}
-          <div className="text-center space-y-2">
-            <Link href="/" className="inline-block group">
-              <span className="text-xl sm:text-2xl font-black tracking-[0.25em] text-[#E8D8B0] group-hover:text-white transition-colors uppercase">
+      <div className="min-h-screen relative font-sans text-black py-10 sm:py-16 px-4 sm:px-6 flex flex-col items-center justify-center bg-transparent">
+        <div className="w-full max-w-xl mx-auto space-y-6 animate-in fade-in zoom-in-95 duration-300">
+          {/* Top Brand Link */}
+          <div className="text-center">
+            <Link href="/" className="inline-block">
+              <span className="text-xl sm:text-2xl font-black tracking-tight text-black uppercase">
                 LIGHTINMOTION
               </span>
             </Link>
-            <div className="flex items-center justify-center gap-3 pt-1">
-              <span className="h-[1px] w-12 bg-gradient-to-r from-transparent to-[#C5B382]/60" />
-              <span className="text-[10px] sm:text-[11px] font-serif uppercase tracking-[0.4em] text-[#C5B382]/90">
-                Enter The Society
-              </span>
-              <span className="h-[1px] w-12 bg-gradient-to-l from-transparent to-[#C5B382]/60" />
-            </div>
           </div>
 
-          {/* Luxury Editorial Confirmation Card */}
-          <div className="relative bg-[#141811]/90 backdrop-blur-xl rounded-3xl p-6 sm:p-10 border border-[#C5B382]/35 shadow-[0_25px_60px_-15px_rgba(0,0,0,0.85),0_0_40px_rgba(197,179,130,0.12)] space-y-8">
-            {/* Top Stamp / Badge */}
-            <div className="text-center space-y-3 pb-6 border-b border-[#C5B382]/20">
-              <div className="inline-flex items-center justify-center w-14 h-14 rounded-full border border-[#D4AF37]/50 bg-[#1e2419] text-[#E8D8B0] shadow-[0_0_20px_rgba(212,175,55,0.25)] mx-auto">
-                <svg className="w-6 h-6 stroke-[#E8D8B0]" fill="none" strokeWidth={2.2} viewBox="0 0 24 24">
+          {/* Clean Simple White Receipt Card matching Checkout theme */}
+          <div className="bg-white/95 backdrop-blur-md rounded-2xl p-6 sm:p-9 border border-black/10 shadow-[0_12px_40px_rgba(0,0,0,0.06)] space-y-6">
+            <div className="text-center space-y-2.5 pb-5 border-b border-neutral-200">
+              <div className="inline-flex items-center justify-center w-12 h-12 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 mx-auto">
+                <svg className="w-6 h-6" fill="none" stroke="currentColor" strokeWidth={2.5} viewBox="0 0 24 24">
                   <path strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                 </svg>
               </div>
-
-              <div>
-                <span className="inline-block text-[10px] sm:text-[11px] font-serif uppercase tracking-[0.35em] text-[#C5B382] font-semibold">
-                  Official Society Receipt • Order Confirmed
-                </span>
-                <h1 className="text-3xl sm:text-4xl font-serif text-[#FAF7F0] font-normal tracking-tight pt-1">
-                  Thank you, <span className="italic text-[#E8D8B0]">{orderConfirmed.name}</span>!
-                </h1>
-              </div>
+              <p className="text-[11px] font-mono uppercase tracking-[0.2em] text-neutral-500 font-semibold">
+                Order Confirmed
+              </p>
+              <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-black">
+                Thank you, {orderConfirmed.name}!
+              </h1>
             </div>
 
-            {/* Order Specification Ledger */}
-            <div className="space-y-3 text-xs sm:text-sm font-sans divide-y divide-[#C5B382]/15">
-              <div className="flex justify-between items-center py-2 text-[#D2C9B8]">
-                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium">Order Number</span>
-                <span className="font-mono font-bold text-[#FAF7F0] bg-white/5 border border-white/10 px-2.5 py-1 rounded-md tracking-wider">
+            {/* Clean Order Specification Rows */}
+            <div className="space-y-3 text-xs sm:text-sm divide-y divide-neutral-200">
+              <div className="flex justify-between items-center py-2">
+                <span className="text-neutral-500 font-medium">Order Number</span>
+                <span className="font-mono font-bold text-black bg-neutral-100 border border-neutral-200 px-2.5 py-1 rounded-md">
                   {orderConfirmed.orderId}
                 </span>
               </div>
 
-              <div className="flex justify-between items-center py-2 text-[#D2C9B8]">
-                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium">Confirmation Sent To</span>
-                <span className="font-medium text-[#FAF7F0]">{orderConfirmed.email}</span>
+              <div className="flex justify-between items-center py-2 gap-4">
+                <span className="text-neutral-500 font-medium">Confirmation Email</span>
+                <span className="font-semibold text-black truncate">{orderConfirmed.email}</span>
               </div>
 
-              <div className="flex justify-between items-center py-2 text-[#D2C9B8]">
-                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium">Payment Option</span>
-                <span className="inline-flex items-center gap-1.5 font-medium text-[#E8D8B0]">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                  {orderConfirmed.paymentMethod === "razorpay" ? "Razorpay Secure (Prepaid)" : "Cash on Delivery (COD)"}
+              <div className="flex justify-between items-center py-2">
+                <span className="text-neutral-500 font-medium">Payment Method</span>
+                <span className="inline-flex items-center gap-1.5 font-semibold text-black">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  {orderConfirmed.paymentMethod === "razorpay"
+                    ? "Razorpay Secure (Prepaid)"
+                    : "Cash on Delivery (COD)"}
                 </span>
               </div>
 
-              <div className="flex justify-between items-start py-2 text-[#D2C9B8] gap-4">
-                <span className="text-[#9E9580] uppercase tracking-wider text-[11px] font-medium shrink-0 pt-0.5">Shipping Address</span>
-                <span className="font-normal text-[#FAF7F0] text-right text-xs leading-relaxed max-w-xs">
+              <div className="flex justify-between items-start py-2 gap-4">
+                <span className="text-neutral-500 font-medium shrink-0 pt-0.5">Shipping Address</span>
+                <span className="text-neutral-800 text-right text-xs leading-relaxed max-w-xs">
                   {orderConfirmed.address}
                 </span>
               </div>
 
-              <div className="flex justify-between items-baseline pt-4 text-base sm:text-lg">
-                <span className="font-serif tracking-wider uppercase text-xs sm:text-sm text-[#C5B382] font-semibold">
-                  Total Amount
-                </span>
-                <span className="text-2xl sm:text-3xl font-serif font-bold text-[#FFFFFF] tracking-tight">
+              <div className="flex justify-between items-baseline pt-4">
+                <span className="text-sm font-bold text-black">Total Amount</span>
+                <span className="text-xl sm:text-2xl font-black text-black">
                   {formatPrice(orderConfirmed.total)}
                 </span>
               </div>
             </div>
 
-            {/* Editorial Note */}
-            <div className="p-4 rounded-2xl bg-black/40 border border-[#C5B382]/20 space-y-1">
-              <div className="flex items-center gap-2 text-[11px] uppercase tracking-widest text-[#C5B382] font-serif font-bold">
-                <span>✦</span>
-                <span>Bench-Testing & White-Glove Dispatch</span>
-              </div>
-              <p className="text-xs text-[#C5B89A] leading-relaxed">
-                Your cinema-grade ambient lighting hardware is currently queued for custom bench-testing at our facility. Real-time courier dispatch and live tracking updates will be beamed directly to your email and WhatsApp.
+            {/* Delivery & Confirmation Notice */}
+            <div className="p-4 rounded-xl bg-amber-50/90 border border-amber-200 space-y-1">
+              <p className="text-xs font-bold text-amber-950">
+                Order Confirmation &amp; Dispatch Info
+              </p>
+              <p className="text-xs text-amber-900 leading-relaxed">
+                Every order is confirmed with you by WhatsApp or phone call before it is shipped. Once confirmed and dispatched (standard delivery takes 7–8 days from dispatch), tracking details will be shared with you.
               </p>
             </div>
 
-            {/* Action Buttons */}
-            <div className="flex flex-col sm:flex-row gap-3 pt-2">
+            {/* Clean Action Buttons */}
+            <div className="flex flex-col sm:flex-row gap-3 pt-1">
               <Link
                 href="/policy/shipping"
-                className="flex-1 text-center py-3.5 px-6 rounded-xl bg-[#C5B382] hover:bg-[#D4C394] text-[#12160F] text-xs font-serif uppercase tracking-[0.2em] font-bold shadow-lg hover:shadow-[#C5B382]/25 transition-all cursor-pointer"
+                className="flex-1 text-center py-3 px-5 rounded-xl bg-white hover:bg-neutral-50 border border-neutral-300 text-black text-xs font-bold transition-colors cursor-pointer"
               >
-                Track Live Order Status
+                View Shipping Policy
               </Link>
               <Link
                 href="/store"
-                className="flex-1 text-center py-3.5 px-6 rounded-xl bg-white/5 hover:bg-white/10 border border-[#C5B382]/35 text-[#E8D8B0] text-xs font-serif uppercase tracking-[0.2em] font-semibold transition-all cursor-pointer"
+                className="flex-1 text-center py-3 px-5 rounded-xl bg-black hover:bg-neutral-800 text-white text-xs font-bold transition-colors cursor-pointer"
               >
-                Continue Browsing Store
+                Continue Shopping
               </Link>
             </div>
-          </div>
-
-          {/* Elegant Footer Signature */}
-          <div className="text-center pt-2">
-            <p className="text-[10px] font-serif uppercase tracking-[0.45em] text-[#8E8570]">
-              The Golden Society • Light in Motion
-            </p>
           </div>
         </div>
       </div>
@@ -743,13 +714,13 @@ export default function CheckoutPage() {
   }
 
   // ==============================================================
-  // CHECKOUT PAGE
+  // CHECKOUT PAGE — SIMPLE CLEAN THEME WITH MAIN WEBSITE PAPER BACKGROUND
   // ==============================================================
   return (
-    <div className="min-h-screen bg-white font-sans text-[#333333]">
+    <div className="min-h-screen bg-transparent font-sans text-[#333333] pb-12">
       
-      {/* Top Header matching reference */}
-      <header className="border-b border-neutral-200 py-4 px-6 md:px-12 bg-white">
+      {/* Top Header */}
+      <header className="border-b border-black/10 py-4 px-6 md:px-12 bg-white/85 backdrop-blur-md">
         <div className="max-w-7xl mx-auto flex items-center justify-between">
           <Link href="/" className="inline-block">
             <span className="text-xl sm:text-2xl font-black tracking-tight text-black uppercase">
@@ -758,20 +729,20 @@ export default function CheckoutPage() {
           </Link>
           <Link
             href="/store"
-            className="text-xs font-semibold text-neutral-600 hover:text-black transition-colors"
+            className="text-xs font-semibold text-neutral-700 hover:text-black transition-colors"
           >
             ← Return to store
           </Link>
         </div>
       </header>
 
-      {/* Main 2-Column Shopify-Style Layout */}
-      <div className="max-w-7xl mx-auto grid grid-cols-1 lg:grid-cols-12 min-h-[calc(100vh-65px)]">
+      {/* Main 2-Column Clean Card Layout floating over Website Paper Background */}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 sm:pt-8 grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         
         {/* ========================================================== */}
         {/* LEFT COLUMN: Customer Information, Shipping & Payment Form */}
         {/* ========================================================== */}
-        <div className="lg:col-span-7 px-6 sm:px-12 py-8 sm:py-10 space-y-8">
+        <div className="lg:col-span-7 bg-white/95 backdrop-blur-xs border border-black/10 rounded-2xl shadow-[0_6px_28px_rgba(0,0,0,0.05)] px-5 sm:px-9 py-7 sm:py-9 space-y-8">
           <form onSubmit={handleSubmitOrder} className="space-y-8">
             
             {/* 1. Contact Section */}
@@ -959,7 +930,7 @@ export default function CheckoutPage() {
               <div className="p-4 rounded-lg bg-neutral-100 border border-neutral-200 text-xs text-neutral-600">
                 {address && city && pinCode ? (
                   <div className="flex items-center justify-between text-neutral-900 font-semibold">
-                    <span>✓ Free Express Air Delivery (2 – 4 Business Days)</span>
+                    <span>✓ Standard Delivery (7–8 Days from Dispatch after WhatsApp Confirmation)</span>
                     <span className="font-bold text-emerald-800">FREE</span>
                   </div>
                 ) : (
@@ -1188,7 +1159,7 @@ export default function CheckoutPage() {
         {/* ========================================================== */}
         {/* RIGHT COLUMN: Order Summary & Discount Code (Shopify Style)*/}
         {/* ========================================================== */}
-        <div className="lg:col-span-5 bg-[#fafafa] border-t lg:border-t-0 lg:border-l border-neutral-200 px-6 sm:px-10 py-8 sm:py-10 space-y-6">
+        <div className="lg:col-span-5 bg-white/90 backdrop-blur-xs border border-black/10 rounded-2xl shadow-[0_6px_28px_rgba(0,0,0,0.05)] px-5 sm:px-8 py-7 sm:py-8 space-y-6">
           
           {/* Cart Item Rows */}
           {cart.length === 0 ? (

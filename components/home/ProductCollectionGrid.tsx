@@ -175,24 +175,6 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
                 )}
               </Link>
 
-              {/* Deal Banner */}
-              <div className="bg-neutral-100 text-neutral-800 border border-black/10 text-[9px] sm:text-xs font-semibold py-0.5 sm:py-1.5 px-1.5 sm:px-3 rounded-md sm:rounded-lg flex items-center justify-center gap-1 sm:gap-1.5 mb-2 sm:mb-3 text-center">
-                <svg
-                  className="w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 text-neutral-700"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    strokeWidth={2}
-                    d="M12 8v13m0-13V6a2 2 0 112 2h-2zm0 0V6a2 2 0 10-2 2h2zm0 13C10.832 21 2 21 2 12c0-3.314 2.686-6 6-6h8c3.314 0 6 2.686 6 6 0 9-8.832 9-10 9z"
-                  />
-                </svg>
-                <span className="truncate">{t("diwaliDeal")}</span>
-              </div>
-
               {/* Title & Price Information */}
               <div className="space-y-1 sm:space-y-2 mt-0.5 sm:mt-1 flex-1 flex flex-col justify-between">
                 <Link href={`/products/${product.slug}`} className="block">
