@@ -343,6 +343,84 @@ class ShiprocketClient {
       return { success: false, error: err?.message || "Shiprocket network error" };
     }
   }
+
+  async cancelOrder(shiprocketOrderIds: number[]): Promise<{ success: boolean; error?: string }> {
+    const cleanIds = shiprocketOrderIds.filter((id) => Number.isFinite(id) && id > 0);
+    if (cleanIds.length === 0) return { success: true };
+
+    try {
+      let token = await this.getAuthToken();
+      if (!token || token.startsWith("dev_mock")) {
+        return { success: false, error: "Shiprocket credentials missing" };
+      }
+
+      const sendCancel = (authToken: string) =>
+        fetch("https://apiv2.shiprocket.in/v1/external/orders/cancel", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify({ ids: cleanIds }),
+        });
+
+      let res = await sendCancel(token);
+      if (res.status === 401) {
+        token = await this.getAuthToken(true);
+        if (!token.startsWith("dev_mock")) {
+          res = await sendCancel(token);
+        }
+      }
+
+      if (!res.ok) {
+        const txt = await res.text().catch(() => "");
+        return { success: false, error: txt || `Shiprocket cancel failed (${res.status})` };
+      }
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err?.message || "Shiprocket cancel error" };
+    }
+  }
+
+  async getOrderStatus(shiprocketOrderId: number): Promise<{
+    success: boolean;
+    status?: string;
+    awbCode?: string;
+    courierName?: string;
+  }> {
+    try {
+      let token = await this.getAuthToken();
+      if (!token || token.startsWith("dev_mock")) {
+        return { success: false };
+      }
+
+      const fetchOrder = (authToken: string) =>
+        fetch(`https://apiv2.shiprocket.in/v1/external/orders/show/${shiprocketOrderId}`, {
+          headers: { Authorization: `Bearer ${authToken}` },
+        });
+
+      let res = await fetchOrder(token);
+      if (res.status === 401) {
+        token = await this.getAuthToken(true);
+        if (!token.startsWith("dev_mock")) {
+          res = await fetchOrder(token);
+        }
+      }
+
+      if (!res.ok) return { success: false };
+      const json = await res.json();
+      const orderData = json?.data;
+      const ship = Array.isArray(orderData?.shipments) ? orderData.shipments[0] : orderData?.shipments;
+      return {
+        success: true,
+        status: String(ship?.status || orderData?.status || "").trim() || undefined,
+        awbCode: String(ship?.awb || "").trim() || undefined,
+        courierName: String(ship?.courier || "").trim() || undefined,
+      };
+    } catch {
+      return { success: false };
+    }
+  }
 }
 
 export const shiprocket = new ShiprocketClient();

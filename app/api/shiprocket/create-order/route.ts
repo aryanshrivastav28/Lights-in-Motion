@@ -32,13 +32,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: result.error }, { status: 500 });
     }
 
+    const hasAwb = Boolean(result.awbCode);
     const updated = await updateOrderStatusAsync(order.id, {
+      shiprocketOrderId: result.orderId,
+      shiprocketShipmentId: result.shipmentId,
       fulfillment: {
-        status: "In Transit",
-        trackingNumber: result.awbCode || `SR-SHP-${result.shipmentId}`,
-        carrier: "Shiprocket Logistics",
-        fulfilledAt: new Date().toISOString(),
+        status: hasAwb ? "In Transit" : "Unfulfilled",
+        trackingNumber: result.awbCode || undefined,
+        carrier: hasAwb ? "Shiprocket Logistics" : undefined,
+        fulfilledAt: hasAwb ? new Date().toISOString() : undefined,
       },
+      deliveryStatus: hasAwb ? "In transit" : undefined,
       notes: `Shiprocket Order ID: ${result.orderId}, Shipment ID: ${result.shipmentId}`,
     });
 

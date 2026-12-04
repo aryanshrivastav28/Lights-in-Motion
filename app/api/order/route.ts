@@ -3,8 +3,10 @@ import {
   getOrdersAsync,
   addOrderAsync,
   updateOrderStatusAsync,
+  cancelOrdersAsync,
   syncOrdersAsync,
   clearAllOrdersAsync,
+  type StoreOrder,
 } from "@/lib/data/orders-store";
 import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
@@ -31,7 +33,17 @@ export async function GET() {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { contact, delivery, paymentMethod, items, subtotal, discount, total, discountCode, paymentDetails } = body;
+    const {
+      contact,
+      delivery,
+      paymentMethod,
+      items,
+      subtotal,
+      discount,
+      total,
+      discountCode,
+      paymentDetails,
+    } = body;
 
     const orderId = `LIM-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -39,7 +51,6 @@ export async function POST(req: NextRequest) {
       id: orderId,
       createdAt: new Date().toISOString(),
       channel: "Online Store",
-      deliveryStatus: "In transit",
       deliveryMethod: "Normal",
       referrer: "Instagram",
       customer: {
@@ -61,7 +72,9 @@ export async function POST(req: NextRequest) {
         status: paymentDetails?.status || (paymentMethod === "razorpay" ? "Paid" : "Pending"),
         transactionId:
           paymentDetails?.transactionId ||
-          (paymentMethod === "razorpay" ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}` : undefined),
+          (paymentMethod === "razorpay"
+            ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}`
+            : undefined),
       },
       fulfillment: {
         status: "Unfulfilled",
@@ -102,14 +115,17 @@ export async function POST(req: NextRequest) {
         });
 
         if (res.success && (res.shipmentId || res.orderId)) {
+          const hasAwb = Boolean(res.awbCode);
           const updated = await updateOrderStatusAsync(orderId, {
+            shiprocketOrderId: res.orderId,
+            shiprocketShipmentId: res.shipmentId,
             fulfillment: {
-              status: res.awbCode ? "In Transit" : "Unfulfilled",
-              trackingNumber:
-                res.awbCode || `SR-SHP-${res.shipmentId || res.orderId}`,
-              carrier: "Shiprocket Logistics",
-              fulfilledAt: res.awbCode ? new Date().toISOString() : undefined,
+              status: hasAwb ? "In Transit" : "Unfulfilled",
+              trackingNumber: res.awbCode || undefined,
+              carrier: hasAwb ? "Shiprocket Logistics" : undefined,
+              fulfilledAt: hasAwb ? new Date().toISOString() : undefined,
             },
+            deliveryStatus: hasAwb ? "In transit" : undefined,
             notes: `Published instantly to Shiprocket (Order ID: ${res.orderId}, Shipment ID: ${res.shipmentId})`,
           });
           return { ...res, updatedOrder: updated };
@@ -164,7 +180,101 @@ export async function POST(req: NextRequest) {
 export async function PATCH(req: NextRequest) {
   try {
     const body = await req.json();
-    const { orderId, fulfillmentStatus, paymentStatus, trackingNumber, carrier, notes } = body;
+    const {
+      action,
+      orderId,
+      orderIds,
+      fulfillmentStatus,
+      deliveryStatus,
+      paymentStatus,
+      trackingNumber,
+      carrier,
+      notes,
+    } = body;
+
+    if (action === "cancel") {
+      const targetIds: string[] = Array.isArray(orderIds)
+        ? orderIds
+        : orderId
+          ? [String(orderId)]
+          : [];
+
+      if (targetIds.length === 0) {
+        return NextResponse.json(
+          { success: false, error: "Select at least one order to cancel." },
+          { status: 400 }
+        );
+      }
+
+      const { cancelledOrders, orders } = await cancelOrdersAsync(targetIds);
+
+      // Best-effort cancellation on Shiprocket for orders pushed there
+      const srIds = cancelledOrders
+        .map((o) => o.shiprocketOrderId)
+        .filter((id): id is number => typeof id === "number" && id > 0);
+      if (srIds.length > 0) {
+        await shiprocket.cancelOrder(srIds).catch(() => {});
+      }
+
+      return NextResponse.json({
+        success: true,
+        cancelledCount: cancelledOrders.length,
+        orders,
+      });
+    }
+
+    if (action === "syncShiprocket") {
+      const currentOrders = await getOrdersAsync();
+      let updatedCount = 0;
+      for (const order of currentOrders) {
+        if (order.cancelled || order.fulfillment.status === "Cancelled") continue;
+        if (!order.shiprocketOrderId) continue;
+
+        const sr = await shiprocket.getOrderStatus(order.shiprocketOrderId);
+        if (!sr.success) continue;
+
+        const upper = (sr.status || "").toUpperCase();
+        const hasAwb = Boolean(sr.awbCode);
+        let nextFulfillment: StoreOrder["fulfillment"]["status"] = order.fulfillment.status;
+        let nextDelivery: StoreOrder["deliveryStatus"] = order.deliveryStatus;
+
+        if (upper.includes("CANCEL")) {
+          nextFulfillment = "Cancelled";
+          nextDelivery = "Cancelled";
+        } else if (upper.includes("DELIVERED")) {
+          nextFulfillment = "Delivered";
+          nextDelivery = "Delivered";
+        } else if (upper.includes("TRANSIT") || upper.includes("OUT FOR") || upper.includes("PICKED")) {
+          nextFulfillment = "In Transit";
+          nextDelivery = "In transit";
+        } else if (hasAwb || upper.includes("AWB") || upper.includes("READY TO SHIP")) {
+          nextFulfillment = "Fulfilled";
+          nextDelivery = "Tracking added";
+        } else {
+          nextFulfillment = "Unfulfilled";
+          nextDelivery = undefined;
+        }
+
+        await updateOrderStatusAsync(order.id, {
+          cancelled: nextFulfillment === "Cancelled",
+          fulfillment: {
+            ...order.fulfillment,
+            status: nextFulfillment,
+            trackingNumber: sr.awbCode || order.fulfillment.trackingNumber,
+            carrier: sr.courierName || order.fulfillment.carrier,
+          },
+          deliveryStatus: nextDelivery,
+        });
+        updatedCount += 1;
+      }
+
+      const freshOrders = await getOrdersAsync();
+      return NextResponse.json({
+        success: true,
+        updatedCount,
+        orders: freshOrders,
+      });
+    }
 
     if (!orderId) {
       return NextResponse.json({ success: false, error: "orderId is required" }, { status: 400 });
@@ -176,9 +286,20 @@ export async function PATCH(req: NextRequest) {
             status: fulfillmentStatus,
             trackingNumber: trackingNumber || undefined,
             carrier: carrier || undefined,
-            fulfilledAt: fulfillmentStatus === "Fulfilled" ? new Date().toISOString() : undefined,
+            fulfilledAt:
+              fulfillmentStatus === "Fulfilled" || fulfillmentStatus === "Delivered"
+                ? new Date().toISOString()
+                : undefined,
           }
         : undefined,
+      deliveryStatus:
+        deliveryStatus !== undefined
+          ? deliveryStatus
+          : fulfillmentStatus === "Fulfilled"
+            ? "Tracking added"
+            : fulfillmentStatus === "Delivered"
+              ? "Delivered"
+              : undefined,
       payment: paymentStatus ? { status: paymentStatus, method: "razorpay" } : undefined,
       notes,
     });

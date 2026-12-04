@@ -109,6 +109,10 @@ export default function ShopifyAdminDashboard() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>("orders");
   const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
+  const [moreActionsOpen, setMoreActionsOpen] = useState(false);
+  const [isCancellingOrders, setIsCancellingOrders] = useState(false);
+  const [isSyncingShiprocket, setIsSyncingShiprocket] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
   const [syncStatus, setSyncStatus] = useState<{
@@ -198,7 +202,7 @@ export default function ShopifyAdminDashboard() {
 
   // Search & Filters
   const [searchQuery, setSearchQuery] = useState("");
-  const [orderStatusFilter, setOrderStatusFilter] = useState<"all" | "unfulfilled" | "paid" | "cod" | "fulfilled">("all");
+  const [orderStatusFilter, setOrderStatusFilter] = useState<"all" | "unfulfilled" | "paid" | "cod" | "fulfilled" | "cancelled">("all");
   const [dateRange, setDateRange] = useState("Last 90 days");
 
   // Tracking update modal inside order drawer
@@ -370,15 +374,28 @@ export default function ShopifyAdminDashboard() {
     return () => clearInterval(interval);
   }, []);
 
-  // Calculate Metrics from strictly real data (zero baseline when store has no live orders)
+  const isOrderCancelled = (o: StoreOrder) =>
+    Boolean(o.cancelled || o.fulfillment?.status === "Cancelled");
+
+  const activeOrders = useMemo(
+    () => orders.filter((o) => !isOrderCancelled(o)),
+    [orders]
+  );
+
+  // Calculate Metrics strictly from non-cancelled real orders
   const metrics = useMemo(() => {
-    const totalOrdersCount = orders.length;
-    const computedSales = orders.reduce((sum, o) => sum + o.total, 0);
-    const unfulfilledCount = orders.filter((o) => o.fulfillment.status === "Unfulfilled").length;
-    const pendingPaymentCount = orders.filter((o) => o.payment.status === "Pending").length;
-    const paidCount = orders.filter((o) => o.payment.status === "Paid").length;
-    const fulfilledCount = orders.filter(
-      (o) => o.fulfillment.status === "Fulfilled" || o.deliveryStatus === "Delivered" || o.deliveryStatus === "In transit"
+    const totalOrdersCount = activeOrders.length;
+    const computedSales = activeOrders.reduce((sum, o) => sum + o.total, 0);
+    const unfulfilledCount = activeOrders.filter((o) => o.fulfillment.status === "Unfulfilled").length;
+    const pendingPaymentCount = activeOrders.filter((o) => o.payment.status === "Pending").length;
+    const paidCount = activeOrders.filter((o) => o.payment.status === "Paid").length;
+    const fulfilledCount = activeOrders.filter(
+      (o) =>
+        o.fulfillment.status === "Fulfilled" ||
+        o.fulfillment.status === "In Transit" ||
+        o.fulfillment.status === "Delivered" ||
+        o.deliveryStatus === "Delivered" ||
+        o.deliveryStatus === "In transit"
     ).length;
 
     const avgOrderValue = totalOrdersCount > 0 ? Math.round(computedSales / totalOrdersCount) : 0;
@@ -401,13 +418,13 @@ export default function ShopifyAdminDashboard() {
       sessions,
       conversionRate,
     };
-  }, [orders]);
+  }, [activeOrders]);
 
-  // Dynamic Regional Sales Calculation strictly from real orders
+  // Dynamic Regional Sales Calculation strictly from active (non-cancelled) orders
   const regionalSales = useMemo(() => {
-    if (orders.length === 0) return [];
+    if (activeOrders.length === 0) return [];
     const stateMap = new Map<string, { orders: number; revenue: number }>();
-    orders.forEach((o) => {
+    activeOrders.forEach((o) => {
       const st = o.delivery.state || "Other";
       const existing = stateMap.get(st) || { orders: 0, revenue: 0 };
       stateMap.set(st, { orders: existing.orders + 1, revenue: existing.revenue + o.total });
@@ -419,13 +436,13 @@ export default function ShopifyAdminDashboard() {
         share: metrics.totalSales > 0 ? Math.round((data.revenue / metrics.totalSales) * 100) : 0,
       }))
       .sort((a, b) => b.revenue - a.revenue);
-  }, [orders, metrics.totalSales]);
+  }, [activeOrders, metrics.totalSales]);
 
-  // Dynamic Top Selling Products strictly from real orders
+  // Dynamic Top Selling Products strictly from active orders
   const topSellingProducts = useMemo(() => {
-    if (orders.length === 0) return [];
+    if (activeOrders.length === 0) return [];
     const prodMap = new Map<string, { title: string; units: number; revenue: number }>();
-    orders.forEach((o) => {
+    activeOrders.forEach((o) => {
       o.items.forEach((it) => {
         const existing = prodMap.get(it.title) || { title: it.title, units: 0, revenue: 0 };
         prodMap.set(it.title, {
@@ -436,7 +453,7 @@ export default function ShopifyAdminDashboard() {
       });
     });
     return Array.from(prodMap.values()).sort((a, b) => b.revenue - a.revenue);
-  }, [orders]);
+  }, [activeOrders]);
 
   // Unique Customers List
   const customersList = useMemo(() => {
@@ -451,7 +468,7 @@ export default function ShopifyAdminDashboard() {
       lastOrderDate: string;
     }>();
 
-    orders.forEach((o) => {
+    activeOrders.forEach((o) => {
       const key = o.customer.email || o.customer.phone;
       if (!key) return;
 
@@ -477,16 +494,18 @@ export default function ShopifyAdminDashboard() {
     });
 
     return Array.from(map.values());
-  }, [orders]);
+  }, [activeOrders]);
 
   // Filtered Orders
   const filteredOrders = useMemo(() => {
     return orders.filter((order) => {
+      const cancelled = isOrderCancelled(order);
       // Status filter
-      if (orderStatusFilter === "unfulfilled" && order.fulfillment.status !== "Unfulfilled") return false;
-      if (orderStatusFilter === "fulfilled" && order.fulfillment.status !== "Fulfilled" && order.fulfillment.status !== "Delivered") return false;
-      if (orderStatusFilter === "paid" && order.payment.status !== "Paid") return false;
-      if (orderStatusFilter === "cod" && order.payment.method !== "cod") return false;
+      if (orderStatusFilter === "unfulfilled" && (cancelled || order.fulfillment.status !== "Unfulfilled")) return false;
+      if (orderStatusFilter === "fulfilled" && (cancelled || (order.fulfillment.status !== "Fulfilled" && order.fulfillment.status !== "Delivered"))) return false;
+      if (orderStatusFilter === "paid" && (cancelled || order.payment.status !== "Paid")) return false;
+      if (orderStatusFilter === "cod" && (cancelled || order.payment.method !== "cod")) return false;
+      if (orderStatusFilter === "cancelled" && !cancelled) return false;
 
       // Search query
       if (searchQuery.trim()) {
@@ -564,6 +583,68 @@ export default function ShopifyAdminDashboard() {
       setShiprocketMessage("⚠️ Network error communicating with Shiprocket API.");
     } finally {
       setIsPushingShiprocket(false);
+    }
+  };
+
+  // Cancel selected order(s) and exclude them from Total Orders & Total Revenue
+  const handleCancelOrders = async (targetIds: string[]) => {
+    const cleanIds = Array.from(new Set(targetIds)).filter(Boolean);
+    if (cleanIds.length === 0) return;
+
+    const confirmText =
+      cleanIds.length === 1
+        ? "Cancel this selected order? Its amount and count will be removed from Total Orders and Total Revenue."
+        : `Cancel ${cleanIds.length} selected orders? Their amounts and counts will be removed from Total Orders and Total Revenue.`;
+    if (!confirm(confirmText)) return;
+
+    setIsCancellingOrders(true);
+    setMoreActionsOpen(false);
+    try {
+      const res = await fetch("/api/order", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "cancel", orderIds: cleanIds }),
+      });
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.orders)) {
+        setOrders(data.orders);
+        setSelectedOrderIds([]);
+        if (selectedOrder && cleanIds.includes(selectedOrder.id)) {
+          const updatedSelected = data.orders.find((o: StoreOrder) => o.id === selectedOrder.id) || null;
+          setSelectedOrder(updatedSelected);
+        }
+        setSaveToast(`Cancelled ${cleanIds.length} order(s) and removed from totals.`);
+        setTimeout(() => setSaveToast(null), 3500);
+      } else {
+        alert(data?.error || "Failed to cancel order(s).");
+      }
+    } catch {
+      alert("Network error while cancelling order(s).");
+    } finally {
+      setIsCancellingOrders(false);
+    }
+  };
+
+  // Sync live Shiprocket status for active orders pushed to Shiprocket
+  const handleSyncShiprocketStatus = async () => {
+    setIsSyncingShiprocket(true);
+    setMoreActionsOpen(false);
+    try {
+      const res = await fetch("/api/order", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "syncShiprocket" }),
+      });
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.orders)) {
+        setOrders(data.orders);
+        setSaveToast("Synced live shipping status from Shiprocket.");
+        setTimeout(() => setSaveToast(null), 3000);
+      }
+    } catch {
+      alert("Failed to sync Shiprocket status.");
+    } finally {
+      setIsSyncingShiprocket(false);
     }
   };
 
@@ -838,7 +919,7 @@ export default function ShopifyAdminDashboard() {
                   <span>Orders</span>
                 </div>
                 <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-[#3a3a3a] text-[#e3e3e3] font-medium">
-                  {orders.length}
+                  {activeOrders.length}
                 </span>
               </button>
 
@@ -1271,43 +1352,52 @@ export default function ShopifyAdminDashboard() {
                     No customer orders placed yet. Orders placed on your store will appear here in real time.
                   </div>
                 ) : (
-                  orders.slice(0, 5).map((order) => (
-                    <div
-                      key={order.id}
-                      onClick={() => setSelectedOrder(order)}
-                      className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-4">
-                        <span className="font-bold text-xs text-black">#{order.orderNumber}</span>
-                        <div>
-                          <h4 className="text-xs font-semibold text-neutral-900">
-                            {order.customer.firstName} {order.customer.lastName}
-                          </h4>
-                          <span className="text-[11px] text-neutral-500">
-                            {order.delivery.city}, {order.delivery.state} • {order.items.length} item(s)
+                  orders.slice(0, 5).map((order) => {
+                    const cancelled = isOrderCancelled(order);
+                    return (
+                      <div
+                        key={order.id}
+                        onClick={() => setSelectedOrder(order)}
+                        className="p-4 px-6 flex items-center justify-between hover:bg-neutral-50 cursor-pointer transition-colors"
+                      >
+                        <div className="flex items-center gap-4">
+                          <span className="font-bold text-xs text-black">#{order.orderNumber}</span>
+                          <div>
+                            <h4 className="text-xs font-semibold text-neutral-900">
+                              {order.customer.firstName} {order.customer.lastName}
+                            </h4>
+                            <span className="text-[11px] text-neutral-500">
+                              {order.delivery.city}, {order.delivery.state} • {order.items.length} item(s)
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-4">
+                          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                            cancelled
+                              ? "bg-red-100 text-red-700"
+                              : order.payment.status === "Paid"
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-amber-100 text-amber-800"
+                          }`}>
+                            {cancelled ? "Cancelled" : order.payment.status}
+                          </span>
+                          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
+                            cancelled
+                              ? "bg-red-50 text-red-700 border border-red-200"
+                              : order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
+                                ? "bg-neutral-100 text-neutral-800"
+                                : "bg-amber-50 text-amber-700 border border-amber-200"
+                          }`}>
+                            {order.fulfillment.status}
+                          </span>
+                          <span className={`text-xs font-black min-w-[70px] text-right ${cancelled ? "line-through text-neutral-400" : "text-black"}`}>
+                            ₹{order.total.toLocaleString("en-IN")}
                           </span>
                         </div>
                       </div>
-
-                      <div className="flex items-center gap-4">
-                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                          order.payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-                        }`}>
-                          {order.payment.status}
-                        </span>
-                        <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full ${
-                          order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered"
-                            ? "bg-neutral-100 text-neutral-800"
-                            : "bg-amber-50 text-amber-700 border border-amber-200"
-                        }`}>
-                          {order.fulfillment.status}
-                        </span>
-                        <span className="text-xs font-black text-black min-w-[70px] text-right">
-                          ₹{order.total.toLocaleString("en-IN")}
-                        </span>
-                      </div>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>
@@ -1325,7 +1415,7 @@ export default function ShopifyAdminDashboard() {
                 </svg>
                 <h1 className="text-[19px] font-semibold text-[#303030] tracking-tight">Orders</h1>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 relative">
                 <button
                   type="button"
                   onClick={handleExportCSV}
@@ -1333,14 +1423,66 @@ export default function ShopifyAdminDashboard() {
                 >
                   Export
                 </button>
-                <button
-                  type="button"
-                  onClick={fetchOrders}
-                  className="bg-[#e3e3e3] hover:bg-[#d8d8d8] text-[#303030] font-medium text-[12px] px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
-                >
-                  <span>More actions</span>
-                  <span className="text-[10px]">⌄</span>
-                </button>
+                <div className="relative">
+                  <button
+                    type="button"
+                    onClick={() => setMoreActionsOpen((prev) => !prev)}
+                    className="bg-[#e3e3e3] hover:bg-[#d8d8d8] text-[#303030] font-medium text-[12px] px-3 py-1.5 rounded-lg flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>
+                      More actions{selectedOrderIds.length > 0 ? ` (${selectedOrderIds.length})` : ""}
+                    </span>
+                    <span className="text-[10px]">⌄</span>
+                  </button>
+
+                  {moreActionsOpen && (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={() => setMoreActionsOpen(false)}
+                      />
+                      <div className="absolute right-0 mt-1.5 w-60 bg-white rounded-xl border border-[#e3e3e3] shadow-xl py-1.5 z-40 text-[12px]">
+                        <button
+                          type="button"
+                          disabled={selectedOrderIds.length === 0 || isCancellingOrders}
+                          onClick={() => handleCancelOrders(selectedOrderIds)}
+                          className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
+                            selectedOrderIds.length === 0
+                              ? "text-neutral-400 cursor-not-allowed"
+                              : "text-red-600 hover:bg-red-50 font-semibold cursor-pointer"
+                          }`}
+                        >
+                          <span>Cancel order</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-100/70 text-red-700 font-medium">
+                            {selectedOrderIds.length > 0
+                              ? `${selectedOrderIds.length} selected`
+                              : "Select order"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isSyncingShiprocket}
+                          onClick={handleSyncShiprocketStatus}
+                          className="w-full text-left px-3.5 py-2 text-[#303030] hover:bg-[#f5f5f5] transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          {isSyncingShiprocket
+                            ? "Syncing Shiprocket..."
+                            : "Sync live Shiprocket status"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMoreActionsOpen(false);
+                            fetchOrders();
+                          }}
+                          className="w-full text-left px-3.5 py-2 text-[#303030] hover:bg-[#f5f5f5] transition-colors cursor-pointer"
+                        >
+                          Refresh orders
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
                 <Link
                   href="/store"
                   target="_blank"
@@ -1351,7 +1493,7 @@ export default function ShopifyAdminDashboard() {
               </div>
             </div>
 
-            {/* Unified 6-KPI Strip Bar matching exact reference */}
+            {/* Unified 6-KPI Strip Bar matching exact reference (excludes cancelled orders) */}
             <div className="bg-white rounded-xl border border-[#e3e3e3] shadow-2xs flex flex-col lg:flex-row lg:items-stretch divide-y lg:divide-y-0 lg:divide-x divide-[#ebebeb] overflow-hidden">
               <div className="px-4 py-3 flex items-center justify-center shrink-0">
                 <select
@@ -1370,13 +1512,13 @@ export default function ShopifyAdminDashboard() {
                 <div>
                   <span className="text-[11.5px] font-medium text-[#616161] block">Orders</span>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-[14px] font-semibold text-[#303030]">{orders.length}</span>
+                    <span className="text-[14px] font-semibold text-[#303030]">{activeOrders.length}</span>
                     <span className="text-[11px] font-medium text-[#008060]">
-                      {orders.length > 0 ? "↗ 100%" : "— 0%"}
+                      {activeOrders.length > 0 ? "↗ 100%" : "— 0%"}
                     </span>
                   </div>
                 </div>
-                <KpiSparkline active={orders.length > 0} />
+                <KpiSparkline active={activeOrders.length > 0} />
               </div>
 
               <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
@@ -1384,14 +1526,14 @@ export default function ShopifyAdminDashboard() {
                   <span className="text-[11.5px] font-medium text-[#616161] block">Items ordered</span>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-[14px] font-semibold text-[#303030]">
-                      {orders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0)}
+                      {activeOrders.reduce((sum, o) => sum + o.items.reduce((s, i) => s + i.quantity, 0), 0)}
                     </span>
                     <span className="text-[11px] font-medium text-[#008060]">
-                      {orders.length > 0 ? "↗ 100%" : "— 0%"}
+                      {activeOrders.length > 0 ? "↗ 100%" : "— 0%"}
                     </span>
                   </div>
                 </div>
-                <KpiSparkline active={orders.length > 0} />
+                <KpiSparkline active={activeOrders.length > 0} />
               </div>
 
               <div className="flex-1 px-4 py-3 flex items-center justify-between gap-2">
@@ -1410,11 +1552,11 @@ export default function ShopifyAdminDashboard() {
                   <span className="text-[11.5px] font-medium text-[#616161] block">Orders fulfilled</span>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-[14px] font-semibold text-[#303030]">
-                      {orders.filter((o) => o.fulfillment.status === "Fulfilled" || o.fulfillment.status === "Delivered").length}
+                      {metrics.fulfilledCount}
                     </span>
                     <span className="text-[11px] font-medium text-[#008060]">
-                      {orders.length > 0
-                        ? `↗ ${Math.round((orders.filter((o) => o.fulfillment.status === "Fulfilled" || o.fulfillment.status === "Delivered").length / orders.length) * 100)}%`
+                      {activeOrders.length > 0
+                        ? `↗ ${Math.round((metrics.fulfilledCount / activeOrders.length) * 100)}%`
                         : "— 0%"}
                     </span>
                   </div>
@@ -1427,11 +1569,11 @@ export default function ShopifyAdminDashboard() {
                   <span className="text-[11.5px] font-medium text-[#616161] block">Orders delivered</span>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-[14px] font-semibold text-[#303030]">
-                      {orders.filter((o) => o.fulfillment.status === "Delivered").length}
+                      {activeOrders.filter((o) => o.fulfillment.status === "Delivered" || o.deliveryStatus === "Delivered").length}
                     </span>
                     <span className="text-[11px] font-medium text-[#008060]">
-                      {orders.length > 0
-                        ? `↗ ${Math.round((orders.filter((o) => o.fulfillment.status === "Delivered").length / orders.length) * 100)}%`
+                      {activeOrders.length > 0
+                        ? `↗ ${Math.round((activeOrders.filter((o) => o.fulfillment.status === "Delivered" || o.deliveryStatus === "Delivered").length / activeOrders.length) * 100)}%`
                         : "— 0%"}
                     </span>
                   </div>
@@ -1444,7 +1586,7 @@ export default function ShopifyAdminDashboard() {
                   <span className="text-[11.5px] font-medium text-[#616161] block">Order to fulfillment time</span>
                   <div className="flex items-baseline gap-1.5 mt-0.5">
                     <span className="text-[14px] font-semibold text-[#303030]">
-                      {orders.length > 0 ? "24 hours" : "0 hours"}
+                      {activeOrders.length > 0 ? "24 hours" : "0 hours"}
                     </span>
                     <span className="text-[11px] font-medium text-[#616161]">— 0%</span>
                   </div>
@@ -1494,6 +1636,15 @@ export default function ShopifyAdminDashboard() {
                   >
                     Payment pending
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => setOrderStatusFilter("cancelled")}
+                    className={`px-2.5 py-1 rounded-md cursor-pointer ${
+                      orderStatusFilter === "cancelled" ? "bg-[#ebebeb] text-[#303030] font-semibold" : "text-[#616161] hover:bg-[#f7f7f7]"
+                    }`}
+                  >
+                    Cancelled
+                  </button>
                 </div>
 
                 <div className="flex items-center gap-2">
@@ -1519,7 +1670,22 @@ export default function ShopifyAdminDashboard() {
                   <thead className="bg-[#f7f7f7] border-b border-[#ebebeb] text-[#616161] font-medium text-[11.5px]">
                     <tr>
                       <th className="py-2.5 px-3 w-8">
-                        <input type="checkbox" className="rounded border-[#c9cccf]" aria-label="Select all orders" />
+                        <input
+                          type="checkbox"
+                          className="rounded border-[#c9cccf] cursor-pointer"
+                          aria-label="Select all orders"
+                          checked={
+                            filteredOrders.length > 0 &&
+                            filteredOrders.every((o) => selectedOrderIds.includes(o.id))
+                          }
+                          onChange={(e) => {
+                            if (e.target.checked) {
+                              setSelectedOrderIds(filteredOrders.map((o) => o.id));
+                            } else {
+                              setSelectedOrderIds([]);
+                            }
+                          }}
+                        />
                       </th>
                       <th className="py-2.5 px-3">Order</th>
                       <th className="py-2.5 px-3">Date ↓</th>
@@ -1545,22 +1711,48 @@ export default function ShopifyAdminDashboard() {
                     ) : (
                       filteredOrders.map((order) => {
                         const itemsCount = order.items.reduce((s, i) => s + i.quantity, 0);
+                        const cancelled = isOrderCancelled(order);
                         const isPaid = order.payment.status === "Paid";
                         const isFulfilled =
-                          order.fulfillment.status === "Fulfilled" || order.fulfillment.status === "Delivered";
-                        const delStatus =
-                          order.deliveryStatus || (isFulfilled ? "In transit" : "");
+                          !cancelled &&
+                          (order.fulfillment.status === "Fulfilled" ||
+                            order.fulfillment.status === "In Transit" ||
+                            order.fulfillment.status === "Delivered");
+                        const delStatus = cancelled
+                          ? "Cancelled"
+                          : order.deliveryStatus || (isFulfilled ? "Tracking added" : "Not shipped");
+                        const isSelected = selectedOrderIds.includes(order.id);
 
                         return (
                           <tr
                             key={order.id}
-                            className="hover:bg-[#fafafa] transition-colors cursor-pointer"
+                            className={`transition-colors cursor-pointer ${
+                              isSelected
+                                ? "bg-[#f0f7ff] hover:bg-[#e6f2ff]"
+                                : cancelled
+                                  ? "bg-red-50/30 hover:bg-red-50/50"
+                                  : "hover:bg-[#fafafa]"
+                            }`}
                             onClick={() => setSelectedOrder(order)}
                           >
                             <td className="py-2.5 px-3" onClick={(e) => e.stopPropagation()}>
-                              <input type="checkbox" className="rounded border-[#c9cccf]" aria-label={`Select order ${order.orderNumber}`} />
+                              <input
+                                type="checkbox"
+                                checked={isSelected}
+                                onChange={(e) => {
+                                  if (e.target.checked) {
+                                    setSelectedOrderIds((prev) =>
+                                      prev.includes(order.id) ? prev : [...prev, order.id]
+                                    );
+                                  } else {
+                                    setSelectedOrderIds((prev) => prev.filter((id) => id !== order.id));
+                                  }
+                                }}
+                                className="rounded border-[#c9cccf] cursor-pointer"
+                                aria-label={`Select order ${order.orderNumber}`}
+                              />
                             </td>
-                            <td className="py-2.5 px-3 font-semibold text-[#303030] whitespace-nowrap">
+                            <td className={`py-2.5 px-3 font-semibold whitespace-nowrap ${cancelled ? "text-neutral-400 line-through" : "text-[#303030]"}`}>
                               #{order.orderNumber}
                             </td>
                             <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
@@ -1578,36 +1770,48 @@ export default function ShopifyAdminDashboard() {
                             <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
                               {order.channel || "Online Store"}
                             </td>
-                            <td className="py-2.5 px-3 font-medium text-[#303030] whitespace-nowrap">
+                            <td className={`py-2.5 px-3 font-medium whitespace-nowrap ${cancelled ? "line-through text-neutral-400" : "text-[#303030]"}`}>
                               ₹{order.total.toLocaleString("en-IN", { minimumFractionDigits: 2 })}
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
                               <span
                                 className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                                  isPaid
-                                    ? "bg-[#ebebeb] text-[#303030]"
-                                    : "bg-[#ffd6a4] text-[#5e3800]"
+                                  cancelled
+                                    ? "bg-red-100 text-red-700"
+                                    : isPaid
+                                      ? "bg-[#ebebeb] text-[#303030]"
+                                      : "bg-[#ffd6a4] text-[#5e3800]"
                                 }`}
                               >
                                 <span
                                   className={`w-1.5 h-1.5 rounded-full ${
-                                    isPaid ? "bg-[#303030]" : "border-[1.5px] border-[#b26b00]"
+                                    cancelled
+                                      ? "bg-red-600"
+                                      : isPaid
+                                        ? "bg-[#303030]"
+                                        : "border-[1.5px] border-[#b26b00]"
                                   }`}
                                 />
-                                {isPaid ? "Paid" : "Payment pending"}
+                                {cancelled ? "Cancelled" : isPaid ? "Paid" : "Payment pending"}
                               </span>
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
                               <span
                                 className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                                  isFulfilled
-                                    ? "bg-[#ebebeb] text-[#303030]"
-                                    : "bg-[#ffea8a] text-[#5e4200]"
+                                  cancelled
+                                    ? "bg-red-100 text-red-700"
+                                    : isFulfilled
+                                      ? "bg-[#ebebeb] text-[#303030]"
+                                      : "bg-[#ffea8a] text-[#5e4200]"
                                 }`}
                               >
                                 <span
                                   className={`w-1.5 h-1.5 rounded-full ${
-                                    isFulfilled ? "bg-[#303030]" : "border-[1.5px] border-[#8a6100]"
+                                    cancelled
+                                      ? "bg-red-600"
+                                      : isFulfilled
+                                        ? "bg-[#303030]"
+                                        : "border-[1.5px] border-[#8a6100]"
                                   }`}
                                 />
                                 {order.fulfillment.status}
@@ -1617,19 +1821,21 @@ export default function ShopifyAdminDashboard() {
                               {itemsCount} {itemsCount === 1 ? "item" : "items"}
                             </td>
                             <td className="py-2.5 px-3 whitespace-nowrap">
-                              {delStatus ? (
-                                <span
-                                  className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
-                                    delStatus === "Failed delivery"
-                                      ? "bg-[#fecaca] text-[#991b1b]"
-                                      : delStatus === "In transit"
-                                        ? "bg-[#bae6fd] text-[#075985]"
-                                        : "bg-[#ebebeb] text-[#4a4a4a]"
-                                  }`}
-                                >
-                                  {delStatus}
-                                </span>
-                              ) : null}
+                              <span
+                                className={`inline-flex items-center gap-1 text-[11px] font-medium px-2 py-0.5 rounded-full ${
+                                  delStatus === "Cancelled" || delStatus === "Failed delivery"
+                                    ? "bg-[#fecaca] text-[#991b1b]"
+                                    : delStatus === "In transit"
+                                      ? "bg-[#bae6fd] text-[#075985]"
+                                      : delStatus === "Delivered"
+                                        ? "bg-emerald-100 text-emerald-800"
+                                        : delStatus === "Tracking added"
+                                          ? "bg-[#e0e7ff] text-[#3730a3]"
+                                          : "bg-[#f3f3f3] text-[#616161]"
+                                }`}
+                              >
+                                {delStatus}
+                              </span>
                             </td>
                             <td className="py-2.5 px-3 text-[#4a4a4a] whitespace-nowrap">
                               {order.deliveryMethod || "Normal"}
@@ -1755,12 +1961,12 @@ export default function ShopifyAdminDashboard() {
 
         {/* Tab: Growth View matching Screenshot 2 */}
         {activeTab === "growth" && (
-          <GrowthView orders={orders} />
+          <GrowthView orders={activeOrders} />
         )}
 
         {/* Tab: Live View matching Screenshot 3 */}
         {activeTab === "live-view" && (
-          <LiveView orders={orders} />
+          <LiveView orders={activeOrders} />
         )}
         {/* Tab 4: Analytics View matching Screenshots 5 & 8 */}
         {activeTab === "analytics" && (
@@ -1771,7 +1977,7 @@ export default function ShopifyAdminDashboard() {
                 <p className="text-xs text-neutral-500">Live store revenue, channel attribution, conversion funnel, and regional demand</p>
               </div>
               <div className="text-xs font-semibold bg-neutral-100 text-neutral-800 px-3 py-1.5 rounded-lg border border-neutral-200">
-                Live Data • {orders.length} orders recorded
+                Live Data • {activeOrders.length} active orders
               </div>
             </div>
 
@@ -1780,7 +1986,7 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Gross sales</span>
                 <div className="text-xl font-black text-black mt-1">₹{metrics.grossSales.toLocaleString("en-IN")}</div>
-                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">— Oct 1 - 31, 2026</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">— Active orders</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Returning customer rate</span>
@@ -1790,12 +1996,12 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders fulfilled</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.fulfilledCount}</div>
-                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{orders.length > 0 ? `${Math.round((metrics.fulfilledCount / metrics.totalOrdersCount) * 100)}% fulfilled` : "0% fulfilled"}</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{activeOrders.length > 0 ? `${Math.round((metrics.fulfilledCount / metrics.totalOrdersCount) * 100)}% fulfilled` : "0% fulfilled"}</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.totalOrdersCount}</div>
-                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{orders.length} total orders</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{activeOrders.length} total orders</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Total sales over time</span>
@@ -1890,30 +2096,30 @@ export default function ShopifyAdminDashboard() {
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">1. Added to cart</span>
-                      <span className="text-black font-bold">{orders.length > 0 ? `${orders.length * 3} sessions` : "0 sessions (0%)"}</span>
+                      <span className="text-black font-bold">{activeOrders.length > 0 ? `${activeOrders.length * 3} sessions` : "0 sessions (0%)"}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-neutral-800 rounded-full" style={{ width: orders.length > 0 ? "100%" : "0%" }} />
+                      <div className="h-full bg-neutral-800 rounded-full" style={{ width: activeOrders.length > 0 ? "100%" : "0%" }} />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">2. Reached checkout</span>
-                      <span className="text-black font-bold">{orders.length > 0 ? `${orders.length * 2} sessions` : "0 sessions (0%)"}</span>
+                      <span className="text-black font-bold">{activeOrders.length > 0 ? `${activeOrders.length * 2} sessions` : "0 sessions (0%)"}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-neutral-700 rounded-full" style={{ width: orders.length > 0 ? "66%" : "0%" }} />
+                      <div className="h-full bg-neutral-700 rounded-full" style={{ width: activeOrders.length > 0 ? "66%" : "0%" }} />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">3. Sessions converted (Purchased)</span>
-                      <span className="text-emerald-700 font-bold">{orders.length > 0 ? `${orders.length} orders (${metrics.conversionRate})` : "0 orders (0%)"}</span>
+                      <span className="text-emerald-700 font-bold">{activeOrders.length > 0 ? `${activeOrders.length} orders (${metrics.conversionRate})` : "0 orders (0%)"}</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-emerald-500 rounded-full" style={{ width: orders.length > 0 ? "33%" : "0%" }} />
+                      <div className="h-full bg-emerald-500 rounded-full" style={{ width: activeOrders.length > 0 ? "33%" : "0%" }} />
                     </div>
                   </div>
                 </div>
@@ -1922,7 +2128,7 @@ export default function ShopifyAdminDashboard() {
               {/* Sessions by Referrer / Traffic Type */}
               <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
                 <h3 className="text-sm font-bold text-black">Sessions by Social Referrer</h3>
-                {orders.length === 0 ? (
+                {activeOrders.length === 0 ? (
                   <div className="py-12 text-center text-neutral-400 text-xs">
                     No traffic data recorded yet. When customer orders arrive, social traffic attribution will calculate here.
                   </div>
@@ -1933,10 +2139,10 @@ export default function ShopifyAdminDashboard() {
                         <span className="text-pink-600 font-bold text-sm">📸</span>
                         <div>
                           <span className="font-bold text-black block">Instagram</span>
-                          <span className="text-neutral-500 text-[11px]">{orders.filter(o => o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
+                          <span className="text-neutral-500 text-[11px]">{activeOrders.filter(o => o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
                         </div>
                       </div>
-                      <span className="font-black text-black">₹{orders.filter(o => o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
+                      <span className="font-black text-black">₹{activeOrders.filter(o => o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
                     </div>
 
                     <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
@@ -1944,10 +2150,10 @@ export default function ShopifyAdminDashboard() {
                         <span className="text-neutral-600 font-bold text-sm">🌐</span>
                         <div>
                           <span className="font-bold text-black block">Direct & Organic</span>
-                          <span className="text-neutral-500 text-[11px]">{orders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
+                          <span className="text-neutral-500 text-[11px]">{activeOrders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
                         </div>
                       </div>
-                      <span className="font-black text-black">₹{orders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
+                      <span className="font-black text-black">₹{activeOrders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
                     </div>
                   </div>
                 )}
@@ -2579,96 +2785,117 @@ export default function ShopifyAdminDashboard() {
                   </div>
                 )}
 
-                {/* 1-Click Shiprocket Push Button */}
-                <button
-                  type="button"
-                  disabled={isPushingShiprocket}
-                  onClick={() => handlePushToShiprocket(selectedOrder.id)}
-                  className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold py-3 px-4 rounded-xl shadow-xs transition-all cursor-pointer text-center text-xs flex items-center justify-center gap-2 disabled:opacity-50"
-                >
-                  <span>🚀</span>
-                  <span>{isPushingShiprocket ? "Connecting to Shiprocket..." : "Push to Shiprocket (Generate AWB & Label)"}</span>
-                </button>
-
-                {selectedOrder.fulfillment.status === "Unfulfilled" ? (
-                  <div className="space-y-2">
-                    {!isUpdatingTracking ? (
-                      <button
-                        type="button"
-                        onClick={() => setIsUpdatingTracking(true)}
-                        className="w-full bg-[#008060] hover:bg-[#007054] text-white font-bold py-2.5 rounded-xl shadow-xs transition-colors cursor-pointer text-center text-xs"
-                      >
-                        ✓ Manual Tracking / Mark Fulfilled
-                      </button>
-                    ) : (
-                      <div className="p-4 bg-neutral-100 rounded-xl space-y-3 border border-neutral-300">
-                        <span className="font-bold text-black block">Dispatch Package</span>
-                        <div className="space-y-2">
-                          <select
-                            value={trackingCarrier}
-                            onChange={(e) => setTrackingCarrier(e.target.value)}
-                            className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
-                          >
-                            <option value="BlueDart Express">BlueDart Express</option>
-                            <option value="Delhivery Surface">Delhivery Surface</option>
-                            <option value="DTDC Air">DTDC Air</option>
-                            <option value="Shadowfax">Shadowfax</option>
-                          </select>
-                          <input
-                            type="text"
-                            placeholder="Tracking / AWB Number (e.g. BLD-849102)"
-                            value={trackingNumber}
-                            onChange={(e) => setTrackingNumber(e.target.value)}
-                            className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
-                          />
-                        </div>
-                        <div className="flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleUpdateOrderStatus(selectedOrder.id, {
-                                fulfillmentStatus: "Fulfilled",
-                                carrier: trackingCarrier,
-                                trackingNumber: trackingNumber || `AWB-${Math.floor(100000 + Math.random() * 900000)}`,
-                              })
-                            }
-                            className="flex-1 bg-black text-white py-2 rounded text-xs font-bold cursor-pointer"
-                          >
-                            Confirm Dispatch
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setIsUpdatingTracking(false)}
-                            className="px-3 py-2 bg-neutral-200 text-neutral-700 rounded text-xs cursor-pointer"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                ) : (
-                  <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 space-y-1">
-                    <span className="font-bold block">✓ Package Dispatched</span>
+                {isOrderCancelled(selectedOrder) ? (
+                  <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-800 space-y-1">
+                    <span className="font-bold block">✕ Order Cancelled</span>
                     <p className="text-[11px]">
-                      Carrier: {selectedOrder.fulfillment.carrier || "BlueDart Express"} • Tracking: <span className="font-mono font-bold">{selectedOrder.fulfillment.trackingNumber || "BLD-849102"}</span>
+                      This order has been cancelled and excluded from Total Orders and Total Revenue.
                     </p>
                   </div>
-                )}
+                ) : (
+                  <>
+                    {/* 1-Click Shiprocket Push Button */}
+                    <button
+                      type="button"
+                      disabled={isPushingShiprocket}
+                      onClick={() => handlePushToShiprocket(selectedOrder.id)}
+                      className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold py-3 px-4 rounded-xl shadow-xs transition-all cursor-pointer text-center text-xs flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      <span>🚀</span>
+                      <span>{isPushingShiprocket ? "Connecting to Shiprocket..." : "Push to Shiprocket (Generate AWB & Label)"}</span>
+                    </button>
 
-                {/* COD Payment Capture button */}
-                {selectedOrder.payment.status === "Pending" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleUpdateOrderStatus(selectedOrder.id, {
-                        paymentStatus: "Paid",
-                      })
-                    }
-                    className="w-full bg-black hover:bg-neutral-800 text-white font-bold py-2.5 rounded-xl cursor-pointer text-xs"
-                  >
-                    💵 Mark Cash on Delivery as Paid
-                  </button>
+                    {selectedOrder.fulfillment.status === "Unfulfilled" ? (
+                      <div className="space-y-2">
+                        {!isUpdatingTracking ? (
+                          <button
+                            type="button"
+                            onClick={() => setIsUpdatingTracking(true)}
+                            className="w-full bg-[#008060] hover:bg-[#007054] text-white font-bold py-2.5 rounded-xl shadow-xs transition-colors cursor-pointer text-center text-xs"
+                          >
+                            ✓ Manual Tracking / Mark Fulfilled
+                          </button>
+                        ) : (
+                          <div className="p-4 bg-neutral-100 rounded-xl space-y-3 border border-neutral-300">
+                            <span className="font-bold text-black block">Dispatch Package</span>
+                            <div className="space-y-2">
+                              <select
+                                value={trackingCarrier}
+                                onChange={(e) => setTrackingCarrier(e.target.value)}
+                                className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
+                              >
+                                <option value="BlueDart Express">BlueDart Express</option>
+                                <option value="Delhivery Surface">Delhivery Surface</option>
+                                <option value="DTDC Air">DTDC Air</option>
+                                <option value="Shadowfax">Shadowfax</option>
+                              </select>
+                              <input
+                                type="text"
+                                placeholder="Tracking / AWB Number (e.g. BLD-849102)"
+                                value={trackingNumber}
+                                onChange={(e) => setTrackingNumber(e.target.value)}
+                                className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
+                              />
+                            </div>
+                            <div className="flex gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateOrderStatus(selectedOrder.id, {
+                                    fulfillmentStatus: "Fulfilled",
+                                    carrier: trackingCarrier,
+                                    trackingNumber: trackingNumber || `AWB-${Math.floor(100000 + Math.random() * 900000)}`,
+                                  })
+                                }
+                                className="flex-1 bg-black text-white py-2 rounded text-xs font-bold cursor-pointer"
+                              >
+                                Confirm Dispatch
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setIsUpdatingTracking(false)}
+                                className="px-3 py-2 bg-neutral-200 text-neutral-700 rounded text-xs cursor-pointer"
+                              >
+                                Cancel
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 space-y-1">
+                        <span className="font-bold block">✓ Package Dispatched</span>
+                        <p className="text-[11px]">
+                          Carrier: {selectedOrder.fulfillment.carrier || "BlueDart Express"} • Tracking: <span className="font-mono font-bold">{selectedOrder.fulfillment.trackingNumber || "BLD-849102"}</span>
+                        </p>
+                      </div>
+                    )}
+
+                    {/* COD Payment Capture button */}
+                    {selectedOrder.payment.status === "Pending" && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateOrderStatus(selectedOrder.id, {
+                            paymentStatus: "Paid",
+                          })
+                        }
+                        className="w-full bg-black hover:bg-neutral-800 text-white font-bold py-2.5 rounded-xl cursor-pointer text-xs"
+                      >
+                        💵 Mark Cash on Delivery as Paid
+                      </button>
+                    )}
+
+                    {/* Cancel Order button inside drawer */}
+                    <button
+                      type="button"
+                      disabled={isCancellingOrders}
+                      onClick={() => handleCancelOrders([selectedOrder.id])}
+                      className="w-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold py-2.5 rounded-xl cursor-pointer text-xs disabled:opacity-50"
+                    >
+                      {isCancellingOrders ? "Cancelling Order..." : "✕ Cancel Order"}
+                    </button>
+                  </>
                 )}
 
                 {/* Print Packing Slip */}
