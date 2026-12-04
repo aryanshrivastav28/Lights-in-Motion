@@ -7,6 +7,7 @@ import {
   formatINR,
   HISTORICAL_3M_SNAPSHOT,
 } from "@/lib/data/historical-analytics";
+import { TopMarketingChannelsCard } from "./TopMarketingChannelsCard";
 
 interface GrowthViewProps {
   orders: StoreOrder[];
@@ -46,7 +47,12 @@ export const GrowthView: React.FC<GrowthViewProps> = ({ orders }) => {
             </svg>
             <span>{m.periodLabel}</span>
           </div>
-          <span className="text-xs font-bold text-[#005bd3] px-2">View details</span>
+          <a
+            href="#top-marketing-channels"
+            className="text-xs font-bold text-[#005bd3] hover:underline px-2"
+          >
+            View details
+          </a>
         </div>
       </div>
 
@@ -298,6 +304,12 @@ export const GrowthView: React.FC<GrowthViewProps> = ({ orders }) => {
           </div>
         </div>
       </div>
+
+      {/* Top Performing Marketing Channels (Full 23-Row Shopify Export) */}
+      <TopMarketingChannelsCard
+        channels={m.marketingChannels}
+        periodLabel={m.channelsPeriodLabel}
+      />
 
       {/* Campaign Autopilot Card */}
       <div className="bg-white rounded-2xl border border-neutral-200 p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">

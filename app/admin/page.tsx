@@ -7,6 +7,7 @@ import { StoreOrder } from "@/lib/data/orders-store";
 import { computeCombinedMetrics, formatINR } from "@/lib/data/historical-analytics";
 import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 import { GrowthView } from "@/app/admin/components/GrowthView";
+import { TopMarketingChannelsCard } from "@/app/admin/components/TopMarketingChannelsCard";
 import { LiveView } from "@/app/admin/components/LiveView";
 import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
@@ -2255,6 +2256,11 @@ export default function ShopifyAdminDashboard() {
                 )}
               </div>
             </div>
+            {/* Top Performing Marketing Channels (23-Row Export) */}
+            <TopMarketingChannelsCard
+              channels={combinedMetrics.marketingChannels}
+              periodLabel={combinedMetrics.channelsPeriodLabel}
+            />
           </div>
         )}
 

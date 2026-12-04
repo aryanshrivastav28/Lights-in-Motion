@@ -1,5 +1,308 @@
 import type { StoreOrder } from "./orders-store";
 
+export interface MarketingChannelRecord {
+  id: string;
+  channel: string;
+  trafficType: "organic" | "unknown" | "paid";
+  sales: number;
+  sessions: number;
+  orders: number;
+  conversionRatePct: number;
+  aov: number;
+  newCustomers: number;
+  returningCustomers: number;
+  impressions?: number;
+  clicks?: number;
+  ctrPct?: number;
+}
+
+/**
+ * Exact 23-row Shopify export:
+ * "Top performing marketing channels - 2026-09-06 - 2026-12-05.csv"
+ * Attributed sales sum = ₹100,970.80 (matches total marketing-attributed sales).
+ */
+export const TOP_PERFORMING_MARKETING_CHANNELS: MarketingChannelRecord[] = [
+  {
+    id: "instagram-organic",
+    channel: "instagram",
+    trafficType: "organic",
+    sales: 45321.4,
+    sessions: 3651,
+    orders: 32,
+    conversionRatePct: 0.8764721993974253,
+    aov: 1459.075,
+    newCustomers: 32,
+    returningCustomers: 0,
+  },
+  {
+    id: "instagram-unknown",
+    channel: "instagram",
+    trafficType: "unknown",
+    sales: 35280,
+    sessions: 5994,
+    orders: 23,
+    conversionRatePct: 0.38371705038371703,
+    aov: 1375.709,
+    newCustomers: 23,
+    returningCustomers: 0,
+  },
+  {
+    id: "meta_ads-paid",
+    channel: "meta_ads",
+    trafficType: "paid",
+    sales: 7447,
+    sessions: 280,
+    orders: 3,
+    conversionRatePct: 1.0714285714285714,
+    aov: 2482.333,
+    newCustomers: 3,
+    returningCustomers: 0,
+  },
+  {
+    id: "shopify-organic",
+    channel: "shopify",
+    trafficType: "organic",
+    sales: 5047,
+    sessions: 5,
+    orders: 5,
+    conversionRatePct: 100,
+    aov: 979.4,
+    newCustomers: 5,
+    returningCustomers: 0,
+  },
+  {
+    id: "unknown-unknown",
+    channel: "unknown",
+    trafficType: "unknown",
+    sales: 3498,
+    sessions: 22,
+    orders: 3,
+    conversionRatePct: 13.636363636363635,
+    aov: 1099.333,
+    newCustomers: 3,
+    returningCustomers: 0,
+  },
+  {
+    id: "shiprocket-organic",
+    channel: "shiprocket",
+    trafficType: "organic",
+    sales: 1799,
+    sessions: 12,
+    orders: 1,
+    conversionRatePct: 8.333333333333334,
+    aov: 1799,
+    newCustomers: 1,
+    returningCustomers: 0,
+  },
+  {
+    id: "wl-organic",
+    channel: "wl",
+    trafficType: "organic",
+    sales: 1499,
+    sessions: 39,
+    orders: 1,
+    conversionRatePct: 2.564102564102564,
+    aov: 1499,
+    newCustomers: 1,
+    returningCustomers: 0,
+  },
+  {
+    id: "unattributed-unknown",
+    channel: "unattributed",
+    trafficType: "unknown",
+    sales: 1079.4,
+    sessions: 40,
+    orders: 1,
+    conversionRatePct: 2.5,
+    aov: 1079.4,
+    newCustomers: 1,
+    returningCustomers: 0,
+  },
+  {
+    id: "facebook-paid",
+    channel: "facebook",
+    trafficType: "paid",
+    sales: 0,
+    sessions: 478,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "instagram-paid",
+    channel: "instagram",
+    trafficType: "paid",
+    sales: 0,
+    sessions: 290,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "facebook-unknown",
+    channel: "facebook",
+    trafficType: "unknown",
+    sales: 0,
+    sessions: 38,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "wishlink-organic",
+    channel: "wishlink",
+    trafficType: "organic",
+    sales: 0,
+    sessions: 15,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "facebook-organic",
+    channel: "facebook",
+    trafficType: "organic",
+    sales: 0,
+    sessions: 14,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "bing-organic",
+    channel: "bing",
+    trafficType: "organic",
+    sales: 0,
+    sessions: 11,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "google-unknown",
+    channel: "google",
+    trafficType: "unknown",
+    sales: 0,
+    sessions: 9,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "google-organic",
+    channel: "google",
+    trafficType: "organic",
+    sales: 0,
+    sessions: 5,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "ad-unknown",
+    channel: "ad",
+    trafficType: "unknown",
+    sales: 0,
+    sessions: 2,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "gmail-unknown",
+    channel: "gmail",
+    trafficType: "unknown",
+    sales: 0,
+    sessions: 2,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "gmail-paid",
+    channel: "gmail",
+    trafficType: "paid",
+    sales: 0,
+    sessions: 2,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "shopify_email-paid",
+    channel: "shopify_email",
+    trafficType: "paid",
+    sales: 0,
+    sessions: 1,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+    impressions: 19,
+    clicks: 1,
+    ctrPct: 5.263157894736842,
+  },
+  {
+    id: "chatgpt.com-unknown",
+    channel: "chatgpt.com",
+    trafficType: "unknown",
+    sales: 0,
+    sessions: 1,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "duckduckgo-organic",
+    channel: "duckduckgo",
+    trafficType: "organic",
+    sales: 0,
+    sessions: 1,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+  {
+    id: "chatgpt-organic",
+    channel: "chatgpt",
+    trafficType: "organic",
+    sales: 0,
+    sessions: 0,
+    orders: 0,
+    conversionRatePct: 0,
+    aov: 0,
+    newCustomers: 0,
+    returningCustomers: 0,
+  },
+];
+
 /**
  * Imported 3-month Shopify store snapshot (Sep 1 – Dec 5, 2026).
  * Anchored right before live additions after 2026-12-05T01:00:00+05:30 so:
@@ -11,6 +314,7 @@ export const HISTORICAL_IMPORT_ANCHOR_MS = new Date("2026-12-04T19:30:00.000Z").
 
 export const HISTORICAL_3M_SNAPSHOT = {
   periodLabel: "Sep 1 – Dec 5, 2026",
+  channelsPeriodLabel: "Sep 6 – Dec 5, 2026",
   comparisonLabel: "May 28 – Aug 31, 2026",
   sessions: 12100,
   totalSales: 139398.8,
@@ -51,6 +355,7 @@ export const HISTORICAL_3M_SNAPSHOT = {
 
 export interface CombinedAdminMetrics {
   periodLabel: string;
+  channelsPeriodLabel: string;
   comparisonLabel: string;
   sessions: number;
   sessionsFormatted: string;
@@ -84,6 +389,7 @@ export interface CombinedAdminMetrics {
     sales: number;
     ordersCount: number;
   };
+  marketingChannels: MarketingChannelRecord[];
 }
 
 function isOrderCancelled(o: StoreOrder): boolean {
@@ -228,8 +534,26 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
   const sessionsFormatted =
     sessions >= 1000 ? `${(sessions / 1000).toFixed(1)}K` : String(sessions);
 
+  // Merge post-anchor Instagram organic delta into the top instagram/organic channel row cleanly
+  const marketingChannels = TOP_PERFORMING_MARKETING_CHANNELS.map((row) => {
+    if (row.id !== "instagram-organic" || postAnchorIgCount === 0) return row;
+    const nextSales = Number((row.sales + postAnchorIgSales).toFixed(2));
+    const nextOrders = row.orders + postAnchorIgCount;
+    const nextSessions = row.sessions + postAnchorIgCount * 5;
+    return {
+      ...row,
+      sales: nextSales,
+      orders: nextOrders,
+      sessions: nextSessions,
+      newCustomers: row.newCustomers + postAnchorIgCount,
+      aov: nextOrders > 0 ? nextSales / nextOrders : 0,
+      conversionRatePct: nextSessions > 0 ? (nextOrders / nextSessions) * 100 : 0,
+    };
+  });
+
   return {
     periodLabel: HISTORICAL_3M_SNAPSHOT.periodLabel,
+    channelsPeriodLabel: HISTORICAL_3M_SNAPSHOT.channelsPeriodLabel,
     comparisonLabel: HISTORICAL_3M_SNAPSHOT.comparisonLabel,
     sessions,
     sessionsFormatted,
@@ -264,5 +588,6 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
       sales: HISTORICAL_3M_SNAPSHOT.channels.other.sales,
       ordersCount: HISTORICAL_3M_SNAPSHOT.channels.other.ordersCount,
     },
+    marketingChannels,
   };
 }
