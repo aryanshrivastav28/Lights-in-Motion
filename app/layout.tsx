@@ -29,7 +29,12 @@ export const metadata: Metadata = {
   ],
   authors: [{ name: "Light in Motion" }],
   icons: {
-    icon: "/favicon.ico",
+    icon: [
+      { url: "/favicon.ico?v=2", sizes: "any" },
+      { url: "/logo.png?v=2", type: "image/png" },
+    ],
+    shortcut: "/favicon.ico?v=2",
+    apple: "/logo.png?v=2",
   },
 };
 
