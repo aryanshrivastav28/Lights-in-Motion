@@ -223,10 +223,11 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
 
       {/* Floating WhatsApp Action Button */}
       <a
-        href="https://wa.me/"
+        href="https://wa.me/919805779962?text=Hi%20LIGHTINMOTION%2C%20I%20need%20help%20with%20a%20product%20or%20order."
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat on WhatsApp"
+        title="Chat on WhatsApp (+91 98057 79962)"
         className="fixed bottom-6 right-6 z-50 bg-[#25D366] hover:bg-[#20bd5a] text-white p-3.5 sm:p-4 rounded-full shadow-2xl flex items-center justify-center transition-transform hover:scale-110 active:scale-95"
       >
         <svg className="w-6 h-6 sm:w-7 sm:h-7 fill-current" viewBox="0 0 24 24">

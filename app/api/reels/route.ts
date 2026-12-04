@@ -91,6 +91,30 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DdMW8MOovOw/",
   },
+  "instagram-reel-10.mp4": {
+    title: "Ambient Cloud Ceiling Light Setup",
+    badge: "FEATURED",
+    productTitle: "LightinMotion Cloud Lights",
+    productSlug: "cloudlights",
+    productImage: "/products/cloudlights/main.jpg",
+    instagramUrl: "https://www.instagram.com/reel/DdggLwpSxaT/",
+  },
+  "instagram-reel-11.mp4": {
+    title: "Screen Sync Setup by M Visuals",
+    badge: "TRENDING",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DfZLqx1P5xq/",
+  },
+  "instagram-reel-12.mp4": {
+    title: "Gaming Room Sync Setup by Chirag",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DcgPqo3iGsn/",
+  },
 };
 
 export async function GET() {
@@ -103,9 +127,9 @@ export async function GET() {
 
     const files = fs.readdirSync(reelsDir);
     const videoExtensions = [".mp4", ".webm", ".mov", ".m4v", ".ogv"];
-    const videoFiles = files.filter((file) =>
-      videoExtensions.includes(path.extname(file).toLowerCase())
-    );
+    const videoFiles = files
+      .filter((file) => videoExtensions.includes(path.extname(file).toLowerCase()))
+      .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }));
 
     const liveProducts = await getAllMergedProducts();
     const productById = new Map(liveProducts.map((p) => [resolveCanonicalId(p.id), p]));
