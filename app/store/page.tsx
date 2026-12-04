@@ -1,6 +1,7 @@
 import React from "react";
 import { StorefrontCatalog } from "@/components/store/StorefrontCatalog";
 import { getAllMergedProducts } from "@/lib/data/custom-catalog-store";
+import { getAllCombinedReviewsAsync } from "@/lib/data/reviews-store";
 import type { Metadata } from "next";
 
 export const revalidate = 60;
@@ -12,6 +13,14 @@ export const metadata: Metadata = {
 };
 
 export default async function StorePage() {
-  const initialProducts = await getAllMergedProducts();
-  return <StorefrontCatalog initialProducts={initialProducts} />;
+  const [initialProducts, initialReviews] = await Promise.all([
+    getAllMergedProducts(),
+    getAllCombinedReviewsAsync(),
+  ]);
+  return (
+    <StorefrontCatalog
+      initialProducts={initialProducts}
+      initialReviews={initialReviews}
+    />
+  );
 }

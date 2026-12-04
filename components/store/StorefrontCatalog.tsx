@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { DetailedProduct } from "@/lib/data/product-catalog";
+import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
 import { useLocalization } from "@/context/LocalizationContext";
 import { Container } from "@/components/ui/Container";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
@@ -15,9 +16,10 @@ import {
   subscribeCatalogUpdates,
 } from "@/lib/utils/catalog-sync";
 
-export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }> = ({
-  initialProducts,
-}) => {
+export const StorefrontCatalog: React.FC<{
+  initialProducts?: DetailedProduct[];
+  initialReviews?: ExtendedReviewItem[];
+}> = ({ initialProducts, initialReviews }) => {
   const { formatPrice } = useLocalization();
   const [activeCategory, setActiveCategory] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
@@ -274,7 +276,7 @@ export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }
       <ReelsShowcase initialProducts={catalogProducts} className="mt-20 border-t border-black/10" />
 
       {/* Verified Customer Reviews */}
-      <CustomerReviewsSection />
+      <CustomerReviewsSection reviews={initialReviews} />
     </div>
   );
 };

@@ -1,15 +1,30 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import {
   getProductReviewsAsync,
   addProductReviewAsync,
+  updateProductReviewAsync,
+  deleteProductReviewAsync,
   voteReviewHelpfulAsync,
   syncAllReviewsAsync,
   getAllReviewsMapAsync,
+  getAllCombinedReviewsAsync,
+  type ExtendedReviewItem,
 } from "@/lib/data/reviews-store";
-import { ReviewItem } from "@/lib/data/product-catalog";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+function revalidateReviewPaths(productIds: (string | undefined)[]) {
+  revalidatePath("/");
+  revalidatePath("/store");
+  for (const pid of productIds) {
+    if (pid && pid !== "store" && pid !== "all") {
+      revalidatePath(`/products/${pid}`);
+      revalidatePath(`/product/${pid}`);
+    }
+  }
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -21,8 +36,11 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ success: true, reviews });
     }
 
-    const all = await getAllReviewsMapAsync();
-    return NextResponse.json({ success: true, reviewsMap: all });
+    const [reviewsMap, allReviews] = await Promise.all([
+      getAllReviewsMapAsync(),
+      getAllCombinedReviewsAsync(),
+    ]);
+    return NextResponse.json({ success: true, reviewsMap, allReviews });
   } catch (error) {
     console.error("Error fetching reviews:", error);
     return NextResponse.json(
@@ -53,30 +71,45 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const newReview: ReviewItem = {
+    const formattedDate =
+      review.date && String(review.date).trim()
+        ? String(review.date).trim()
+        : new Date().toLocaleDateString("en-US", {
+            month: "long",
+            day: "numeric",
+            year: "numeric",
+          });
+
+    const location = review.location ? String(review.location).trim() : "";
+    const dateWithLocation =
+      location && !formattedDate.includes(location)
+        ? `${formattedDate} • ${location}`
+        : formattedDate;
+
+    const newReview: ExtendedReviewItem = {
       id: review.id || `rev-${Date.now()}`,
-      author: review.author.trim(),
-      rating: Number(review.rating) || 5,
-      date:
-        review.date ||
-        new Date().toLocaleDateString("en-US", {
-          month: "long",
-          day: "numeric",
-          year: "numeric",
-        }),
+      productId,
+      productName: review.productName ? String(review.productName).trim() : undefined,
+      location: location || undefined,
+      author: String(review.author).trim(),
+      rating: Math.min(5, Math.max(1, Number(review.rating) || 5)),
+      date: dateWithLocation,
       title: (review.title || "").trim(),
-      comment: review.comment.trim(),
-      verified: true,
-      helpfulCount: 0,
+      comment: String(review.comment).trim(),
+      verified: typeof review.verified === "boolean" ? review.verified : true,
+      helpfulCount: Number(review.helpfulCount) || 0,
       media: Array.isArray(review.media) ? review.media : [],
     };
 
     const updatedReviews = await addProductReviewAsync(productId, newReview);
+    const allReviews = await getAllCombinedReviewsAsync();
+    revalidateReviewPaths([productId]);
 
     return NextResponse.json({
       success: true,
       review: newReview,
       reviews: updatedReviews,
+      allReviews,
     });
   } catch (error) {
     console.error("Error creating review:", error);
@@ -87,15 +120,102 @@ export async function POST(request: NextRequest) {
   }
 }
 
+export async function PATCH(request: NextRequest) {
+  try {
+    const body = await request.json();
+    const { reviewId, currentProductId, targetProductId, updates } = body;
+
+    if (!reviewId || !updates || typeof updates !== "object") {
+      return NextResponse.json(
+        { success: false, error: "Missing reviewId or updates" },
+        { status: 400 }
+      );
+    }
+
+    const sanitizedUpdates: Partial<ExtendedReviewItem> = {};
+    if (typeof updates.author === "string") sanitizedUpdates.author = updates.author.trim();
+    if (typeof updates.title === "string") sanitizedUpdates.title = updates.title.trim();
+    if (typeof updates.comment === "string") sanitizedUpdates.comment = updates.comment.trim();
+    if (typeof updates.date === "string") sanitizedUpdates.date = updates.date.trim();
+    if (typeof updates.location === "string") sanitizedUpdates.location = updates.location.trim();
+    if (typeof updates.productName === "string")
+      sanitizedUpdates.productName = updates.productName.trim();
+    if (updates.rating !== undefined) {
+      sanitizedUpdates.rating = Math.min(5, Math.max(1, Number(updates.rating) || 5));
+    }
+    if (typeof updates.verified === "boolean") sanitizedUpdates.verified = updates.verified;
+    if (Array.isArray(updates.media)) sanitizedUpdates.media = updates.media;
+
+    const result = await updateProductReviewAsync({
+      reviewId: String(reviewId),
+      currentProductId: currentProductId ? String(currentProductId) : undefined,
+      targetProductId: targetProductId ? String(targetProductId) : undefined,
+      updates: sanitizedUpdates,
+    });
+
+    if (!result) {
+      return NextResponse.json({ success: false, error: "Review not found" }, { status: 404 });
+    }
+
+    revalidateReviewPaths([currentProductId, targetProductId, result.review.productId]);
+
+    return NextResponse.json({
+      success: true,
+      review: result.review,
+      allReviews: result.allReviews,
+    });
+  } catch (error) {
+    console.error("Error updating review:", error);
+    return NextResponse.json(
+      { success: false, error: "Failed to update review" },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(request: NextRequest) {
+  try {
+    const { searchParams } = new URL(request.url);
+    let reviewId = searchParams.get("reviewId");
+    let productId = searchParams.get("productId") || undefined;
+
+    if (!reviewId) {
+      const body = await request.json().catch(() => ({}));
+      reviewId = body?.reviewId;
+      productId = body?.productId || productId;
+    }
+
+    if (!reviewId) {
+      return NextResponse.json({ success: false, error: "Missing reviewId" }, { status: 400 });
+    }
+
+    const result = await deleteProductReviewAsync(String(reviewId));
+    revalidateReviewPaths([productId]);
+
+    return NextResponse.json({
+      success: true,
+      deleted: result.deleted,
+      allReviews: result.allReviews,
+    });
+  } catch (error) {
+    console.error("Error deleting review:", error);
+    return NextResponse.json(
+      { success: false, error: "Failed to delete review" },
+      { status: 500 }
+    );
+  }
+}
+
 export async function PUT(request: NextRequest) {
   try {
     const body = await request.json();
     if (body.allReviews && typeof body.allReviews === "object") {
       await syncAllReviewsAsync(body.allReviews);
+      revalidateReviewPaths(Object.keys(body.allReviews));
       return NextResponse.json({ success: true });
     }
     return NextResponse.json({ success: false, error: "Invalid reviews payload" }, { status: 400 });
-  } catch (error) {
+  } catch {
     return NextResponse.json({ success: false, error: "Failed to sync reviews" }, { status: 500 });
   }
 }

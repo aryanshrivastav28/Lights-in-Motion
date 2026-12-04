@@ -11,6 +11,7 @@ import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
 import { SetupGuideManager } from "@/app/admin/components/SetupGuideManager";
 import { InquiriesManager } from "@/app/admin/components/InquiriesManager";
+import { ReviewsManager } from "@/app/admin/components/ReviewsManager";
 import { saveMediaToDB } from "@/lib/utils/media-db";
 import {
   broadcastCatalogUpdate,
@@ -35,6 +36,7 @@ type AdminTab =
   | "content"
   | "setup-guides"
   | "inquiries"
+  | "reviews"
   | "markets"
   | "live-view"
   | "discounts";
@@ -125,6 +127,7 @@ export default function ShopifyAdminDashboard() {
 
   const [isSyncingAllMedia, setIsSyncingAllMedia] = useState(false);
   const [pendingInquiriesCount, setPendingInquiriesCount] = useState<number>(0);
+  const [totalReviewsCount, setTotalReviewsCount] = useState<number>(0);
 
   useEffect(() => {
     fetch("/api/contact", { cache: "no-store" })
@@ -134,6 +137,15 @@ export default function ShopifyAdminDashboard() {
           setPendingInquiriesCount(
             d.inquiries.filter((it: { status?: string }) => (it.status || "pending") === "pending").length
           );
+        }
+      })
+      .catch(() => {});
+
+    fetch("/api/reviews", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.allReviews)) {
+          setTotalReviewsCount(d.allReviews.length);
         }
       })
       .catch(() => {});
@@ -969,6 +981,28 @@ export default function ShopifyAdminDashboard() {
 
             <button
               type="button"
+              onClick={() => setActiveTab("reviews")}
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+                activeTab === "reviews"
+                  ? "bg-[#303030] text-white font-semibold"
+                  : "text-[#e3e3e3] hover:bg-[#262626]"
+              }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.563.563 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.563.563 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" />
+                </svg>
+                <span>Reviews</span>
+              </div>
+              {totalReviewsCount > 0 && (
+                <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-[#2c2c2c] text-[#d4d4d4] font-semibold">
+                  {totalReviewsCount}
+                </span>
+              )}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab("markets")}
               className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
                 activeTab === "markets"
@@ -1649,6 +1683,13 @@ export default function ShopifyAdminDashboard() {
 
         {activeTab === "inquiries" && (
           <InquiriesManager onPendingCountChange={setPendingInquiriesCount} />
+        )}
+
+        {activeTab === "reviews" && (
+          <ReviewsManager
+            products={catalogProducts}
+            onCountChange={setTotalReviewsCount}
+          />
         )}
 
         {/* Tab 3: Customers Directory */}

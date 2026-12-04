@@ -9,10 +9,12 @@ import { ProductCollectionGrid } from "@/components/home/ProductCollectionGrid";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { CustomerReviewsSection } from "@/components/shared/CustomerReviewsSection";
 import { DetailedProduct } from "@/lib/data/product-catalog";
+import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
 
-export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[] }> = ({
-  initialProducts,
-}) => {
+export const StackingHomeWrapper: React.FC<{
+  initialProducts?: DetailedProduct[];
+  initialReviews?: ExtendedReviewItem[];
+}> = ({ initialProducts, initialReviews }) => {
   const heroTrackRef = useRef<HTMLDivElement>(null);
 
   // Track scroll progress across the 200vh hero-gallery stacking track
@@ -63,7 +65,7 @@ export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[]
       <div className="relative z-20 w-full bg-transparent text-black">
         <ProductCollectionGrid initialProducts={initialProducts} />
         <ReelsShowcase initialProducts={initialProducts} />
-        <CustomerReviewsSection />
+        <CustomerReviewsSection reviews={initialReviews} />
         <PlatformMarquee />
       </div>
     </div>

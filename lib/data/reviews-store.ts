@@ -5,10 +5,30 @@ import { SEED_REVIEWS_BY_PRODUCT, type ExtendedReviewItem } from "./reviews-seed
 export { SEED_REVIEWS_BY_PRODUCT, type ExtendedReviewItem };
 
 const REVIEWS_KV_KEY = "lim_reviews_v1";
+const REVIEWS_DELETED_KV_KEY = "lim_reviews_deleted_v1";
+
+async function getDeletedReviewIdsAsync(): Promise<string[]> {
+  const deleted = await getCloudValue<string[]>(REVIEWS_DELETED_KV_KEY, []);
+  return Array.isArray(deleted) ? deleted : [];
+}
+
+async function setDeletedReviewIdsAsync(ids: string[]): Promise<void> {
+  await setCloudValue(REVIEWS_DELETED_KV_KEY, Array.from(new Set(ids)));
+}
 
 function mergeSeedWithRemote(
-  remote: Record<string, ExtendedReviewItem[]>
+  remote: Record<string, ExtendedReviewItem[]>,
+  deletedIds: string[]
 ): Record<string, ExtendedReviewItem[]> {
+  const deletedSet = new Set(deletedIds);
+  const remoteIds = new Set<string>();
+
+  for (const list of Object.values(remote || {})) {
+    for (const r of list || []) {
+      if (r?.id) remoteIds.add(r.id);
+    }
+  }
+
   const merged: Record<string, ExtendedReviewItem[]> = {};
   const allKeys = new Set([
     ...Object.keys(SEED_REVIEWS_BY_PRODUCT),
@@ -18,10 +38,12 @@ function mergeSeedWithRemote(
   for (const key of allKeys) {
     const byId = new Map<string, ExtendedReviewItem>();
     for (const r of remote?.[key] || []) {
-      byId.set(r.id, r);
+      if (!r?.id || deletedSet.has(r.id)) continue;
+      byId.set(r.id, { ...r, productId: r.productId || key });
     }
     for (const seed of SEED_REVIEWS_BY_PRODUCT[key] || []) {
-      if (!byId.has(seed.id)) {
+      // Only include seed if not overridden anywhere in remote (even if moved to another product) and not deleted
+      if (!remoteIds.has(seed.id) && !deletedSet.has(seed.id) && !byId.has(seed.id)) {
         byId.set(seed.id, seed);
       }
     }
@@ -31,8 +53,11 @@ function mergeSeedWithRemote(
 }
 
 export async function getAllReviewsMapAsync(): Promise<Record<string, ExtendedReviewItem[]>> {
-  const remote = await getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {});
-  return mergeSeedWithRemote(remote && typeof remote === "object" ? remote : {});
+  const [remote, deletedIds] = await Promise.all([
+    getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {}),
+    getDeletedReviewIdsAsync(),
+  ]);
+  return mergeSeedWithRemote(remote && typeof remote === "object" ? remote : {}, deletedIds);
 }
 
 export async function getAllCombinedReviewsAsync(): Promise<ExtendedReviewItem[]> {
@@ -61,13 +86,121 @@ export async function getProductReviewsAsync(productId: string): Promise<Extende
 
 export async function addProductReviewAsync(
   productId: string,
-  review: ReviewItem
+  review: ExtendedReviewItem
 ): Promise<ExtendedReviewItem[]> {
-  const remote = await getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {});
+  const [remote, deletedIds] = await Promise.all([
+    getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {}),
+    getDeletedReviewIdsAsync(),
+  ]);
   const next = { ...(remote && typeof remote === "object" ? remote : {}) };
-  next[productId] = [{ ...review, productId }, ...(next[productId] || [])];
+  const entry: ExtendedReviewItem = { ...review, productId };
+  next[productId] = [entry, ...(next[productId] || []).filter((r) => r.id !== entry.id)];
+
   await setCloudValue(REVIEWS_KV_KEY, next);
+  if (deletedIds.includes(entry.id)) {
+    await setDeletedReviewIdsAsync(deletedIds.filter((id) => id !== entry.id));
+  }
   return getProductReviewsAsync(productId);
+}
+
+export async function updateProductReviewAsync(params: {
+  reviewId: string;
+  currentProductId?: string;
+  targetProductId?: string;
+  updates: Partial<ExtendedReviewItem>;
+}): Promise<{ review: ExtendedReviewItem; allReviews: ExtendedReviewItem[] } | null> {
+  const { reviewId, currentProductId, targetProductId, updates } = params;
+  const [remoteRaw, deletedIds] = await Promise.all([
+    getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {}),
+    getDeletedReviewIdsAsync(),
+  ]);
+  const remote = remoteRaw && typeof remoteRaw === "object" ? { ...remoteRaw } : {};
+  const merged = mergeSeedWithRemote(remote, deletedIds);
+
+  let found: ExtendedReviewItem | undefined;
+  let foundKey = currentProductId || "";
+
+  if (foundKey && merged[foundKey]) {
+    found = merged[foundKey].find((r) => r.id === reviewId);
+  }
+  if (!found) {
+    for (const [k, list] of Object.entries(merged)) {
+      const candidate = list.find((r) => r.id === reviewId);
+      if (candidate) {
+        found = candidate;
+        foundKey = k;
+        break;
+      }
+    }
+  }
+
+  if (!found) return null;
+
+  const destKey = (targetProductId || found.productId || foundKey || "store").trim();
+  const updatedItem: ExtendedReviewItem = {
+    ...found,
+    ...updates,
+    id: reviewId,
+    productId: destKey,
+  };
+
+  let replacedInPlace = false;
+  for (const key of Object.keys(remote)) {
+    const list = remote[key] || [];
+    if (key === destKey && list.some((r) => r.id === reviewId)) {
+      remote[key] = list.map((r) => (r.id === reviewId ? updatedItem : r));
+      replacedInPlace = true;
+    } else {
+      const filtered = list.filter((r) => r.id !== reviewId);
+      if (filtered.length !== list.length) {
+        remote[key] = filtered;
+      }
+    }
+  }
+
+  if (!replacedInPlace) {
+    remote[destKey] = [updatedItem, ...(remote[destKey] || [])];
+  }
+
+  await setCloudValue(REVIEWS_KV_KEY, remote);
+  if (deletedIds.includes(reviewId)) {
+    await setDeletedReviewIdsAsync(deletedIds.filter((id) => id !== reviewId));
+  }
+
+  return {
+    review: updatedItem,
+    allReviews: await getAllCombinedReviewsAsync(),
+  };
+}
+
+export async function deleteProductReviewAsync(
+  reviewId: string
+): Promise<{ deleted: boolean; allReviews: ExtendedReviewItem[] }> {
+  const [remoteRaw, deletedIds] = await Promise.all([
+    getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {}),
+    getDeletedReviewIdsAsync(),
+  ]);
+  const remote = remoteRaw && typeof remoteRaw === "object" ? { ...remoteRaw } : {};
+  let changed = false;
+
+  for (const key of Object.keys(remote)) {
+    const list = remote[key] || [];
+    const filtered = list.filter((r) => r.id !== reviewId);
+    if (filtered.length !== list.length) {
+      remote[key] = filtered;
+      changed = true;
+    }
+  }
+
+  if (changed) {
+    await setCloudValue(REVIEWS_KV_KEY, remote);
+  }
+  await setDeletedReviewIdsAsync([...deletedIds, reviewId]);
+
+  return {
+    deleted: true,
+    allReviews: await getAllCombinedReviewsAsync(),
+  };
 }
 
 export async function voteReviewHelpfulAsync(

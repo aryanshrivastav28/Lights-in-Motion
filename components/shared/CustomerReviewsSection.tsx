@@ -17,17 +17,32 @@ const PRODUCT_LINK_MAP: Record<string, { label: string; href: string }> = {
   "bar-lights": { label: "Bar Lights", href: "/products/bar-lights" },
   "monitor-backlight": { label: "Monitor Backlight", href: "/products/monitor-backlight" },
   "tv-backlight": { label: "TV Backlight", href: "/products/tv-backlight" },
+  "sync-box": { label: "HDMI 2.1 Sync Box Hub", href: "/products/sync-box" },
   store: { label: "Verified Store Review", href: "/store" },
 };
 
 export const CustomerReviewsSection: React.FC<{
   reviews?: ExtendedReviewItem[];
   className?: string;
-}> = ({ reviews = INITIAL_ALL_REVIEWS, className = "" }) => {
-  const [lightboxImage, setLightboxImage] = useState<{ url: string; author: string } | null>(null);
+}> = ({ reviews, className = "" }) => {
+  const displayReviews =
+    reviews && reviews.length > 0 ? reviews : INITIAL_ALL_REVIEWS;
+
+  const [lightboxMedia, setLightboxMedia] = useState<{
+    type: "image" | "video";
+    url: string;
+    author: string;
+  } | null>(null);
   const [showAll, setShowAll] = useState(false);
 
-  const visibleReviews = showAll ? reviews : reviews.slice(0, 6);
+  const visibleReviews = showAll ? displayReviews : displayReviews.slice(0, 6);
+  const avgRating =
+    displayReviews.length > 0
+      ? (
+          displayReviews.reduce((sum, r) => sum + (Number(r.rating) || 5), 0) /
+          displayReviews.length
+        ).toFixed(1)
+      : "5.0";
 
   return (
     <section
@@ -38,19 +53,25 @@ export const CustomerReviewsSection: React.FC<{
         <div className="text-center max-w-2xl mx-auto mb-12 space-y-2.5">
           <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-xs font-mono font-semibold text-emerald-800">
             <span className="text-amber-500">★★★★★</span>
-            <span>5.0 / 5.0 Verified Customer Reviews</span>
+            <span>{avgRating} / 5.0 Verified Customer Reviews</span>
           </div>
           <h2 className="text-3xl sm:text-4xl md:text-5xl font-black tracking-tight text-black">
             Loved by Setups Across India
           </h2>
           <p className="text-xs sm:text-sm text-neutral-600 font-medium">
-            Real feedback &amp; setup photos from verified LIGHTINMOTION buyers.
+            Real feedback, photos &amp; videos from verified LIGHTINMOTION buyers.
           </p>
         </div>
 
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
           {visibleReviews.map((rev) => {
-            const productTag = rev.productId ? PRODUCT_LINK_MAP[rev.productId] : undefined;
+            const productTag = rev.productId
+              ? PRODUCT_LINK_MAP[rev.productId] || {
+                  label: rev.productName || rev.productId,
+                  href: rev.productId === "store" ? "/store" : `/products/${rev.productId}`,
+                }
+              : undefined;
+
             return (
               <div
                 key={rev.id}
@@ -67,9 +88,11 @@ export const CustomerReviewsSection: React.FC<{
                           <span className="font-bold text-sm text-black truncate">
                             {rev.author}
                           </span>
-                          <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            ✓ Verified
-                          </span>
+                          {rev.verified && (
+                            <span className="text-[10px] font-mono font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                              ✓ Verified
+                            </span>
+                          )}
                         </div>
                         <p className="text-[11px] text-neutral-500 truncate">{rev.date}</p>
                       </div>
@@ -93,15 +116,37 @@ export const CustomerReviewsSection: React.FC<{
                         <button
                           key={m.id}
                           type="button"
-                          onClick={() => setLightboxImage({ url: m.url, author: rev.author })}
-                          className="w-16 h-16 rounded-xl overflow-hidden border border-black/10 bg-neutral-100 hover:border-black/40 transition-colors cursor-pointer"
+                          onClick={() =>
+                            setLightboxMedia({
+                              type: m.type === "video" ? "video" : "image",
+                              url: m.url,
+                              author: rev.author,
+                            })
+                          }
+                          className="relative w-16 h-16 rounded-xl overflow-hidden border border-black/10 bg-neutral-100 hover:border-black/40 transition-colors cursor-pointer"
                         >
-                          <img
-                            src={m.url}
-                            alt={m.name || `Review by ${rev.author}`}
-                            loading="lazy"
-                            className="w-full h-full object-cover"
-                          />
+                          {m.type === "video" ? (
+                            <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
+                              <video
+                                src={m.url}
+                                className="w-full h-full object-cover opacity-85"
+                                muted
+                                playsInline
+                              />
+                              <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
+                                <span className="w-6 h-6 rounded-full bg-white/95 text-black flex items-center justify-center text-[10px] shadow">
+                                  ▶
+                                </span>
+                              </div>
+                            </div>
+                          ) : (
+                            <img
+                              src={m.url}
+                              alt={m.name || `Review by ${rev.author}`}
+                              loading="lazy"
+                              className="w-full h-full object-cover"
+                            />
+                          )}
                         </button>
                       ))}
                     </div>
@@ -123,37 +168,50 @@ export const CustomerReviewsSection: React.FC<{
           })}
         </div>
 
-        {reviews.length > 6 && (
+        {displayReviews.length > 6 && (
           <div className="mt-8 text-center">
             <button
               type="button"
               onClick={() => setShowAll((prev) => !prev)}
               className="px-6 py-2.5 rounded-full bg-black hover:bg-neutral-800 text-white text-xs font-bold transition-colors cursor-pointer"
             >
-              {showAll ? "Show Less Reviews" : `View All ${reviews.length} Verified Reviews`}
+              {showAll
+                ? "Show Less Reviews"
+                : `View All ${displayReviews.length} Verified Reviews`}
             </button>
           </div>
         )}
       </Container>
 
-      {lightboxImage && (
+      {lightboxMedia && (
         <div
-          onClick={() => setLightboxImage(null)}
+          onClick={() => setLightboxMedia(null)}
           className="fixed inset-0 z-[99999] bg-black/90 flex items-center justify-center p-4 cursor-pointer"
         >
           <button
             type="button"
-            onClick={() => setLightboxImage(null)}
-            className="fixed top-5 right-5 px-4 py-2 rounded-full bg-white text-black text-xs font-black shadow-xl"
+            onClick={() => setLightboxMedia(null)}
+            className="fixed top-5 right-5 px-4 py-2 rounded-full bg-white text-black text-xs font-black shadow-xl z-10 cursor-pointer"
           >
             ✕ Close
           </button>
-          <img
-            src={lightboxImage.url}
-            alt={`Setup photo by ${lightboxImage.author}`}
-            onClick={(e) => e.stopPropagation()}
-            className="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl cursor-default"
-          />
+          {lightboxMedia.type === "video" ? (
+            <video
+              src={lightboxMedia.url}
+              controls
+              autoPlay
+              playsInline
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] rounded-xl shadow-2xl bg-black cursor-default"
+            />
+          ) : (
+            <img
+              src={lightboxMedia.url}
+              alt={`Setup photo by ${lightboxMedia.author}`}
+              onClick={(e) => e.stopPropagation()}
+              className="max-w-full max-h-[85vh] object-contain rounded-xl shadow-2xl cursor-default"
+            />
+          )}
         </div>
       )}
     </section>

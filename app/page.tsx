@@ -1,6 +1,7 @@
 import React from "react";
 import { StackingHomeWrapper } from "@/components/home/StackingHomeWrapper";
 import { getAllMergedProducts } from "@/lib/data/custom-catalog-store";
+import { getAllCombinedReviewsAsync } from "@/lib/data/reviews-store";
 
 export const revalidate = 60;
 
@@ -11,6 +12,14 @@ export const metadata = {
 };
 
 export default async function HomePage() {
-  const initialProducts = await getAllMergedProducts();
-  return <StackingHomeWrapper initialProducts={initialProducts} />;
+  const [initialProducts, initialReviews] = await Promise.all([
+    getAllMergedProducts(),
+    getAllCombinedReviewsAsync(),
+  ]);
+  return (
+    <StackingHomeWrapper
+      initialProducts={initialProducts}
+      initialReviews={initialReviews}
+    />
+  );
 }
