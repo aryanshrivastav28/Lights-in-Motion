@@ -94,10 +94,10 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
         </p>
         <a
           href="#hardware-showcase"
-          className="mt-4 inline-flex items-center gap-1.5 bg-black text-white text-[11px] font-bold uppercase tracking-wider px-5 py-2.5 rounded-full shadow-md active:scale-95 transition-transform"
+          className="mt-4 inline-flex items-center gap-1.5 bg-black/[0.03] hover:bg-black/[0.06] border border-black/15 text-neutral-800 text-[11px] font-mono font-semibold uppercase tracking-[0.18em] px-4 py-2 rounded-full active:scale-95 transition-all"
         >
           <span>Explore Setup</span>
-          <span className="text-xs">↓</span>
+          <span className="text-xs text-neutral-600">↓</span>
         </a>
       </div>
 
