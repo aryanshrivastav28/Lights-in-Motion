@@ -590,8 +590,8 @@ export default function ShopifyAdminDashboard() {
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#111] flex flex-col items-center justify-center p-4 selection:bg-neutral-800">
-        <div className="relative w-12 h-12 rounded-xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shadow-lg animate-pulse mb-3">
-          <Image src="/logo.png" alt="LightInMotion" fill className="object-contain p-1.5" priority />
+        <div className="relative w-14 h-14 rounded-2xl bg-black border border-white/15 overflow-hidden flex items-center justify-center shadow-lg animate-pulse mb-3">
+          <Image src="/admin-logo.png" alt="LightInMotion" fill className="object-cover" priority />
         </div>
         <p className="text-xs text-neutral-400 font-mono tracking-wide">Verifying admin session...</p>
       </div>
@@ -603,9 +603,9 @@ export default function ShopifyAdminDashboard() {
     return (
       <div className="min-h-screen bg-[#0e0e0e] text-white flex flex-col items-center justify-center p-4 selection:bg-neutral-800">
         <div className="w-full max-w-md bg-[#181818] border border-white/10 rounded-2xl p-8 shadow-2xl space-y-6">
-          <div className="text-center space-y-2">
-            <div className="relative w-14 h-14 mx-auto rounded-xl bg-black border border-white/20 overflow-hidden flex items-center justify-center shadow-md">
-              <Image src="/logo.png" alt="LightInMotion Logo" fill className="object-contain p-2" priority />
+          <div className="text-center space-y-2.5">
+            <div className="relative w-16 h-16 mx-auto rounded-2xl bg-black border border-white/15 overflow-hidden flex items-center justify-center shadow-xl">
+              <Image src="/admin-logo.png" alt="LightInMotion Logo" fill className="object-cover" priority />
             </div>
             <h1 className="text-xl font-bold uppercase tracking-wider text-white">LIGHTINMOTION</h1>
             <p className="text-xs text-neutral-400">Admin Control Center</p>
@@ -718,11 +718,9 @@ export default function ShopifyAdminDashboard() {
       {/* 0. Top Shopify Global Dark Header Bar matching exact reference */}
       <header className="h-12 bg-[#1a1a1a] px-4 flex items-center justify-between shrink-0 select-none">
         {/* Left Brand Mark */}
-        <Link href="/admin" className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-[#95bf47] flex items-center justify-center shadow-xs shrink-0">
-            <svg className="w-4 h-4 text-white" fill="currentColor" viewBox="0 0 24 24">
-              <path d="M18.6 7.4L17 4.2A1 1 0 0016.1 3.6H7.9a1 1 0 00-.9.6L5.4 7.4A1 1 0 006 8.8h12a1 1 0 00.6-1.4zM5 10v9a2 2 0 002 2h10a2 2 0 002-2v-9H5zm7 6a2.5 2.5 0 01-2.5-2.5.75.75 0 011.5 0 1 1 0 102 0 .75.75 0 011.5 0A2.5 2.5 0 0112 16z" />
-            </svg>
+        <Link href="/admin" className="flex items-center gap-2.5">
+          <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-white/15 bg-black shrink-0 shadow-xs">
+            <Image src="/admin-logo.png" alt="LIGHTINMOTION Logo" fill className="object-cover" priority />
           </div>
           <span className="text-[12px] font-semibold text-white tracking-wide hidden sm:inline">
             LIGHTINMOTION
