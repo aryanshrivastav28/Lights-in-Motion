@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import React, { useState, useEffect } from "react";
 import { cn } from "@/lib/utils/cn";
 import { SITE_IMAGES, PRODUCTS_SHOWCASE } from "@/lib/config/site-images";
+import { DetailedProduct } from "@/lib/data/product-catalog";
 import {
   fetchSyncedCatalog,
   resolveClientCanonicalId,
@@ -32,11 +33,72 @@ function isVideoAsset(url?: string): boolean {
   );
 }
 
+function buildGalleryItemsFromProducts(products: DetailedProduct[]): GalleryItem[] {
+  const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
+  const usedIds = new Set<string>();
+  const updated: GalleryItem[] = [];
+
+  for (const slot of PRODUCTS_SHOWCASE) {
+    const canonical = resolveClientCanonicalId(slot.id);
+    const live = byId.get(canonical);
+    if (!live) {
+      if (products.length > 0) continue;
+      updated.push({
+        code: `# ${slot.code}`,
+        title: slot.name,
+        alt: slot.description,
+        src: slot.image,
+        fallback: slot.fallbackImage,
+        isVideo: isVideoAsset(slot.image),
+      });
+      continue;
+    }
+    usedIds.add(canonical);
+    const cleanImgs = (live.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+    const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || live.video || "/logo.png";
+    updated.push({
+      code: `# ${slot.code}`,
+      title: live.title || slot.name,
+      alt: live.shortDescription || live.introduction || slot.description,
+      src: primary,
+      fallback: "/logo.png",
+      isVideo: isVideoAsset(primary) || (cleanImgs.length === 0 && Boolean(live.video)),
+    });
+  }
+
+  let extraIdx = updated.length + 1;
+  for (const prod of products) {
+    const canonical = resolveClientCanonicalId(prod.id);
+    if (usedIds.has(canonical)) continue;
+    const cleanImgs = (prod.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+    const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || prod.video || "/logo.png";
+    const codeStr = extraIdx < 10 ? `0${extraIdx}` : String(extraIdx);
+    extraIdx += 1;
+    updated.push({
+      code: `# ${codeStr}`,
+      title: prod.title,
+      alt: prod.shortDescription || prod.introduction || prod.tagline || prod.title,
+      src: primary,
+      fallback: "/logo.png",
+      isVideo: isVideoAsset(primary) || (cleanImgs.length === 0 && Boolean(prod.video)),
+    });
+  }
+
+  return updated;
+}
+
 export const HoverExpandGallery: React.FC<{
   images?: GalleryItem[];
+  initialProducts?: DetailedProduct[];
   className?: string;
-}> = ({ images, className }) => {
-  const [syncedImages, setSyncedImages] = useState<GalleryItem[]>(images || DEFAULT_GALLERY_IMAGES);
+}> = ({ images, initialProducts, className }) => {
+  const [syncedImages, setSyncedImages] = useState<GalleryItem[]>(() =>
+    images
+      ? images
+      : initialProducts && initialProducts.length > 0
+        ? buildGalleryItemsFromProducts(initialProducts)
+        : DEFAULT_GALLERY_IMAGES
+  );
 
   useEffect(() => {
     if (images) {
@@ -48,60 +110,7 @@ export const HoverExpandGallery: React.FC<{
     const syncGallery = async () => {
       const { products } = await fetchSyncedCatalog();
       if (!mounted) return;
-
-      const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
-      const usedIds = new Set<string>();
-
-      const updated: GalleryItem[] = [];
-      for (const slot of PRODUCTS_SHOWCASE) {
-        const canonical = resolveClientCanonicalId(slot.id);
-        const live = byId.get(canonical);
-        if (!live) {
-          // If product was deleted in admin, skip it when catalog loaded cleanly
-          if (products.length > 0) continue;
-          updated.push({
-            code: `# ${slot.code}`,
-            title: slot.name,
-            alt: slot.description,
-            src: slot.image,
-            fallback: slot.fallbackImage,
-            isVideo: isVideoAsset(slot.image),
-          });
-          continue;
-        }
-        usedIds.add(canonical);
-        const cleanImgs = (live.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
-        const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || live.video || "/logo.png";
-        updated.push({
-          code: `# ${slot.code}`,
-          title: live.title || slot.name,
-          alt: live.shortDescription || live.introduction || slot.description,
-          src: primary,
-          fallback: "/logo.png",
-          isVideo: isVideoAsset(primary) || (cleanImgs.length === 0 && Boolean(live.video)),
-        });
-      }
-
-      // Append any extra / newly created products from admin
-      let extraIdx = updated.length + 1;
-      for (const prod of products) {
-        const canonical = resolveClientCanonicalId(prod.id);
-        if (usedIds.has(canonical)) continue;
-        const cleanImgs = (prod.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
-        const primary = (cleanImgs.length > 0 ? cleanImgs[0] : null) || prod.video || "/logo.png";
-        const codeStr = extraIdx < 10 ? `0${extraIdx}` : String(extraIdx);
-        extraIdx += 1;
-        updated.push({
-          code: `# ${codeStr}`,
-          title: prod.title,
-          alt: prod.shortDescription || prod.introduction || prod.tagline || prod.title,
-          src: primary,
-          fallback: "/logo.png",
-          isVideo: isVideoAsset(primary) || (cleanImgs.length === 0 && Boolean(prod.video)),
-        });
-      }
-
-      setSyncedImages(updated);
+      setSyncedImages(buildGalleryItemsFromProducts(products));
     };
 
     syncGallery();

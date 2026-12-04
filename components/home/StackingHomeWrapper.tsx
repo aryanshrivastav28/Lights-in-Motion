@@ -5,11 +5,13 @@ import { motion, useScroll, useTransform } from "framer-motion";
 import { HeroSection } from "@/components/home/hero/HeroSection";
 import { HoverExpandGallery } from "@/components/home/HoverExpandGallery";
 import { PlatformMarquee } from "@/components/home/PlatformMarquee";
-import { LightingExperienceSection } from "@/components/home/experience/LightingExperienceSection";
 import { ProductCollectionGrid } from "@/components/home/ProductCollectionGrid";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
+import { DetailedProduct } from "@/lib/data/product-catalog";
 
-export const StackingHomeWrapper: React.FC = () => {
+export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[] }> = ({
+  initialProducts,
+}) => {
   const heroTrackRef = useRef<HTMLDivElement>(null);
 
   // Track scroll progress across the 200vh hero-gallery stacking track
@@ -42,7 +44,7 @@ export const StackingHomeWrapper: React.FC = () => {
 
         {/* Page 2 (Gallery) - Positioned at 100vh so it glides OVER Page 1 on scroll */}
         <div className="absolute top-[100vh] left-0 right-0 z-20 w-full min-h-screen bg-white/60 backdrop-blur-md shadow-[0_-20px_50px_rgba(0,0,0,0.06)] rounded-t-[48px] border-t border-black/10 overflow-hidden">
-          <HoverExpandGallery />
+          <HoverExpandGallery initialProducts={initialProducts} />
         </div>
       </div>
 
@@ -52,14 +54,14 @@ export const StackingHomeWrapper: React.FC = () => {
           <HeroSection scrollYProgress={scrollYProgress} />
         </div>
         <div className="w-full bg-white/60 backdrop-blur-md shadow-[0_-12px_36px_rgba(0,0,0,0.05)] rounded-t-[32px] border-t border-black/10 overflow-hidden">
-          <HoverExpandGallery />
+          <HoverExpandGallery initialProducts={initialProducts} />
         </div>
       </div>
 
       {/* SUBSEQUENT SECTIONS (Follow Page 2 naturally) */}
       <div className="relative z-20 w-full bg-transparent text-black">
-        <ProductCollectionGrid />
-        <ReelsShowcase />
+        <ProductCollectionGrid initialProducts={initialProducts} />
+        <ReelsShowcase initialProducts={initialProducts} />
         <PlatformMarquee />
       </div>
     </div>

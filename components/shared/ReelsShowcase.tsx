@@ -10,6 +10,8 @@ import {
   subscribeCatalogUpdates,
 } from "@/lib/utils/catalog-sync";
 
+import { DetailedProduct } from "@/lib/data/product-catalog";
+
 export interface ReelItem {
   id: string;
   filename: string;
@@ -59,8 +61,28 @@ const INITIAL_REELS: ReelItem[] = [
   },
 ];
 
-export const ReelsShowcase: React.FC<{ className?: string }> = ({ className }) => {
-  const [reels, setReels] = useState<ReelItem[]>(INITIAL_REELS);
+function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): ReelItem[] {
+  if (!products || products.length === 0) return list;
+  const byId = new Map(products.map((p) => [resolveClientCanonicalId(p.id), p]));
+  return list.map((r) => {
+    const live = byId.get(resolveClientCanonicalId(r.productSlug));
+    if (!live) return r;
+    const cleanImgs = (live.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
+    return {
+      ...r,
+      productTitle: live.title || r.productTitle,
+      productImage: cleanImgs[0] || live.video || r.productImage,
+    };
+  });
+}
+
+export const ReelsShowcase: React.FC<{
+  className?: string;
+  initialProducts?: DetailedProduct[];
+}> = ({ className, initialProducts }) => {
+  const [reels, setReels] = useState<ReelItem[]>(() =>
+    applyProductsToReels(INITIAL_REELS, initialProducts)
+  );
   const [activeReelIndex, setActiveReelIndex] = useState<number | null>(null);
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [isMuted, setIsMuted] = useState<boolean>(false); // Audio enabled by default as requested!

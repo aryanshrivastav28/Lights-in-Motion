@@ -44,11 +44,16 @@ function toCollectionItem(p: DetailedProduct): CollectionProduct {
   };
 }
 
-export const ProductCollectionGrid: React.FC = () => {
+export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct[] }> = ({
+  initialProducts,
+}) => {
   const { t, formatPrice } = useLocalization();
   const [activeTab, setActiveTab] = useState<string>("LIGHTINMOTION Collection");
   const [displayProducts, setDisplayProducts] = useState<CollectionProduct[]>(() =>
-    getBaseUniqueProducts().map(toCollectionItem)
+    (initialProducts && initialProducts.length > 0
+      ? initialProducts
+      : getBaseUniqueProducts()
+    ).map(toCollectionItem)
   );
 
   useEffect(() => {

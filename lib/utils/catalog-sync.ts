@@ -238,10 +238,10 @@ export async function fetchSyncedCatalog(): Promise<SyncedCatalogResult> {
     let finalVideo = primaryOv.video !== undefined ? primaryOv.video : baseProd.video;
 
     if (idbMedia) {
-      if (idbMedia.images !== undefined && (idbTs >= srvTs || srvTs === 0)) {
+      if (idbMedia.images !== undefined && (srvTs === 0 ? idbTs >= 0 : idbTs > srvTs)) {
         finalImages = idbMedia.images;
       }
-      if (idbMedia.video !== undefined && (idbTs >= srvTs || srvTs === 0 || (!finalVideo && idbMedia.video))) {
+      if (idbMedia.video !== undefined && (srvTs === 0 ? idbTs >= 0 : idbTs > srvTs)) {
         finalVideo = idbMedia.video;
       }
     }

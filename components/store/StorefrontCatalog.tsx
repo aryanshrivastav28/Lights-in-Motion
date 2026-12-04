@@ -14,13 +14,15 @@ import {
   subscribeCatalogUpdates,
 } from "@/lib/utils/catalog-sync";
 
-export const StorefrontCatalog: React.FC = () => {
+export const StorefrontCatalog: React.FC<{ initialProducts?: DetailedProduct[] }> = ({
+  initialProducts,
+}) => {
   const { formatPrice } = useLocalization();
   const [activeCategory, setActiveCategory] = useState<string>("ALL");
   const [searchQuery, setSearchQuery] = useState<string>("");
 
   const [catalogProducts, setCatalogProducts] = useState<DetailedProduct[]>(() =>
-    getBaseUniqueProducts()
+    initialProducts && initialProducts.length > 0 ? initialProducts : getBaseUniqueProducts()
   );
 
   useEffect(() => {
@@ -281,7 +283,7 @@ export const StorefrontCatalog: React.FC = () => {
       </Container>
 
       {/* Watch. Explore. Choose. Reels Video Showcase on Store Page */}
-      <ReelsShowcase className="mt-20 border-t border-black/10" />
+      <ReelsShowcase initialProducts={catalogProducts} className="mt-20 border-t border-black/10" />
     </div>
   );
 };

@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import fs from "fs";
 import path from "path";
+import { getAllMergedProducts, resolveCanonicalId } from "@/lib/data/custom-catalog-store";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export interface ReelData {
   id: string;
@@ -44,7 +48,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
 export async function GET() {
   try {
     const reelsDir = path.join(process.cwd(), "public", "reels");
-    
+
     if (!fs.existsSync(reelsDir)) {
       fs.mkdirSync(reelsDir, { recursive: true });
     }
@@ -55,6 +59,9 @@ export async function GET() {
       videoExtensions.includes(path.extname(file).toLowerCase())
     );
 
+    const liveProducts = await getAllMergedProducts();
+    const productById = new Map(liveProducts.map((p) => [resolveCanonicalId(p.id), p]));
+
     const reels: ReelData[] = videoFiles.map((filename, index) => {
       const ext = path.extname(filename);
       const rawName = path.basename(filename, ext);
@@ -63,6 +70,8 @@ export async function GET() {
         .replace(/\b\w/g, (char) => char.toUpperCase());
 
       const meta = DEFAULT_METADATA[filename] || {};
+      const productSlug = meta.productSlug || "cloudlights";
+      const liveProd = productById.get(resolveCanonicalId(productSlug));
 
       const badges: ("FEATURED" | "TOP SELLING" | "TRENDING" | "NEW")[] = [
         "FEATURED",
@@ -72,20 +81,26 @@ export async function GET() {
       ];
       const autoBadge = badges[index % badges.length];
 
+      const liveImgs = liveProd?.images?.filter(Boolean) || [];
+      const liveImage = liveImgs[0] || liveProd?.video;
+
       return {
         id: rawName,
         filename,
         src: `/reels/${filename}`,
         title: meta.title || cleanTitle,
         badge: meta.badge || autoBadge,
-        productTitle: meta.productTitle || cleanTitle,
-        productSlug: meta.productSlug || "cloudlights",
-        productImage: meta.productImage || "/products/cloudlights/main.jpg",
+        productTitle: liveProd?.title || meta.productTitle || cleanTitle,
+        productSlug,
+        productImage: liveImage || meta.productImage || "/logo.png",
         instagramUrl: meta.instagramUrl,
       };
     });
 
-    return NextResponse.json({ success: true, reels });
+    return NextResponse.json(
+      { success: true, reels },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     return NextResponse.json(
       { success: false, error: (error as Error).message },
