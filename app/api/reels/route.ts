@@ -115,6 +115,14 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DcgPqo3iGsn/",
   },
+  "instagram-reel-13.mp4": {
+    title: "Anime Monitor Sync Setup by Guneet Singh",
+    badge: "FEATURED",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DfbrAFDhy_f/",
+  },
 };
 
 export async function GET() {

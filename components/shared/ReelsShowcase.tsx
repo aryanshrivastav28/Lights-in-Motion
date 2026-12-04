@@ -157,6 +157,17 @@ const INITIAL_REELS: ReelItem[] = [
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DcgPqo3iGsn/",
   },
+  {
+    id: "instagram-reel-13",
+    filename: "instagram-reel-13.mp4",
+    src: "/reels/instagram-reel-13.mp4",
+    title: "Anime Monitor Sync Setup by Guneet Singh",
+    badge: "FEATURED",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DfbrAFDhy_f/",
+  },
 ];
 
 function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): ReelItem[] {
