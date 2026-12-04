@@ -6,6 +6,7 @@ import { LocalizationProvider } from "@/context/LocalizationContext";
 import { CartProvider } from "@/context/CartContext";
 import { AuthProvider } from "@/context/AuthContext";
 import { AntiInspectSecurity } from "@/components/security/AntiInspectSecurity";
+import { SessionTracker } from "@/components/analytics/SessionTracker";
 import "./globals.css";
 
 const inter = Inter({
@@ -58,6 +59,7 @@ export default function RootLayout({
           <LocalizationProvider>
             <CartProvider>
               <AntiInspectSecurity />
+              <SessionTracker />
               <SiteHeader overlay={true} />
               <main className="relative z-10">{children}</main>
               <SiteFooter />

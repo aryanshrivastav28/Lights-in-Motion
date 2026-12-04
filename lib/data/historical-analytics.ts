@@ -1,4 +1,5 @@
 import type { StoreOrder } from "./orders-store";
+import type { LiveSessionStats } from "./live-sessions-store";
 
 export interface MarketingChannelRecord {
   id: string;
@@ -359,6 +360,10 @@ export interface CombinedAdminMetrics {
   comparisonLabel: string;
   sessions: number;
   sessionsFormatted: string;
+  liveTrackedSessions: number;
+  activeVisitorsNow: number;
+  todaySessions: number;
+  totalPageViews: number;
   totalSales: number;
   totalSalesCompact: string;
   marketingSales: number;
@@ -407,7 +412,10 @@ export function formatINR(amount: number, decimals = 2): string {
   });
 }
 
-export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetrics {
+export function computeCombinedMetrics(
+  orders: StoreOrder[],
+  liveStats?: LiveSessionStats | null
+): CombinedAdminMetrics {
   let cancelledPreAnchorSales = 0;
   let cancelledPreAnchorCount = 0;
   let cancelledPreAnchorIgSales = 0;
@@ -451,6 +459,22 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
     }
   }
 
+  const liveTotal = liveStats?.totalTrackedSessions || 0;
+  const liveByTraffic = liveStats?.byTrafficType || {
+    organic: 0,
+    direct: 0,
+    paid: 0,
+    unknown: 0,
+  };
+  const liveByChannel = liveStats?.byChannel || [];
+
+  const liveIgSessions = liveByChannel
+    .filter((c) => c.channel === "instagram")
+    .reduce((sum, c) => sum + c.sessions, 0);
+  const liveDirectSessions = liveByChannel
+    .filter((c) => c.channel === "direct")
+    .reduce((sum, c) => sum + c.sessions, 0);
+
   const totalSales = Math.max(
     0,
     Number((HISTORICAL_3M_SNAPSHOT.totalSales - cancelledPreAnchorSales + postAnchorSales).toFixed(2))
@@ -469,9 +493,10 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
       ).toFixed(2)
     )
   );
-  const sessions = HISTORICAL_3M_SNAPSHOT.sessions + postAnchorCount * 5;
+  const sessions = HISTORICAL_3M_SNAPSHOT.sessions + liveTotal;
 
-  const isExactSnapshot = cancelledPreAnchorCount === 0 && postAnchorCount === 0;
+  const isExactSnapshot =
+    cancelledPreAnchorCount === 0 && postAnchorCount === 0 && liveTotal === 0;
   const conversionRateNum = isExactSnapshot
     ? HISTORICAL_3M_SNAPSHOT.conversionRatePct
     : sessions > 0
@@ -494,10 +519,11 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
       ).toFixed(2)
     )
   );
-  const igSessions = HISTORICAL_3M_SNAPSHOT.channels.instagram.sessions + postAnchorIgCount * 5;
-  const igCvr = isExactSnapshot
-    ? "0.55%"
-    : `${igSessions > 0 ? ((igOrders / igSessions) * 100).toFixed(2) : "0.00"}%`;
+  const igSessions = HISTORICAL_3M_SNAPSHOT.channels.instagram.sessions + liveIgSessions;
+  const igCvr =
+    isExactSnapshot || (cancelledPreAnchorIgCount === 0 && postAnchorIgCount === 0 && liveIgSessions === 0)
+      ? "0.55%"
+      : `${igSessions > 0 ? ((igOrders / igSessions) * 100).toFixed(2) : "0.00"}%`;
 
   const dirOrders = Math.max(
     0,
@@ -515,37 +541,56 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
       ).toFixed(2)
     )
   );
-  const dirSessions = HISTORICAL_3M_SNAPSHOT.channels.direct.sessions + postAnchorDirectCount * 5;
-  const dirCvr = isExactSnapshot
-    ? "1.6%"
-    : `${dirSessions > 0 ? ((dirOrders / dirSessions) * 100).toFixed(2) : "0.00"}%`;
+  const dirSessions = HISTORICAL_3M_SNAPSHOT.channels.direct.sessions + liveDirectSessions;
+  const dirCvr =
+    isExactSnapshot || (cancelledPreAnchorDirectCount === 0 && postAnchorDirectCount === 0 && liveDirectSessions === 0)
+      ? "1.6%"
+      : `${dirSessions > 0 ? ((dirOrders / dirSessions) * 100).toFixed(2) : "0.00"}%`;
 
-  const unknown = HISTORICAL_3M_SNAPSHOT.traffic.unknown;
-  const organic = HISTORICAL_3M_SNAPSHOT.traffic.organic + postAnchorIgCount * 5;
-  const direct = dirSessions;
-  const paid = HISTORICAL_3M_SNAPSHOT.traffic.paid;
+  const unknown = HISTORICAL_3M_SNAPSHOT.traffic.unknown + liveByTraffic.unknown;
+  const organic = HISTORICAL_3M_SNAPSHOT.traffic.organic + liveByTraffic.organic;
+  const direct = HISTORICAL_3M_SNAPSHOT.traffic.direct + liveByTraffic.direct;
+  const paid = HISTORICAL_3M_SNAPSHOT.traffic.paid + liveByTraffic.paid;
 
-  const totalSalesCompact = isExactSnapshot
-    ? "₹139.3K"
-    : totalSales >= 1000
-      ? `₹${(Math.floor(totalSales / 100) / 10).toFixed(1)}K`
-      : `₹${Math.round(totalSales).toLocaleString("en-IN")}`;
+  const totalSalesCompact =
+    cancelledPreAnchorCount === 0 && postAnchorCount === 0
+      ? "₹139.3K"
+      : totalSales >= 1000
+        ? `₹${(Math.floor(totalSales / 100) / 10).toFixed(1)}K`
+        : `₹${Math.round(totalSales).toLocaleString("en-IN")}`;
 
   const sessionsFormatted =
-    sessions >= 1000 ? `${(sessions / 1000).toFixed(1)}K` : String(sessions);
+    liveTotal > 0
+      ? sessions.toLocaleString("en-IN")
+      : sessions >= 1000
+        ? `${(sessions / 1000).toFixed(1)}K`
+        : String(sessions);
 
-  // Merge post-anchor Instagram organic delta into the top instagram/organic channel row cleanly
+  // Merge real live channel sessions (and post-anchor orders) onto marketing channels cleanly
+  const liveChannelLookup = new Map<string, number>();
+  for (const lc of liveByChannel) {
+    const key = `${lc.channel}::${lc.trafficType}`;
+    liveChannelLookup.set(key, (liveChannelLookup.get(key) || 0) + lc.sessions);
+  }
+
   const marketingChannels = TOP_PERFORMING_MARKETING_CHANNELS.map((row) => {
-    if (row.id !== "instagram-organic" || postAnchorIgCount === 0) return row;
-    const nextSales = Number((row.sales + postAnchorIgSales).toFixed(2));
-    const nextOrders = row.orders + postAnchorIgCount;
-    const nextSessions = row.sessions + postAnchorIgCount * 5;
+    const liveSess =
+      liveChannelLookup.get(`${row.channel}::${row.trafficType}`) || 0;
+    const isIgOrg = row.id === "instagram-organic";
+    const extraSales = isIgOrg ? postAnchorIgSales : 0;
+    const extraOrders = isIgOrg ? postAnchorIgCount : 0;
+
+    if (liveSess === 0 && extraOrders === 0) return row;
+
+    const nextSales = Number((row.sales + extraSales).toFixed(2));
+    const nextOrders = row.orders + extraOrders;
+    const nextSessions = row.sessions + liveSess;
     return {
       ...row,
       sales: nextSales,
       orders: nextOrders,
       sessions: nextSessions,
-      newCustomers: row.newCustomers + postAnchorIgCount,
+      newCustomers: row.newCustomers + extraOrders,
       aov: nextOrders > 0 ? nextSales / nextOrders : 0,
       conversionRatePct: nextSessions > 0 ? (nextOrders / nextSessions) * 100 : 0,
     };
@@ -557,6 +602,10 @@ export function computeCombinedMetrics(orders: StoreOrder[]): CombinedAdminMetri
     comparisonLabel: HISTORICAL_3M_SNAPSHOT.comparisonLabel,
     sessions,
     sessionsFormatted,
+    liveTrackedSessions: liveTotal,
+    activeVisitorsNow: liveStats?.activeVisitorsNow || 0,
+    todaySessions: liveStats?.todaySessions || 0,
+    totalPageViews: liveStats?.totalPageViews || 0,
     totalSales,
     totalSalesCompact,
     marketingSales,

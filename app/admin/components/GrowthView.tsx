@@ -2,6 +2,7 @@
 
 import React, { useMemo } from "react";
 import { StoreOrder } from "@/lib/data/orders-store";
+import type { LiveSessionStats } from "@/lib/data/live-sessions-store";
 import {
   computeCombinedMetrics,
   formatINR,
@@ -11,10 +12,11 @@ import { TopMarketingChannelsCard } from "./TopMarketingChannelsCard";
 
 interface GrowthViewProps {
   orders: StoreOrder[];
+  liveStats?: LiveSessionStats | null;
 }
 
-export const GrowthView: React.FC<GrowthViewProps> = ({ orders }) => {
-  const m = useMemo(() => computeCombinedMetrics(orders), [orders]);
+export const GrowthView: React.FC<GrowthViewProps> = ({ orders, liveStats }) => {
+  const m = useMemo(() => computeCombinedMetrics(orders, liveStats), [orders, liveStats]);
 
   const trafficSegments = useMemo(() => {
     const t = Math.max(1, m.traffic.total);
@@ -37,7 +39,13 @@ export const GrowthView: React.FC<GrowthViewProps> = ({ orders }) => {
           <h1 className="text-xl font-bold text-black">Marketing performance</h1>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center flex-wrap gap-2">
+          <div className="flex items-center gap-1.5 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-emerald-800">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>
+              {m.activeVisitorsNow} live now • +{m.liveTrackedSessions.toLocaleString("en-IN")} live visits
+            </span>
+          </div>
           <div className="flex items-center gap-2 bg-white border border-neutral-300 rounded-lg px-3 py-1.5 text-xs font-semibold text-neutral-700 shadow-2xs">
             <svg className="w-3.5 h-3.5 text-neutral-500" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <rect x="3" y="4" width="18" height="18" rx="2" strokeWidth={2} />

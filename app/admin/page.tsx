@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { StoreOrder } from "@/lib/data/orders-store";
+import type { LiveSessionStats } from "@/lib/data/live-sessions-store";
 import { computeCombinedMetrics, formatINR } from "@/lib/data/historical-analytics";
 import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 import { GrowthView } from "@/app/admin/components/GrowthView";
@@ -111,6 +112,7 @@ export default function ShopifyAdminDashboard() {
 
   const [activeTab, setActiveTab] = useState<AdminTab>("orders");
   const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [liveStats, setLiveStats] = useState<LiveSessionStats | null>(null);
   const [selectedOrderIds, setSelectedOrderIds] = useState<string[]>([]);
   const [moreActionsOpen, setMoreActionsOpen] = useState(false);
   const [isCancellingOrders, setIsCancellingOrders] = useState(false);
@@ -225,6 +227,17 @@ export default function ShopifyAdminDashboard() {
   const [newDiscountMin, setNewDiscountMin] = useState<string>("0");
   const [discountError, setDiscountError] = useState<string | null>(null);
   const [isSavingDiscount, setIsSavingDiscount] = useState(false);
+
+  // Fetch live site session counts from Neon Postgres
+  const fetchLiveStats = async () => {
+    try {
+      const res = await fetch("/api/analytics/session", { cache: "no-store" });
+      const data = await res.json();
+      if (data?.success && data.stats) {
+        setLiveStats(data.stats);
+      }
+    } catch {}
+  };
 
   // Fetch orders from server
   const fetchOrders = async () => {
@@ -370,9 +383,13 @@ export default function ShopifyAdminDashboard() {
 
   useEffect(() => {
     fetchOrders();
+    fetchLiveStats();
     fetchDiscounts();
-    // Poll every 15 seconds for incoming live orders from storefront checkout
-    const interval = setInterval(fetchOrders, 15000);
+    // Poll every 15 seconds for incoming live orders & live website visits
+    const interval = setInterval(() => {
+      fetchOrders();
+      fetchLiveStats();
+    }, 15000);
     return () => clearInterval(interval);
   }, []);
 
@@ -385,8 +402,8 @@ export default function ShopifyAdminDashboard() {
   );
 
   const combinedMetrics = useMemo(
-    () => computeCombinedMetrics(orders),
-    [orders]
+    () => computeCombinedMetrics(orders, liveStats),
+    [orders, liveStats]
   );
 
   // Calculate Metrics combining 3M imported Shopify data with live non-cancelled orders
@@ -1134,11 +1151,25 @@ export default function ShopifyAdminDashboard() {
             <button
               type="button"
               onClick={() => setActiveTab("live-view")}
-              className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
+              className={`w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left ${
                 activeTab === "live-view"
                   ? "bg-[#303030] text-white font-semibold"
                   : "text-[#e3e3e3] hover:bg-[#262626]"
               }`}
+            >
+              <div className="flex items-center gap-2.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0 ml-1 mr-1" />
+                <span>Live View</span>
+              </div>
+              <span className="px-1.5 py-0.2 rounded-full text-[11px] bg-emerald-500/20 text-emerald-300 font-semibold">
+                {liveStats?.activeVisitorsNow ?? 0}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("live-view")}
+              className="w-full flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg transition-colors cursor-pointer text-left text-[#e3e3e3] hover:bg-[#262626]"
             >
               <svg className="w-4 h-4 text-[#b5b5b5] shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
                 <circle cx="12" cy="12" r="9" />
@@ -1316,6 +1347,10 @@ export default function ShopifyAdminDashboard() {
                     <span className="text-lg font-bold text-black">{combinedMetrics.sessionsFormatted}</span>
                     <KpiSparkline active />
                   </div>
+                  <span className="text-[10px] font-semibold text-emerald-700 flex items-center gap-1 mt-0.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                    {combinedMetrics.activeVisitorsNow} live • +{combinedMetrics.liveTrackedSessions} tracked visits
+                  </span>
                 </div>
                 <div>
                   <span className="text-xs font-medium text-neutral-500 block">Total sales</span>
@@ -1999,12 +2034,12 @@ export default function ShopifyAdminDashboard() {
 
         {/* Tab: Growth View matching Screenshot 2 */}
         {activeTab === "growth" && (
-          <GrowthView orders={orders} />
+          <GrowthView orders={orders} liveStats={liveStats} />
         )}
 
         {/* Tab: Live View matching Screenshot 3 */}
         {activeTab === "live-view" && (
-          <LiveView orders={activeOrders} />
+          <LiveView orders={activeOrders} liveStats={liveStats} />
         )}
         {/* Tab 4: Analytics View matching Screenshots 5 & 8 */}
         {activeTab === "analytics" && (
@@ -2049,7 +2084,9 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Sessions over time</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.sessions}</div>
-                <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">{metrics.conversionRate} conv. rate</span>
+                <span className="text-[10px] text-emerald-600 font-bold block mt-0.5">
+                  {combinedMetrics.activeVisitorsNow} live now • +{combinedMetrics.liveTrackedSessions} visits ({metrics.conversionRate})
+                </span>
               </div>
             </div>
 
