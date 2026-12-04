@@ -14,6 +14,7 @@ function inferExtension(filename: string, mimeType: string): string {
   if (mimeType.includes("mp4")) return "mp4";
   if (mimeType.includes("webm")) return "webm";
   if (mimeType.includes("quicktime")) return "mov";
+  if (mimeType.includes("matroska")) return "mkv";
   if (mimeType.includes("webp")) return "webp";
   if (mimeType.includes("png")) return "png";
   if (mimeType.includes("jpeg") || mimeType.includes("jpg")) return "jpg";

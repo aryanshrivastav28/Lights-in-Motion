@@ -3,7 +3,11 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import type { DetailedProduct, ReviewMedia } from "@/lib/data/product-catalog";
 import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
-import { uploadProductMediaFile } from "@/lib/utils/catalog-sync";
+import {
+  isImageFile,
+  isVideoFile,
+  uploadProductMediaFile,
+} from "@/lib/utils/catalog-sync";
 
 interface ReviewsManagerProps {
   products: DetailedProduct[];
@@ -45,6 +49,11 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
   const [formMedia, setFormMedia] = useState<ReviewMedia[]>([]);
   const [mediaUrlInput, setMediaUrlInput] = useState("");
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [modalFeedback, setModalFeedback] = useState<{
+    type: "success" | "error" | "info";
+    text: string;
+  } | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
@@ -136,6 +145,8 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
     setFormVerified(true);
     setFormMedia([]);
     setMediaUrlInput("");
+    setModalFeedback(null);
+    setUploadProgress(null);
     setModalOpen(true);
   };
 
@@ -151,6 +162,8 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
     setFormVerified(rev.verified !== false);
     setFormMedia(Array.isArray(rev.media) ? [...rev.media] : []);
     setMediaUrlInput("");
+    setModalFeedback(null);
+    setUploadProgress(null);
     setModalOpen(true);
   };
 
@@ -159,22 +172,41 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
     if (!files || files.length === 0) return;
 
     setIsUploadingMedia(true);
-    setStatusBanner(null);
+    setUploadProgress(0);
+    setModalFeedback({
+      type: "info",
+      text: `Uploading ${files.length} file${files.length > 1 ? "s" : ""}...`,
+    });
 
     const added: ReviewMedia[] = [];
+    const errors: string[] = [];
+
     for (let i = 0; i < files.length; i++) {
       const file = files[i];
-      if (!file.type.startsWith("image/") && !file.type.startsWith("video/")) continue;
-      if (file.type.startsWith("video/") && file.size > 35 * 1024 * 1024) {
-        setStatusBanner({
-          type: "error",
-          text: `${file.name} exceeds the 35MB video upload limit. Compress it or paste a video URL.`,
-        });
+      const videoCandidate = isVideoFile(file);
+      const imageCandidate = isImageFile(file);
+
+      if (!videoCandidate && !imageCandidate) {
+        errors.push(`"${file.name}" is not a supported image or video file.`);
         continue;
       }
 
+      if (videoCandidate && file.size > 100 * 1024 * 1024) {
+        errors.push(`"${file.name}" is ${(file.size / (1024 * 1024)).toFixed(1)}MB (max 100MB).`);
+        continue;
+      }
+
+      setUploadProgress(0);
+      setModalFeedback({
+        type: "info",
+        text: `Uploading "${file.name}" (${videoCandidate ? "video" : "photo"})...`,
+      });
+
       try {
-        const res = await uploadProductMediaFile(file);
+        const res = await uploadProductMediaFile(file, {
+          allowInlineFallback: false,
+          onProgress: (pct) => setUploadProgress(pct),
+        });
         added.push({
           id: `rev-media-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           type: res.isVideo ? "video" : "image",
@@ -182,16 +214,30 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
           name: file.name,
         });
       } catch (err) {
-        setStatusBanner({
-          type: "error",
-          text: `Failed to upload ${file.name}: ${(err as Error).message || "Unknown error"}`,
-        });
+        errors.push(
+          `Failed to upload "${file.name}": ${(err as Error).message || "Network or server error"}`
+        );
       }
     }
 
     if (added.length > 0) {
       setFormMedia((prev) => [...prev, ...added]);
     }
+
+    if (errors.length > 0) {
+      setModalFeedback({ type: "error", text: errors.join(" ") });
+    } else if (added.length > 0) {
+      setModalFeedback({
+        type: "success",
+        text: `Uploaded ${added.length} file${added.length > 1 ? "s" : ""}. Click "${
+          editingReview ? "Save Changes" : "Publish Review"
+        }" below to save.`,
+      });
+    } else {
+      setModalFeedback(null);
+    }
+
+    setUploadProgress(null);
     setIsUploadingMedia(false);
     e.target.value = "";
   };
@@ -223,11 +269,12 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
   const handleSaveReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!formAuthor.trim() || !formComment.trim()) {
-      setStatusBanner({ type: "error", text: "Author name and review comment are required." });
+      setModalFeedback({ type: "error", text: "Author name and review comment are required." });
       return;
     }
 
     setIsSaving(true);
+    setModalFeedback(null);
     setStatusBanner(null);
 
     try {
@@ -299,7 +346,7 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
       setModalOpen(false);
       setEditingReview(null);
     } catch (err) {
-      setStatusBanner({
+      setModalFeedback({
         type: "error",
         text: (err as Error).message || "Failed to save review.",
       });
@@ -510,9 +557,11 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
                             {m.type === "video" ? (
                               <div className="w-full h-full bg-neutral-900 flex items-center justify-center relative">
                                 <video
-                                  src={m.url}
+                                  src={m.url.startsWith("data:") ? m.url : `${m.url}#t=0.1`}
+                                  preload="metadata"
                                   className="w-full h-full object-cover opacity-80"
                                   muted
+                                  playsInline
                                 />
                                 <span className="absolute inset-0 flex items-center justify-center text-white text-xs font-bold bg-black/30">
                                   ▶
@@ -709,14 +758,26 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
                       Customer Photos &amp; Videos ({formMedia.length})
                     </h4>
                     <p className="text-[11px] text-[#616161]">
-                      Upload images (PNG/JPG/WebP) or videos (MP4/MOV up to 35MB), or paste a link.
+                      Upload images (PNG/JPG/WebP) or videos (MP4/MOV/WebM up to 100MB), or paste a link.
                     </p>
                   </div>
-                  <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#1a1a1a] hover:bg-[#303030] text-white text-xs font-semibold cursor-pointer shrink-0">
-                    <span>{isUploadingMedia ? "Uploading..." : "Upload Photos / Videos"}</span>
+                  <label
+                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-white text-xs font-semibold shrink-0 transition-colors ${
+                      isUploadingMedia
+                        ? "bg-neutral-500 cursor-wait"
+                        : "bg-[#1a1a1a] hover:bg-[#303030] cursor-pointer"
+                    }`}
+                  >
+                    <span>
+                      {isUploadingMedia
+                        ? uploadProgress !== null
+                          ? `Uploading ${uploadProgress}%...`
+                          : "Uploading..."
+                        : "Upload Photos / Videos"}
+                    </span>
                     <input
                       type="file"
-                      accept="image/*,video/*"
+                      accept="image/*,video/*,.mp4,.mov,.webm,.mkv,.m4v,.avi"
                       multiple
                       disabled={isUploadingMedia}
                       onChange={handleUploadMediaFiles}
@@ -724,6 +785,29 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
                     />
                   </label>
                 </div>
+
+                {isUploadingMedia && uploadProgress !== null && (
+                  <div className="w-full bg-neutral-200 h-1.5 rounded-full overflow-hidden">
+                    <div
+                      className="bg-black h-full transition-all duration-200"
+                      style={{ width: `${Math.max(6, uploadProgress)}%` }}
+                    />
+                  </div>
+                )}
+
+                {modalFeedback && (
+                  <div
+                    className={`px-3 py-2 rounded-lg text-xs font-medium border ${
+                      modalFeedback.type === "error"
+                        ? "bg-red-50 border-red-200 text-red-700"
+                        : modalFeedback.type === "success"
+                          ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                          : "bg-blue-50 border-blue-200 text-blue-800"
+                    }`}
+                  >
+                    {modalFeedback.text}
+                  </div>
+                )}
 
                 {/* Paste URL row */}
                 <div className="flex flex-col sm:flex-row gap-2">
@@ -754,31 +838,68 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
 
                 {/* Media preview grid */}
                 {formMedia.length > 0 && (
-                  <div className="flex flex-wrap gap-2.5 pt-1">
+                  <div className="flex flex-wrap gap-3 pt-1">
                     {formMedia.map((m) => (
                       <div
                         key={m.id}
-                        className="relative w-20 h-20 rounded-lg overflow-hidden border border-[#d4d4d4] bg-neutral-100 group"
+                        className="relative w-24 h-24 rounded-lg overflow-hidden border border-[#d4d4d4] bg-neutral-100 group"
                       >
                         {m.type === "video" ? (
-                          <video
-                            src={m.url}
-                            className="w-full h-full object-cover bg-black"
-                            muted
-                            controls
-                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({
+                                type: "video",
+                                url: m.url,
+                                author: formAuthor || "Review Preview",
+                              })
+                            }
+                            title={`Click to play ${m.name || "video"}`}
+                            className="w-full h-full relative bg-neutral-900 block cursor-pointer"
+                          >
+                            <video
+                              src={m.url.startsWith("data:") ? m.url : `${m.url}#t=0.1`}
+                              preload="metadata"
+                              className="w-full h-full object-cover opacity-85"
+                              muted
+                              playsInline
+                            />
+                            <span className="absolute inset-0 flex items-center justify-center bg-black/25 group-hover:bg-black/40 transition-colors">
+                              <span className="w-7 h-7 rounded-full bg-white/95 text-black text-xs font-bold flex items-center justify-center shadow">
+                                ▶
+                              </span>
+                            </span>
+                            <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-black/75 text-white text-[9px] font-bold uppercase tracking-wide">
+                              Video
+                            </span>
+                          </button>
                         ) : (
-                          <img
-                            src={m.url}
-                            alt={m.name || "Review media"}
-                            className="w-full h-full object-cover"
-                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPreviewMedia({
+                                type: "image",
+                                url: m.url,
+                                author: formAuthor || "Review Preview",
+                              })
+                            }
+                            className="w-full h-full block cursor-pointer"
+                          >
+                            <img
+                              src={m.url}
+                              alt={m.name || "Review media"}
+                              className="w-full h-full object-cover"
+                            />
+                          </button>
                         )}
                         <button
                           type="button"
-                          onClick={() => handleRemoveMedia(m.id)}
+                          onClick={(evt) => {
+                            evt.stopPropagation();
+                            handleRemoveMedia(m.id);
+                          }}
                           title="Remove attachment"
-                          className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/80 text-white text-[10px] font-bold flex items-center justify-center hover:bg-red-600 cursor-pointer"
+                          className="absolute top-1 right-1 z-20 w-5 h-5 rounded-full bg-black/85 text-white text-[10px] font-bold flex items-center justify-center hover:bg-red-600 cursor-pointer shadow"
                         >
                           ✕
                         </button>
@@ -817,7 +938,7 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
       {previewMedia && (
         <div
           onClick={() => setPreviewMedia(null)}
-          className="fixed inset-0 z-50 bg-black/85 flex items-center justify-center p-4 cursor-pointer"
+          className="fixed inset-0 z-[99999] bg-black/85 flex items-center justify-center p-4 cursor-pointer"
         >
           <button
             type="button"

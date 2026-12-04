@@ -32,13 +32,31 @@ export function getBaseUniqueProducts(): DetailedProduct[] {
   );
 }
 
+const VIDEO_EXT_REGEX = /\.(mp4|mov|webm|m4v|mkv|avi|3gp|wmv|flv|mpeg|mpg)(\?|$)/i;
+const IMAGE_EXT_REGEX = /\.(png|jpe?g|webp|gif|bmp|heic|heif|avif|svg)(\?|$)/i;
+
+export function isVideoFile(file: File): boolean {
+  return file.type.startsWith("video/") || VIDEO_EXT_REGEX.test(file.name || "");
+}
+
+export function isImageFile(file: File): boolean {
+  return file.type.startsWith("image/") || IMAGE_EXT_REGEX.test(file.name || "");
+}
+
+export function inferVideoMimeType(file: File): string {
+  if (file.type && file.type.startsWith("video/")) return file.type;
+  const lower = (file.name || "").toLowerCase();
+  if (lower.endsWith(".mov")) return "video/quicktime";
+  if (lower.endsWith(".webm")) return "video/webm";
+  if (lower.endsWith(".mkv")) return "video/x-matroska";
+  return "video/mp4";
+}
+
 export function isVideoUrl(url?: string): boolean {
   if (!url) return false;
   return (
     url.startsWith("data:video/") ||
-    url.endsWith(".mp4") ||
-    url.endsWith(".webm") ||
-    url.endsWith(".mov") ||
+    VIDEO_EXT_REGEX.test(url) ||
     url.includes("/videos/") ||
     url.includes("/video/upload/")
   );
@@ -65,7 +83,8 @@ function dataUrlToBlob(dataUrl: string): Blob | null {
 export async function uploadBlobToMediaApi(
   blob: Blob,
   filename: string,
-  mimeType: string
+  mimeType: string,
+  onProgress?: (pct: number) => void
 ): Promise<{ url: string; persistedToCloud: boolean }> {
   const totalSize = blob.size;
   const mediaId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -83,6 +102,7 @@ export async function uploadBlobToMediaApi(
     if (!res.ok || !data?.success || !data?.url) {
       throw new Error(data?.error || "Single media upload failed");
     }
+    onProgress?.(100);
     return { url: data.url, persistedToCloud: Boolean(data.persistedToCloud) };
   }
 
@@ -111,18 +131,36 @@ export async function uploadBlobToMediaApi(
     const end = Math.min(totalSize, start + MEDIA_CHUNK_SIZE);
     const slice = blob.slice(start, end, mimeType);
 
-    const fd = new FormData();
-    fd.append("action", "chunk");
-    fd.append("mediaId", mediaId);
-    fd.append("chunkIndex", String(idx));
-    fd.append("chunk", slice, `${filename}.part${idx}`);
+    let uploadedChunk = false;
+    let lastError: Error | null = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const fd = new FormData();
+        fd.append("action", "chunk");
+        fd.append("mediaId", mediaId);
+        fd.append("chunkIndex", String(idx));
+        fd.append("chunk", slice, `${filename}.part${idx}`);
 
-    const chunkRes = await fetch("/api/media", { method: "POST", body: fd });
-    const chunkData = await chunkRes.json();
-    if (!chunkRes.ok || !chunkData?.success) {
-      throw new Error(chunkData?.error || `Failed uploading chunk ${idx + 1}/${chunkCount}`);
+        const chunkRes = await fetch("/api/media", { method: "POST", body: fd });
+        const chunkData = await chunkRes.json();
+        if (!chunkRes.ok || !chunkData?.success) {
+          throw new Error(chunkData?.error || `Failed uploading chunk ${idx + 1}/${chunkCount}`);
+        }
+        persisted = persisted && Boolean(chunkData.persistedToCloud);
+        uploadedChunk = true;
+        break;
+      } catch (err) {
+        lastError = err as Error;
+        if (attempt < 2) {
+          await new Promise((r) => setTimeout(r, 500 * (attempt + 1)));
+        }
+      }
     }
-    persisted = persisted && Boolean(chunkData.persistedToCloud);
+
+    if (!uploadedChunk) {
+      throw lastError || new Error(`Failed uploading chunk ${idx + 1}/${chunkCount}`);
+    }
+    onProgress?.(Math.round(((idx + 1) / chunkCount) * 100));
   }
 
   return { url: initData.url, persistedToCloud: persisted };
@@ -567,13 +605,20 @@ export function compressImageToDataUrl(
   });
 }
 
-export async function uploadProductMediaFile(file: File): Promise<{
+export async function uploadProductMediaFile(
+  file: File,
+  options?: {
+    onProgress?: (pct: number) => void;
+    allowInlineFallback?: boolean;
+  }
+): Promise<{
   url: string;
   isVideo: boolean;
   uploadedToCloudCdn: boolean;
   needsCdnForMobile?: boolean;
 }> {
-  const isVideo = file.type.startsWith("video/");
+  const isVideo = isVideoFile(file);
+  const allowInlineFallback = options?.allowInlineFallback !== false;
 
   // 1. Check external CDN (Cloudinary / Vercel Blob) if configured
   try {
@@ -594,6 +639,7 @@ export async function uploadProductMediaFile(file: File): Promise<{
       );
       const upJson = await upRes.json();
       if (upRes.ok && upJson?.secure_url) {
+        options?.onProgress?.(100);
         return { url: upJson.secure_url, isVideo, uploadedToCloudCdn: true };
       }
     }
@@ -604,6 +650,7 @@ export async function uploadProductMediaFile(file: File): Promise<{
       const upRes = await fetch("/api/upload", { method: "POST", body: form });
       const upJson = await upRes.json();
       if (upRes.ok && upJson?.url) {
+        options?.onProgress?.(100);
         return { url: upJson.url, isVideo, uploadedToCloudCdn: true };
       }
     }
@@ -619,29 +666,43 @@ export async function uploadProductMediaFile(file: File): Promise<{
       const uploaded = await uploadBlobToMediaApi(
         targetBlob,
         file.name.replace(/\.[^.]+$/, ".webp"),
-        targetBlob.type || "image/webp"
+        targetBlob.type || "image/webp",
+        options?.onProgress
       );
       if (uploaded.persistedToCloud && uploaded.url) {
         return { url: uploaded.url, isVideo: false, uploadedToCloudCdn: true };
       }
-    } catch {
-      // Fallback to compressed inline dataUrl
+    } catch (err) {
+      if (!allowInlineFallback) {
+        throw err instanceof Error ? err : new Error("Cloud image upload failed");
+      }
+    }
+    if (!allowInlineFallback) {
+      throw new Error("Could not persist image to cloud storage.");
     }
     return { url: dataUrl, isVideo: false, uploadedToCloudCdn: false };
   }
 
-  // Video upload via 1.5MB chunks into Neon Postgres (works for up to 35MB videos on Mobile & PC!)
+  // Video upload via 1.5MB chunks into Neon Postgres
+  const videoMime = inferVideoMimeType(file);
   try {
     const uploaded = await uploadBlobToMediaApi(
       file,
-      file.name || "product-video.mp4",
-      file.type || "video/mp4"
+      file.name || "review-video.mp4",
+      videoMime,
+      options?.onProgress
     );
     if (uploaded.persistedToCloud && uploaded.url) {
       return { url: uploaded.url, isVideo: true, uploadedToCloudCdn: true };
     }
+    if (!allowInlineFallback) {
+      throw new Error("Video upload did not persist to cloud storage.");
+    }
   } catch (err) {
     console.warn("Chunked PostgreSQL video upload warning:", err);
+    if (!allowInlineFallback) {
+      throw err instanceof Error ? err : new Error("Video upload failed");
+    }
   }
 
   // Final local IndexedDB fallback if offline/DB unavailable

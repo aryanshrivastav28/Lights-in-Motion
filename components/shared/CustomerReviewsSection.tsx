@@ -128,7 +128,8 @@ export const CustomerReviewsSection: React.FC<{
                           {m.type === "video" ? (
                             <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
                               <video
-                                src={m.url}
+                                src={m.url.startsWith("data:") ? m.url : `${m.url}#t=0.1`}
+                                preload="metadata"
                                 className="w-full h-full object-cover opacity-85"
                                 muted
                                 playsInline
