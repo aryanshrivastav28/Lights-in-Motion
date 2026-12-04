@@ -43,6 +43,30 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DfSCcTaKRgd/",
   },
+  "instagram-reel-4.mp4": {
+    title: "Ambient Setup Transformation by @chirag.ackerman",
+    badge: "FEATURED",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DeCC4DbCWXs/",
+  },
+  "instagram-reel-5.mp4": {
+    title: "RDR2 Gaming Sync by @pulkiitsaboo",
+    badge: "TRENDING",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DbyAFnpv6eH/",
+  },
+  "instagram-reel-6.mp4": {
+    title: "Anime Night Scene Sync Showcase",
+    badge: "NEW",
+    productTitle: "LightinMotion TV Backlight",
+    productSlug: "tv-backlight",
+    productImage: "/products/tv-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/Df34HNCPACU/",
+  },
 };
 
 export async function GET() {
