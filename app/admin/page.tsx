@@ -4,6 +4,7 @@ import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { StoreOrder } from "@/lib/data/orders-store";
+import { computeCombinedMetrics, formatINR } from "@/lib/data/historical-analytics";
 import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 import { GrowthView } from "@/app/admin/components/GrowthView";
 import { LiveView } from "@/app/admin/components/LiveView";
@@ -382,10 +383,13 @@ export default function ShopifyAdminDashboard() {
     [orders]
   );
 
-  // Calculate Metrics strictly from non-cancelled real orders
+  const combinedMetrics = useMemo(
+    () => computeCombinedMetrics(orders),
+    [orders]
+  );
+
+  // Calculate Metrics combining 3M imported Shopify data with live non-cancelled orders
   const metrics = useMemo(() => {
-    const totalOrdersCount = activeOrders.length;
-    const computedSales = activeOrders.reduce((sum, o) => sum + o.total, 0);
     const unfulfilledCount = activeOrders.filter((o) => o.fulfillment.status === "Unfulfilled").length;
     const pendingPaymentCount = activeOrders.filter((o) => o.payment.status === "Pending").length;
     const paidCount = activeOrders.filter((o) => o.payment.status === "Paid").length;
@@ -398,27 +402,23 @@ export default function ShopifyAdminDashboard() {
         o.deliveryStatus === "In transit"
     ).length;
 
-    const avgOrderValue = totalOrdersCount > 0 ? Math.round(computedSales / totalOrdersCount) : 0;
-    const sessions = totalOrdersCount > 0 ? `${totalOrdersCount * 5}` : "0";
-    const conversionRate = totalOrdersCount > 0 ? `${((totalOrdersCount / (totalOrdersCount * 5)) * 100).toFixed(1)}%` : "0.00%";
-
     return {
-      totalSales: computedSales,
-      grossSales: computedSales,
+      totalSales: combinedMetrics.totalSales,
+      grossSales: combinedMetrics.totalSales,
       discounts: 0,
       salesReversals: 0,
-      netSales: computedSales,
+      netSales: combinedMetrics.totalSales,
       shippingCharges: 0,
-      totalOrdersCount,
+      totalOrdersCount: combinedMetrics.totalOrdersCount,
       fulfilledCount,
       unfulfilledCount,
       pendingPaymentCount,
       paidCount,
-      avgOrderValue,
-      sessions,
-      conversionRate,
+      avgOrderValue: combinedMetrics.avgOrderValue,
+      sessions: combinedMetrics.sessionsFormatted,
+      conversionRate: combinedMetrics.conversionRate,
     };
-  }, [activeOrders]);
+  }, [activeOrders, combinedMetrics]);
 
   // Dynamic Regional Sales Calculation strictly from active (non-cancelled) orders
   const regionalSales = useMemo(() => {
@@ -1306,12 +1306,49 @@ export default function ShopifyAdminDashboard() {
               </button>
             </div>
 
+            {/* Imported 3-Month Shopify Storefront Summary Strip */}
+            <div className="bg-white p-4 sm:p-5 rounded-xl border border-neutral-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-6 flex-1">
+                <div>
+                  <span className="text-xs font-medium text-neutral-500 block">Sessions</span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-lg font-bold text-black">{combinedMetrics.sessionsFormatted}</span>
+                    <KpiSparkline active />
+                  </div>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-neutral-500 block">Total sales</span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-lg font-bold text-black">{combinedMetrics.totalSalesCompact}</span>
+                    <KpiSparkline active />
+                  </div>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-neutral-500 block">Orders</span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-lg font-bold text-black">{combinedMetrics.totalOrdersCount}</span>
+                    <KpiSparkline active />
+                  </div>
+                </div>
+                <div>
+                  <span className="text-xs font-medium text-neutral-500 block">Conversion rate</span>
+                  <div className="flex items-center gap-2 mt-0.5">
+                    <span className="text-lg font-bold text-black">{combinedMetrics.conversionRate}</span>
+                    <KpiSparkline active />
+                  </div>
+                </div>
+              </div>
+              <span className="text-[11px] font-medium px-2.5 py-1 rounded-full bg-neutral-100 border border-neutral-200 text-neutral-600 shrink-0 self-start sm:self-center">
+                {combinedMetrics.periodLabel}
+              </span>
+            </div>
+
             {/* Metric Cards Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Total Revenue</span>
-                <div className="text-2xl font-black text-black mt-1">₹{metrics.totalSales.toLocaleString("en-IN")}</div>
-                <span className="text-[11px] text-neutral-500 font-medium">Real-time store gross</span>
+                <div className="text-2xl font-black text-black mt-1">₹{formatINR(metrics.totalSales)}</div>
+                <span className="text-[11px] text-neutral-500 font-medium">{combinedMetrics.periodLabel} + live orders</span>
               </div>
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Total Orders</span>
@@ -1326,7 +1363,7 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-5 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-xs font-medium text-neutral-500">Online Store Conversion</span>
                 <div className="text-2xl font-black text-black mt-1">{metrics.conversionRate}</div>
-                <span className="text-[11px] text-neutral-500 font-medium">Live purchase conversion</span>
+                <span className="text-[11px] text-neutral-500 font-medium">Store conversion rate</span>
               </div>
             </div>
 
@@ -1961,7 +1998,7 @@ export default function ShopifyAdminDashboard() {
 
         {/* Tab: Growth View matching Screenshot 2 */}
         {activeTab === "growth" && (
-          <GrowthView orders={activeOrders} />
+          <GrowthView orders={orders} />
         )}
 
         {/* Tab: Live View matching Screenshot 3 */}
@@ -1974,10 +2011,10 @@ export default function ShopifyAdminDashboard() {
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
                 <h1 className="text-xl font-bold text-black">Analytics Overview</h1>
-                <p className="text-xs text-neutral-500">Live store revenue, channel attribution, conversion funnel, and regional demand</p>
+                <p className="text-xs text-neutral-500">Imported 3-month store performance ({combinedMetrics.periodLabel}) + live orders</p>
               </div>
               <div className="text-xs font-semibold bg-neutral-100 text-neutral-800 px-3 py-1.5 rounded-lg border border-neutral-200">
-                Live Data • {activeOrders.length} active orders
+                {combinedMetrics.periodLabel} • {metrics.totalOrdersCount} orders
               </div>
             </div>
 
@@ -1985,8 +2022,8 @@ export default function ShopifyAdminDashboard() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Gross sales</span>
-                <div className="text-xl font-black text-black mt-1">₹{metrics.grossSales.toLocaleString("en-IN")}</div>
-                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">— Active orders</span>
+                <div className="text-xl font-black text-black mt-1">₹{formatINR(metrics.grossSales)}</div>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">— {combinedMetrics.periodLabel}</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Returning customer rate</span>
@@ -1996,16 +2033,16 @@ export default function ShopifyAdminDashboard() {
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders fulfilled</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.fulfilledCount}</div>
-                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{activeOrders.length > 0 ? `${Math.round((metrics.fulfilledCount / metrics.totalOrdersCount) * 100)}% fulfilled` : "0% fulfilled"}</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{metrics.totalOrdersCount > 0 ? `${Math.round((metrics.fulfilledCount / metrics.totalOrdersCount) * 100)}% live fulfilled` : "0% fulfilled"}</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Orders</span>
                 <div className="text-xl font-black text-black mt-1">{metrics.totalOrdersCount}</div>
-                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{activeOrders.length} total orders</span>
+                <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">{metrics.totalOrdersCount} total orders</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
                 <span className="text-[11px] text-neutral-500 font-medium block">Total sales over time</span>
-                <div className="text-xl font-black text-black mt-1">₹{metrics.totalSales.toLocaleString("en-IN")}</div>
+                <div className="text-xl font-black text-black mt-1">₹{formatINR(metrics.totalSales)}</div>
                 <span className="text-[10px] text-neutral-400 font-medium block mt-0.5">Net + shipping</span>
               </div>
               <div className="bg-white p-4 rounded-xl border border-neutral-200 shadow-2xs">
@@ -2026,23 +2063,23 @@ export default function ShopifyAdminDashboard() {
                 <div className="divide-y divide-neutral-100 text-xs">
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-neutral-600 font-medium">Gross sales</span>
-                    <span className="font-bold text-black">₹{metrics.grossSales.toLocaleString("en-IN")}.00</span>
+                    <span className="font-bold text-black">₹{formatINR(metrics.grossSales)}</span>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-neutral-600 font-medium">Discounts</span>
-                    <span className="font-bold text-neutral-700">-₹{metrics.discounts.toLocaleString("en-IN")}.00</span>
+                    <span className="font-bold text-neutral-700">-₹{formatINR(metrics.discounts)}</span>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-neutral-600 font-medium">Sales reversals</span>
-                    <span className="font-bold text-neutral-700">-₹{metrics.salesReversals.toLocaleString("en-IN")}.00</span>
+                    <span className="font-bold text-neutral-700">-₹{formatINR(metrics.salesReversals)}</span>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-neutral-600 font-medium">Net sales</span>
-                    <span className="font-bold text-black">₹{metrics.netSales.toLocaleString("en-IN")}.00</span>
+                    <span className="font-bold text-black">₹{formatINR(metrics.netSales)}</span>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-neutral-600 font-medium">Shipping charges</span>
-                    <span className="font-bold text-black">₹{metrics.shippingCharges.toLocaleString("en-IN")}.00</span>
+                    <span className="font-bold text-black">₹{formatINR(metrics.shippingCharges)}</span>
                   </div>
                   <div className="flex items-center justify-between py-2.5">
                     <span className="text-neutral-600 font-medium">Return fees</span>
@@ -2054,7 +2091,7 @@ export default function ShopifyAdminDashboard() {
                   </div>
                   <div className="flex items-center justify-between py-3 border-t-2 border-neutral-300 text-sm">
                     <span className="font-black text-black">Total sales</span>
-                    <span className="font-black text-black text-base">₹{metrics.totalSales.toLocaleString("en-IN")}.00</span>
+                    <span className="font-black text-black text-base">₹{formatINR(metrics.totalSales)}</span>
                   </div>
                 </div>
               </div>
@@ -2065,7 +2102,7 @@ export default function ShopifyAdminDashboard() {
                 <div className="flex flex-col items-center justify-center py-6">
                   <div className="relative w-36 h-36 rounded-full border-[10px] border-[#1687FF] flex items-center justify-center shadow-inner">
                     <div className="text-center">
-                      <span className="text-xl font-black text-black block">₹{metrics.totalSales.toLocaleString("en-IN")}</span>
+                      <span className="text-lg font-black text-black block">{combinedMetrics.totalSalesCompact}</span>
                       <span className="text-[10px] text-neutral-500 font-medium block">Online Store</span>
                     </div>
                   </div>
@@ -2076,7 +2113,7 @@ export default function ShopifyAdminDashboard() {
                       <span className="w-2.5 h-2.5 rounded-full bg-[#1687FF]" />
                       <span className="font-medium text-neutral-700">Online Store</span>
                     </div>
-                    <span className="font-bold text-black">₹{metrics.totalSales.toLocaleString("en-IN")} — {metrics.totalSales > 0 ? "100%" : "0%"}</span>
+                    <span className="font-bold text-black">₹{formatINR(metrics.totalSales)} — {metrics.totalSales > 0 ? "100%" : "0%"}</span>
                   </div>
                 </div>
               </div>
@@ -2095,31 +2132,31 @@ export default function ShopifyAdminDashboard() {
                 <div className="space-y-4 text-xs">
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
-                      <span className="text-neutral-700">1. Added to cart</span>
-                      <span className="text-black font-bold">{activeOrders.length > 0 ? `${activeOrders.length * 3} sessions` : "0 sessions (0%)"}</span>
+                      <span className="text-neutral-700">1. Total sessions</span>
+                      <span className="text-black font-bold">{combinedMetrics.sessions.toLocaleString("en-IN")} sessions (100%)</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-neutral-800 rounded-full" style={{ width: activeOrders.length > 0 ? "100%" : "0%" }} />
+                      <div className="h-full bg-neutral-800 rounded-full" style={{ width: "100%" }} />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
-                      <span className="text-neutral-700">2. Reached checkout</span>
-                      <span className="text-black font-bold">{activeOrders.length > 0 ? `${activeOrders.length * 2} sessions` : "0 sessions (0%)"}</span>
+                      <span className="text-neutral-700">2. Marketing &amp; Organic traffic</span>
+                      <span className="text-black font-bold">{(combinedMetrics.instagram.sessions + combinedMetrics.direct.sessions).toLocaleString("en-IN")} sessions</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-neutral-700 rounded-full" style={{ width: activeOrders.length > 0 ? "66%" : "0%" }} />
+                      <div className="h-full bg-neutral-700 rounded-full" style={{ width: "84%" }} />
                     </div>
                   </div>
 
                   <div>
                     <div className="flex justify-between font-semibold mb-1">
                       <span className="text-neutral-700">3. Sessions converted (Purchased)</span>
-                      <span className="text-emerald-700 font-bold">{activeOrders.length > 0 ? `${activeOrders.length} orders (${metrics.conversionRate})` : "0 orders (0%)"}</span>
+                      <span className="text-emerald-700 font-bold">{metrics.totalOrdersCount} orders ({metrics.conversionRate})</span>
                     </div>
                     <div className="w-full h-2 rounded-full bg-neutral-100 overflow-hidden">
-                      <div className="h-full bg-emerald-500 rounded-full" style={{ width: activeOrders.length > 0 ? "33%" : "0%" }} />
+                      <div className="h-full bg-emerald-500 rounded-full" style={{ width: "18%" }} />
                     </div>
                   </div>
                 </div>
@@ -2128,35 +2165,46 @@ export default function ShopifyAdminDashboard() {
               {/* Sessions by Referrer / Traffic Type */}
               <div className="bg-white p-6 rounded-2xl border border-neutral-200 shadow-2xs space-y-4">
                 <h3 className="text-sm font-bold text-black">Sessions by Social Referrer</h3>
-                {activeOrders.length === 0 ? (
-                  <div className="py-12 text-center text-neutral-400 text-xs">
-                    No traffic data recorded yet. When customer orders arrive, social traffic attribution will calculate here.
-                  </div>
-                ) : (
-                  <div className="space-y-3 text-xs">
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-pink-600 font-bold text-sm">📸</span>
-                        <div>
-                          <span className="font-bold text-black block">Instagram</span>
-                          <span className="text-neutral-500 text-[11px]">{activeOrders.filter(o => o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
-                        </div>
+                <div className="space-y-3 text-xs">
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-pink-600 font-bold text-sm">📸</span>
+                      <div>
+                        <span className="font-bold text-black block">Instagram</span>
+                        <span className="text-neutral-500 text-[11px]">
+                          {combinedMetrics.instagram.sessions.toLocaleString("en-IN")} sessions • {combinedMetrics.instagram.ordersCount} orders ({combinedMetrics.instagram.conversionRate})
+                        </span>
                       </div>
-                      <span className="font-black text-black">₹{activeOrders.filter(o => o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
                     </div>
+                    <span className="font-black text-black">₹{formatINR(combinedMetrics.instagram.sales)}</span>
+                  </div>
 
-                    <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-neutral-600 font-bold text-sm">🌐</span>
-                        <div>
-                          <span className="font-bold text-black block">Direct & Organic</span>
-                          <span className="text-neutral-500 text-[11px]">{activeOrders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).length} orders</span>
-                        </div>
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-neutral-600 font-bold text-sm">🏪</span>
+                      <div>
+                        <span className="font-bold text-black block">Direct</span>
+                        <span className="text-neutral-500 text-[11px]">
+                          {combinedMetrics.direct.sessions.toLocaleString("en-IN")} sessions • {combinedMetrics.direct.ordersCount} orders ({combinedMetrics.direct.conversionRate})
+                        </span>
                       </div>
-                      <span className="font-black text-black">₹{activeOrders.filter(o => !o.referrer?.toLowerCase().includes("instagram")).reduce((s, o) => s + o.total, 0).toLocaleString("en-IN")}</span>
                     </div>
+                    <span className="font-black text-black">₹{formatINR(combinedMetrics.direct.sales)}</span>
                   </div>
-                )}
+
+                  <div className="flex items-center justify-between p-3 rounded-xl bg-neutral-50 border border-neutral-100">
+                    <div className="flex items-center gap-2.5">
+                      <span className="text-blue-600 font-bold text-sm">🌐</span>
+                      <div>
+                        <span className="font-bold text-black block">Organic / Unknown</span>
+                        <span className="text-neutral-500 text-[11px]">
+                          {(combinedMetrics.traffic.organic + combinedMetrics.traffic.unknown).toLocaleString("en-IN")} sessions • {combinedMetrics.otherChannel.ordersCount} orders
+                        </span>
+                      </div>
+                    </div>
+                    <span className="font-black text-black">₹{formatINR(combinedMetrics.otherChannel.sales)}</span>
+                  </div>
+                </div>
               </div>
             </div>
 
