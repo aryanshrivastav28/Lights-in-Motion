@@ -186,11 +186,13 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
   let serverCustomProducts: DetailedProduct[] = [];
   let serverDeletedIds: string[] = [];
 
+  let fetchedFromServer = false;
   try {
     const res = await fetch(`/api/products?t=${Date.now()}`, { cache: "no-store" });
     if (res.ok) {
       const data = await res.json();
       if (data?.success) {
+        fetchedFromServer = true;
         serverOverrides = data.overrides || {};
         serverCustomProducts = Array.isArray(data.customProducts) ? data.customProducts : [];
         serverDeletedIds = Array.isArray(data.deletedIds) ? data.deletedIds : [];
@@ -213,10 +215,16 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
       const custRaw = localStorage.getItem("lim_custom_products_v1");
       if (custRaw) localCustomProducts = JSON.parse(custRaw) || [];
     } catch {}
-    try {
-      const delRaw = localStorage.getItem("lim_deleted_products_v1");
-      if (delRaw) localDeletedIds = JSON.parse(delRaw) || [];
-    } catch {}
+    if (fetchedFromServer) {
+      try {
+        localStorage.setItem("lim_deleted_products_v1", JSON.stringify(serverDeletedIds));
+      } catch {}
+    } else {
+      try {
+        const delRaw = localStorage.getItem("lim_deleted_products_v1");
+        if (delRaw) localDeletedIds = JSON.parse(delRaw) || [];
+      } catch {}
+    }
   }
 
   let mediaMap: Record<string, { images?: string[]; video?: string; updatedAt?: number }> = {};
@@ -225,7 +233,9 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
   } catch {}
 
   const deletedSet = new Set(
-    [...serverDeletedIds, ...localDeletedIds].map((id) => resolveClientCanonicalId(id))
+    (fetchedFromServer ? serverDeletedIds : [...serverDeletedIds, ...localDeletedIds]).map((id) =>
+      resolveClientCanonicalId(id)
+    )
   );
 
   // Combine base catalog + custom products (deduplicated by canonical id)
