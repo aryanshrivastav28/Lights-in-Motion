@@ -423,6 +423,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       muted
                       playsInline
                       controls
+                      onError={(e) => {
+                        const fallbackVideo = PRODUCT_CATALOG[currentProduct.id]?.video;
+                        const el = e.currentTarget;
+                        if (fallbackVideo && el.getAttribute("src") !== fallbackVideo) {
+                          el.src = fallbackVideo;
+                          el.load();
+                          el.play().catch(() => {});
+                        }
+                      }}
                       className="w-full h-full object-contain rounded-2xl sm:rounded-3xl"
                     />
                   </div>
@@ -439,6 +448,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                         muted
                         playsInline
                         controls
+                        onError={(e) => {
+                          const fallbackVideo = PRODUCT_CATALOG[currentProduct.id]?.video;
+                          const el = e.currentTarget;
+                          if (fallbackVideo && el.getAttribute("src") !== fallbackVideo) {
+                            el.src = fallbackVideo;
+                            el.load();
+                            el.play().catch(() => {});
+                          }
+                        }}
                         className="w-full h-full object-contain rounded-2xl sm:rounded-3xl"
                       />
                     ) : (

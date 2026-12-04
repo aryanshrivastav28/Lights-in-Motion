@@ -161,42 +161,47 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
     return { recorded: true, persistedToCloud: false };
   }
 
-  await ensureSessionsTable(pool);
-  await pool.query(
-    `
-    INSERT INTO lim_live_sessions (
-      session_id, first_seen, last_seen, channel, traffic_type, path,
-      city, region, country, in_cart, in_checkout, page_views, is_mobile
-    )
-    VALUES ($1, NOW(), NOW(), $2, $3, $4, $5, $6, $7, $8, $9, 1, $10)
-    ON CONFLICT (session_id)
-    DO UPDATE SET
-      last_seen = NOW(),
-      path = EXCLUDED.path,
-      city = COALESCE(NULLIF(EXCLUDED.city, ''), lim_live_sessions.city),
-      region = COALESCE(NULLIF(EXCLUDED.region, ''), lim_live_sessions.region),
-      country = COALESCE(NULLIF(EXCLUDED.country, ''), lim_live_sessions.country),
-      in_cart = EXCLUDED.in_cart,
-      in_checkout = EXCLUDED.in_checkout,
-      is_mobile = EXCLUDED.is_mobile,
-      page_views = lim_live_sessions.page_views + $11;
-    `,
-    [
-      sid,
-      channel,
-      trafficType,
-      path,
-      city || null,
-      region || null,
-      country || null,
-      inCart,
-      inCheckout,
-      isMobile,
-      pvIncrement,
-    ]
-  );
+  try {
+    await ensureSessionsTable(pool);
+    await pool.query(
+      `
+      INSERT INTO lim_live_sessions (
+        session_id, first_seen, last_seen, channel, traffic_type, path,
+        city, region, country, in_cart, in_checkout, page_views, is_mobile
+      )
+      VALUES ($1, NOW(), NOW(), $2, $3, $4, $5, $6, $7, $8, $9, 1, $10)
+      ON CONFLICT (session_id)
+      DO UPDATE SET
+        last_seen = NOW(),
+        path = EXCLUDED.path,
+        city = COALESCE(NULLIF(EXCLUDED.city, ''), lim_live_sessions.city),
+        region = COALESCE(NULLIF(EXCLUDED.region, ''), lim_live_sessions.region),
+        country = COALESCE(NULLIF(EXCLUDED.country, ''), lim_live_sessions.country),
+        in_cart = EXCLUDED.in_cart,
+        in_checkout = EXCLUDED.in_checkout,
+        is_mobile = EXCLUDED.is_mobile,
+        page_views = lim_live_sessions.page_views + $11;
+      `,
+      [
+        sid,
+        channel,
+        trafficType,
+        path,
+        city || null,
+        region || null,
+        country || null,
+        inCart,
+        inCheckout,
+        isMobile,
+        pvIncrement,
+      ]
+    );
 
-  return { recorded: true, persistedToCloud: true };
+    return { recorded: true, persistedToCloud: true };
+  } catch (err) {
+    console.warn("Postgres session write fallback:", (err as Error).message);
+    return { recorded: true, persistedToCloud: false };
+  }
 }
 
 export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {

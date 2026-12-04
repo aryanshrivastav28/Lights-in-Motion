@@ -152,7 +152,7 @@ export function SessionTracker() {
       if (document.visibilityState === "visible") {
         sendPing(false);
       }
-    }, 45000);
+    }, 180000);
 
     return () => clearInterval(interval);
   }, [pathname]);

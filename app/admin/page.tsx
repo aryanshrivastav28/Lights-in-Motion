@@ -1258,6 +1258,19 @@ export default function ShopifyAdminDashboard() {
             </div>
           )}
 
+          {syncStatus && !syncStatus.databaseConnected && (
+            <div className="mx-4 sm:mx-6 mt-4 bg-amber-50 border border-amber-300 rounded-xl px-4 py-3 text-xs text-amber-950 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 shadow-2xs">
+              <div>
+                <strong className="font-semibold">Cloud Database Quota / Connection Alert:</strong>{" "}
+                Your storefront and admin run 24/7 on Vercel Cloud, but your cloud PostgreSQL database returned:{" "}
+                <span className="font-mono bg-amber-100 px-1.5 py-0.5 rounded text-[11px]">
+                  {syncStatus.databaseError || "DATABASE_URL not active"}
+                </span>
+                . Until PostgreSQL quota is upgraded/reconnected (and Vercel Blob or Cloudinary is enabled for videos), admin edits &amp; uploaded review/product videos won&apos;t persist permanently in the cloud.
+              </div>
+            </div>
+          )}
+
         {/* Tab 1: Home View (Overview & Shopify Welcome) */}
         {activeTab === "home" && (
           <div className="p-6 sm:p-8 max-w-6xl mx-auto w-full space-y-8 animate-in fade-in duration-200">

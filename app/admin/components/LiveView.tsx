@@ -30,7 +30,11 @@ export const LiveView: React.FC<LiveViewProps> = ({ orders, liveStats: initialSt
       } catch {}
     };
     poll();
-    const interval = setInterval(poll, 10000);
+    const interval = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        poll();
+      }
+    }, 30000);
     return () => {
       active = false;
       clearInterval(interval);
