@@ -217,8 +217,22 @@ export const ReelsShowcase: React.FC<{
 
   useEffect(() => {
     if (activeReelIndex === null) return;
-    const prevBodyOverflow = document.body.style.overflow;
+    const scrollY = window.scrollY;
+    const prevBodyStyle = {
+      position: document.body.style.position,
+      top: document.body.style.top,
+      left: document.body.style.left,
+      right: document.body.style.right,
+      width: document.body.style.width,
+      overflow: document.body.style.overflow,
+    };
     const prevHtmlOverflow = document.documentElement.style.overflow;
+
+    document.body.style.position = "fixed";
+    document.body.style.top = `-${scrollY}px`;
+    document.body.style.left = "0";
+    document.body.style.right = "0";
+    document.body.style.width = "100%";
     document.body.style.overflow = "hidden";
     document.documentElement.style.overflow = "hidden";
 
@@ -229,8 +243,14 @@ export const ReelsShowcase: React.FC<{
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      document.body.style.overflow = prevBodyOverflow;
+      document.body.style.position = prevBodyStyle.position;
+      document.body.style.top = prevBodyStyle.top;
+      document.body.style.left = prevBodyStyle.left;
+      document.body.style.right = prevBodyStyle.right;
+      document.body.style.width = prevBodyStyle.width;
+      document.body.style.overflow = prevBodyStyle.overflow;
       document.documentElement.style.overflow = prevHtmlOverflow;
+      window.scrollTo({ top: scrollY, behavior: "instant" as ScrollBehavior });
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [activeReelIndex]);
@@ -407,7 +427,8 @@ export const ReelsShowcase: React.FC<{
         createPortal(
           <div
             onClick={closeReelModal}
-            className="fixed inset-0 z-[99999] bg-black flex items-center justify-center p-2 sm:p-6 animate-in fade-in duration-200 cursor-pointer overscroll-none"
+            style={{ zIndex: 2147483647, touchAction: "none" }}
+            className="fixed inset-0 bg-black flex items-center justify-center p-2 sm:p-6 cursor-pointer overscroll-none"
           >
             {/* Close Backdrop Button */}
             <button
