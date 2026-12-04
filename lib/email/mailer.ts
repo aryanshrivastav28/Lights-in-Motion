@@ -23,7 +23,7 @@ export function getAdminNotificationEmail(): string {
     process.env.ADMIN_NOTIFICATION_EMAIL?.trim() ||
     process.env.SMTP_USER?.trim() ||
     process.env.GMAIL_USER?.trim() ||
-    "abhaykushwaha2549@gmail.com"
+    "lightinmotion34@gmail.com"
   );
 }
 

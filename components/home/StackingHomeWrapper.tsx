@@ -43,7 +43,7 @@ export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[]
         </div>
 
         {/* Page 2 (Gallery) - Positioned at 100vh so it glides OVER Page 1 on scroll */}
-        <div className="absolute top-[100vh] left-0 right-0 z-20 w-full min-h-screen bg-white/60 backdrop-blur-md shadow-[0_-20px_50px_rgba(0,0,0,0.06)] rounded-t-[48px] border-t border-black/10 overflow-hidden">
+        <div className="absolute top-[100vh] left-0 right-0 z-20 w-full min-h-screen bg-[#fafaf9] shadow-[0_-20px_50px_rgba(0,0,0,0.06)] rounded-t-[48px] border-t border-black/10 overflow-hidden">
           <HoverExpandGallery initialProducts={initialProducts} />
         </div>
       </div>
@@ -53,7 +53,7 @@ export const StackingHomeWrapper: React.FC<{ initialProducts?: DetailedProduct[]
         <div className="w-full min-h-[90svh] flex flex-col justify-center">
           <HeroSection scrollYProgress={scrollYProgress} />
         </div>
-        <div className="w-full bg-white/60 backdrop-blur-md shadow-[0_-12px_36px_rgba(0,0,0,0.05)] rounded-t-[32px] border-t border-black/10 overflow-hidden">
+        <div className="w-full bg-[#fafaf9] shadow-[0_-12px_36px_rgba(0,0,0,0.05)] rounded-t-[32px] border-t border-black/10 overflow-hidden">
           <HoverExpandGallery initialProducts={initialProducts} />
         </div>
       </div>

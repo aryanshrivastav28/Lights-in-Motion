@@ -16,11 +16,11 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
   const activeProgress = scrollYProgress || fallbackMotionValue;
 
   useEffect(() => {
-    // Initial page load entrance animation
+    // Fast initial page entrance (zero 2.5s artificial wait)
     const timer = setTimeout(() => {
       setIsRevealed(true);
       setHasEntered(true);
-    }, 700);
+    }, 120);
 
     return () => clearTimeout(timer);
   }, []);
@@ -63,22 +63,21 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
               opacity: isRevealed ? 1 : 0,
             }}
             transition={{
-              duration: isRevealed ? 1.8 : 1.2,
-              ease: [0.16, 1, 0.3, 1], // Smooth cubic ease
-              opacity: { duration: isRevealed ? 1.4 : 0.8, delay: isRevealed ? 0.2 : 0 },
+              duration: isRevealed ? 0.65 : 0.45,
+              ease: [0.16, 1, 0.3, 1],
+              opacity: { duration: isRevealed ? 0.5 : 0.35 },
             }}
             className="overflow-hidden flex items-center whitespace-nowrap shrink-0 py-2 sm:py-3"
           >
             <motion.span
-              initial={{ x: -40, opacity: 0 }}
+              initial={{ x: -24, opacity: 0 }}
               animate={{
-                x: isRevealed ? 0 : -40,
+                x: isRevealed ? 0 : -24,
                 opacity: isRevealed ? 1 : 0,
               }}
               transition={{
-                duration: isRevealed ? 1.6 : 1.0,
+                duration: isRevealed ? 0.6 : 0.4,
                 ease: [0.16, 1, 0.3, 1],
-                delay: isRevealed ? 0.15 : 0,
               }}
               className="text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black font-sans transform-gpu antialiased"
             >

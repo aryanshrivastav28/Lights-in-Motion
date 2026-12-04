@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import {
   getAllMergedProducts,
   getCatalogState,
@@ -63,6 +64,15 @@ export async function POST(request: NextRequest) {
     }
 
     const result = await updateCustomProduct(productId, updates);
+    try {
+      revalidatePath("/");
+      revalidatePath("/store");
+      revalidatePath("/setup-guide");
+      revalidatePath(`/products/${result.product.slug || productId}`);
+      revalidatePath(`/product/${result.product.slug || productId}`);
+      revalidatePath("/products/[id]", "page");
+      revalidatePath("/product/[id]", "page");
+    } catch {}
 
     return NextResponse.json(
       {
@@ -96,6 +106,13 @@ export async function DELETE(request: NextRequest) {
     }
 
     const result = await deleteCatalogProduct(productId);
+    try {
+      revalidatePath("/");
+      revalidatePath("/store");
+      revalidatePath("/setup-guide");
+      revalidatePath("/products/[id]", "page");
+      revalidatePath("/product/[id]", "page");
+    } catch {}
     return NextResponse.json(result, {
       headers: { "Cache-Control": "no-store, max-age=0" },
     });
