@@ -1,6 +1,7 @@
 import { cache } from "react";
 import { DetailedProduct, PRODUCT_CATALOG } from "./product-catalog";
 import { getCloudValue, setCloudValue } from "./cloud-store";
+import { getExistingMediaIds } from "./media-store";
 
 export interface CatalogCloudState {
   overrides: Record<string, Partial<DetailedProduct> & { updatedAt?: number }>;
@@ -44,9 +45,68 @@ export async function getAllCustomOverrides(): Promise<
   return state.overrides;
 }
 
+function extractMediaApiId(url?: string): string | null {
+  if (!url || !url.startsWith("/api/media/")) return null;
+  const raw = url.slice("/api/media/".length).split("?")[0];
+  const id = raw.replace(/\.[a-zA-Z0-9]+$/, "");
+  return id || null;
+}
+
+function collectMediaIdsFromState(
+  overrides: Record<string, Partial<DetailedProduct>>,
+  customProducts: DetailedProduct[]
+): string[] {
+  const ids: string[] = [];
+  const collectUrl = (u?: string) => {
+    const id = extractMediaApiId(u);
+    if (id) ids.push(id);
+  };
+  for (const ov of Object.values(overrides)) {
+    ov?.images?.forEach(collectUrl);
+    collectUrl(ov?.video);
+  }
+  for (const cp of customProducts) {
+    cp?.images?.forEach(collectUrl);
+    collectUrl(cp?.video);
+  }
+  return ids;
+}
+
+function sanitizeMergedMedia(
+  product: DetailedProduct,
+  fallbackBase: DetailedProduct | undefined,
+  existingMediaIds: Set<string>
+): DetailedProduct {
+  const filterUrl = (u?: string) => {
+    if (!u) return false;
+    const mid = extractMediaApiId(u);
+    return mid ? existingMediaIds.has(mid) : true;
+  };
+
+  const validImages = Array.from(new Set((product.images || []).filter(filterUrl)));
+  const finalImages =
+    validImages.length > 0
+      ? validImages
+      : fallbackBase?.images
+        ? Array.from(new Set(fallbackBase.images))
+        : [];
+
+  const finalVideo = filterUrl(product.video)
+    ? product.video
+    : fallbackBase?.video || undefined;
+
+  return {
+    ...product,
+    images: finalImages,
+    video: finalVideo,
+  };
+}
+
 export const getAllMergedProducts = cache(async (): Promise<DetailedProduct[]> => {
   const state = await getCatalogState();
   const deletedSet = new Set(state.deletedIds.map((id) => resolveCanonicalId(id)));
+  const referencedMediaIds = collectMediaIdsFromState(state.overrides, state.customProducts);
+  const existingMediaIds = await getExistingMediaIds(referencedMediaIds);
 
   const baseUnique = Object.values(PRODUCT_CATALOG).filter(
     (product, index, self) => self.findIndex((p) => p.id === product.id) === index
@@ -57,23 +117,31 @@ export const getAllMergedProducts = cache(async (): Promise<DetailedProduct[]> =
     .map((p) => {
       const ov = state.overrides[p.id] || state.overrides[p.slug];
       if (!ov) return p;
-      return {
-        ...p,
-        ...ov,
-        images: ov.images !== undefined ? Array.from(new Set(ov.images)) : p.images,
-      };
+      return sanitizeMergedMedia(
+        {
+          ...p,
+          ...ov,
+          images: ov.images !== undefined ? Array.from(new Set(ov.images)) : p.images,
+        },
+        p,
+        existingMediaIds
+      );
     });
 
   const mergedCustom = state.customProducts
     .filter((p) => !deletedSet.has(p.id))
     .map((p) => {
       const ov = state.overrides[p.id] || state.overrides[p.slug];
-      if (!ov) return p;
-      return {
-        ...p,
-        ...ov,
-        images: ov.images !== undefined ? Array.from(new Set(ov.images)) : p.images,
-      };
+      if (!ov) return sanitizeMergedMedia(p, undefined, existingMediaIds);
+      return sanitizeMergedMedia(
+        {
+          ...p,
+          ...ov,
+          images: ov.images !== undefined ? Array.from(new Set(ov.images)) : p.images,
+        },
+        p,
+        existingMediaIds
+      );
     });
 
   return [...mergedBase, ...mergedCustom];
@@ -99,11 +167,18 @@ export const getMergedProduct = cache(async (id: string): Promise<DetailedProduc
   const override = state.overrides[canonicalId] || state.overrides[id] || state.overrides[base.slug];
   if (!override) return base;
 
-  return {
-    ...base,
-    ...override,
-    images: override.images !== undefined ? Array.from(new Set(override.images)) : base.images,
-  };
+  const referencedIds = collectMediaIdsFromState({ [canonicalId]: override }, []);
+  const existingMediaIds = await getExistingMediaIds(referencedIds);
+
+  return sanitizeMergedMedia(
+    {
+      ...base,
+      ...override,
+      images: override.images !== undefined ? Array.from(new Set(override.images)) : base.images,
+    },
+    base,
+    existingMediaIds
+  );
 });
 
 export async function updateCustomProduct(

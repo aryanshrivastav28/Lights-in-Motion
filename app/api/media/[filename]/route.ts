@@ -9,6 +9,34 @@ function extractMediaId(filenameParam: string): string {
   return filenameParam.replace(/\.[a-zA-Z0-9]+$/, "");
 }
 
+export async function HEAD(
+  _request: NextRequest,
+  context: { params: Promise<{ filename: string }> }
+) {
+  try {
+    const { filename } = await context.params;
+    const mediaId = extractMediaId(decodeURIComponent(filename));
+    const meta = await getMediaMeta(mediaId);
+    if (!meta || meta.totalSize <= 0) {
+      return new NextResponse(null, {
+        status: 404,
+        headers: { "Cache-Control": "no-store, max-age=0" },
+      });
+    }
+    return new NextResponse(null, {
+      status: 200,
+      headers: {
+        "Content-Type": meta.mimeType,
+        "Content-Length": String(meta.totalSize),
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "no-store, max-age=0",
+      },
+    });
+  } catch {
+    return new NextResponse(null, { status: 500 });
+  }
+}
+
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ filename: string }> }

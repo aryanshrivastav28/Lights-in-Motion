@@ -166,11 +166,68 @@ export async function uploadBlobToMediaApi(
   return { url: initData.url, persistedToCloud: persisted };
 }
 
+async function rescueMediaFromBrowserCache(url: string): Promise<Blob | null> {
+  const candidates = [url];
+  if (!isVideoUrl(url)) {
+    const encoded = encodeURIComponent(url);
+    candidates.push(`/_next/image?url=${encoded}&w=1080&q=75`, `/_next/image?url=${encoded}&w=640&q=75`);
+  }
+  for (const cand of candidates) {
+    try {
+      const res = await fetch(cand, { cache: "only-if-cached", mode: "same-origin" });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob && blob.size > 0) {
+          return blob;
+        }
+      }
+    } catch {
+      // not in browser cache
+    }
+  }
+  return null;
+}
+
 export async function ensureCloudMediaUrl(
   url: string,
   suggestedName = "product-media"
 ): Promise<string> {
-  if (!url || !url.startsWith("data:")) {
+  if (!url) return url;
+
+  if (url.startsWith("/api/media/")) {
+    try {
+      const checkRes = await fetch(
+        `${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`,
+        { method: "HEAD", cache: "no-store" }
+      );
+      if (checkRes.ok) {
+        return url;
+      }
+    } catch {
+      // continue to rescue check
+    }
+
+    const cachedBlob = await rescueMediaFromBrowserCache(url);
+    if (cachedBlob) {
+      const isVid = cachedBlob.type.startsWith("video/") || isVideoUrl(url);
+      const ext = isVid ? "mp4" : "webp";
+      try {
+        const uploaded = await uploadBlobToMediaApi(
+          cachedBlob,
+          `${suggestedName}.${ext}`,
+          cachedBlob.type || (isVid ? "video/mp4" : "image/webp")
+        );
+        if (uploaded.persistedToCloud && uploaded.url) {
+          return uploaded.url;
+        }
+      } catch (err) {
+        console.warn("Could not migrate cached media to cloud:", err);
+      }
+    }
+    return "";
+  }
+
+  if (!url.startsWith("data:")) {
     return url;
   }
 
@@ -220,6 +277,7 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
   }
 
   const run = async (): Promise<SyncedCatalogResult> => {
+  let serverProducts: DetailedProduct[] = [];
   let serverOverrides: Record<string, CatalogOverrideRecord> = {};
   let serverCustomProducts: DetailedProduct[] = [];
   let serverDeletedIds: string[] = [];
@@ -231,6 +289,7 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
       const data = await res.json();
       if (data?.success) {
         fetchedFromServer = true;
+        serverProducts = Array.isArray(data.products) ? data.products : [];
         serverOverrides = data.overrides || {};
         serverCustomProducts = Array.isArray(data.customProducts) ? data.customProducts : [];
         serverDeletedIds = Array.isArray(data.deletedIds) ? data.deletedIds : [];
@@ -238,6 +297,28 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
     }
   } catch {
     // non-fatal, fallback to local caches + base catalog
+  }
+
+  if (fetchedFromServer && serverProducts.length > 0) {
+    const mergedOverrides: Record<string, CatalogOverrideRecord> = {};
+    for (const p of serverProducts) {
+      mergedOverrides[p.id] = {
+        ...(serverOverrides[p.id] || {}),
+        images: p.images,
+        video: p.video,
+      };
+      if (p.slug && p.slug !== p.id) {
+        mergedOverrides[p.slug] = mergedOverrides[p.id];
+      }
+    }
+    const finalResult: SyncedCatalogResult = {
+      products: serverProducts,
+      overrides: mergedOverrides,
+      deletedIds: serverDeletedIds,
+    };
+    cachedCatalogResult = finalResult;
+    cachedCatalogTimestamp = Date.now();
+    return finalResult;
   }
 
   let localOverrides: Record<string, CatalogOverrideRecord> = {};
@@ -253,16 +334,10 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
       const custRaw = localStorage.getItem("lim_custom_products_v1");
       if (custRaw) localCustomProducts = JSON.parse(custRaw) || [];
     } catch {}
-    if (fetchedFromServer) {
-      try {
-        localStorage.setItem("lim_deleted_products_v1", JSON.stringify(serverDeletedIds));
-      } catch {}
-    } else {
-      try {
-        const delRaw = localStorage.getItem("lim_deleted_products_v1");
-        if (delRaw) localDeletedIds = JSON.parse(delRaw) || [];
-      } catch {}
-    }
+    try {
+      const delRaw = localStorage.getItem("lim_deleted_products_v1");
+      if (delRaw) localDeletedIds = JSON.parse(delRaw) || [];
+    } catch {}
   }
 
   let mediaMap: Record<string, { images?: string[]; video?: string; updatedAt?: number }> = {};
@@ -271,9 +346,7 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
   } catch {}
 
   const deletedSet = new Set(
-    (fetchedFromServer ? serverDeletedIds : [...serverDeletedIds, ...localDeletedIds]).map((id) =>
-      resolveClientCanonicalId(id)
-    )
+    [...serverDeletedIds, ...localDeletedIds].map((id) => resolveClientCanonicalId(id))
   );
 
   // Combine base catalog + custom products (deduplicated by canonical id)
@@ -302,19 +375,14 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
     const locTs = Number(locOv.updatedAt || 0);
     const idbTs = Number(idbMedia.updatedAt || 0);
 
-    // Server override is authoritative across devices unless local browser has a strictly newer edit
     const primaryOv = locTs > srvTs ? { ...srvOv, ...locOv } : { ...locOv, ...srvOv };
 
     let finalImages = primaryOv.images !== undefined ? primaryOv.images : baseProd.images;
     let finalVideo = primaryOv.video !== undefined ? primaryOv.video : baseProd.video;
 
-    if (idbMedia) {
-      if (idbMedia.images !== undefined && (srvTs === 0 ? idbTs >= 0 : idbTs > srvTs)) {
-        finalImages = idbMedia.images;
-      }
-      if (idbMedia.video !== undefined && (srvTs === 0 ? idbTs >= 0 : idbTs > srvTs)) {
-        finalVideo = idbMedia.video;
-      }
+    if (idbMedia && idbTs > srvTs) {
+      if (idbMedia.images !== undefined) finalImages = idbMedia.images;
+      if (idbMedia.video !== undefined) finalVideo = idbMedia.video;
     }
 
     const dedupImages = Array.from(new Set(finalImages || []));
@@ -350,7 +418,7 @@ export async function fetchSyncedCatalog(forceRefresh = false): Promise<SyncedCa
   return inflightCatalogPromise;
 }
 
-// Automatically push any pre-existing local/IndexedDB edits (including large videos!) into cloud Postgres
+// Recover cached media or upload pending data URLs, and clean dead /api/media references
 export async function syncLocalCatalogToCloud(): Promise<{
   syncedCount: number;
   persistedToCloud: boolean;
@@ -382,46 +450,76 @@ export async function syncLocalCatalogToCloud(): Promise<{
   } catch {}
 
   const candidateIds = new Set<string>([
+    ...Object.keys(serverOverrides).map(resolveClientCanonicalId),
     ...Object.keys(localOverrides).map(resolveClientCanonicalId),
     ...Object.keys(mediaMap).map(resolveClientCanonicalId),
   ]);
 
   let syncedCount = 0;
   let allPersisted = true;
+  let localModified = false;
 
   for (const id of candidateIds) {
     const srv = serverOverrides[id];
     const loc = localOverrides[id] || {};
     const idb = mediaMap[id] || {};
+    const baseProd = PRODUCT_CATALOG[id];
 
-    const needsSync =
-      !srv ||
-      (idb.video && idb.video.startsWith("data:") && (!srv.video || srv.video.startsWith("data:"))) ||
-      (Array.isArray(idb.images) &&
-        idb.images.some((img) => img.startsWith("data:")) &&
-        (!srv.images || srv.images.some((img) => img.startsWith("data:"))));
+    const candidateImages = srv?.images ?? idb.images ?? loc.images;
+    const candidateVideo = srv?.video ?? idb.video ?? loc.video;
 
-    if (!needsSync) continue;
+    const hasMediaToCheck =
+      Boolean(candidateVideo && (candidateVideo.startsWith("data:") || candidateVideo.startsWith("/api/media/"))) ||
+      Boolean(
+        Array.isArray(candidateImages) &&
+          candidateImages.some((img) => img.startsWith("data:") || img.startsWith("/api/media/"))
+      );
 
-    const rawImages = idb.images !== undefined ? idb.images : loc.images;
-    const rawVideo = idb.video !== undefined ? idb.video : loc.video;
+    if (!hasMediaToCheck && srv) continue;
+    if (!hasMediaToCheck && !srv && !loc.title && !loc.basePriceInINR && !loc.variants) continue;
 
-    const uploadedImages: string[] | undefined = rawImages
-      ? await Promise.all(
-          rawImages.map((img, i) => ensureCloudMediaUrl(img, `${id}-img-${i}`))
-        )
+    const resolvedImages = candidateImages
+      ? (
+          await Promise.all(
+            candidateImages.map((img, i) => ensureCloudMediaUrl(img, `${id}-img-${i}`))
+          )
+        ).filter((u) => Boolean(u))
       : undefined;
 
-    const uploadedVideo: string | undefined = rawVideo
-      ? await ensureCloudMediaUrl(rawVideo, `${id}-video`)
+    const resolvedVideoRaw = candidateVideo
+      ? await ensureCloudMediaUrl(candidateVideo, `${id}-video`)
       : undefined;
+    const resolvedVideo = resolvedVideoRaw || baseProd?.video || undefined;
+
+    const finalImages =
+      resolvedImages && resolvedImages.length > 0
+        ? Array.from(new Set(resolvedImages))
+        : baseProd?.images;
+
+    const changedImages =
+      JSON.stringify(finalImages || []) !== JSON.stringify(srv?.images || []);
+    const changedVideo = (resolvedVideo || "") !== (srv?.video || "");
+
+    // Clean stale local caches when server has nothing and nothing could be rescued
+    if (!srv && !changedImages && !changedVideo) {
+      if (localOverrides[id]) {
+        delete localOverrides[id];
+        localModified = true;
+      }
+      await deleteMediaFromDB(id);
+      continue;
+    }
+
+    if (srv && !changedImages && !changedVideo) {
+      continue;
+    }
 
     const updates: Record<string, unknown> = {
-      ...loc,
+      ...(srv || loc),
       updatedAt: Date.now(),
     };
-    if (uploadedImages !== undefined) updates.images = uploadedImages;
-    if (uploadedVideo !== undefined) updates.video = uploadedVideo;
+    if (finalImages !== undefined) updates.images = finalImages;
+    if (resolvedVideo !== undefined) updates.video = resolvedVideo;
 
     try {
       const postRes = await fetch("/api/products", {
@@ -431,12 +529,17 @@ export async function syncLocalCatalogToCloud(): Promise<{
       });
       const postJson = await postRes.json();
       if (postJson?.persistedToCloud) {
-        syncedCount += 1;
-        // Update local caches with lightweight permanent /api/media URLs
+        if (
+          (finalImages || []).some((u) => u.startsWith("/api/media/")) ||
+          (resolvedVideo || "").startsWith("/api/media/")
+        ) {
+          syncedCount += 1;
+        }
         localOverrides[id] = { ...(loc || {}), ...updates } as CatalogOverrideRecord;
+        localModified = true;
         await saveMediaToDB(id, {
-          images: uploadedImages,
-          video: uploadedVideo,
+          images: finalImages,
+          video: resolvedVideo,
         });
       } else {
         allPersisted = false;
@@ -446,7 +549,7 @@ export async function syncLocalCatalogToCloud(): Promise<{
     }
   }
 
-  if (syncedCount > 0) {
+  if (localModified) {
     try {
       localStorage.setItem("lim_catalog_overrides_v1", JSON.stringify(localOverrides));
     } catch {}

@@ -171,3 +171,38 @@ export async function getMediaChunk(mediaId: string, chunkIndex: number): Promis
 
   return null;
 }
+
+export async function getExistingMediaIds(mediaIds: string[]): Promise<Set<string>> {
+  const existing = new Set<string>();
+  const uniqueIds = Array.from(new Set(mediaIds.filter(Boolean)));
+  if (uniqueIds.length === 0) return existing;
+
+  const missingFromMem: string[] = [];
+  for (const id of uniqueIds) {
+    if (globalForMedia.__limMemoryMedia!.get(id)?.meta) {
+      existing.add(id);
+    } else {
+      missingFromMem.push(id);
+    }
+  }
+
+  if (missingFromMem.length === 0) return existing;
+
+  const { pool } = await resolveWorkingPool();
+  if (pool) {
+    try {
+      await ensureMediaTables(pool);
+      const res = await pool.query<{ id: string }>(
+        `SELECT id FROM lim_media_meta WHERE id = ANY($1::text[]) AND total_size > 0`,
+        [missingFromMem]
+      );
+      for (const row of res.rows) {
+        if (row.id) existing.add(row.id);
+      }
+    } catch (err) {
+      console.warn("Postgres getExistingMediaIds warning:", (err as Error).message);
+    }
+  }
+
+  return existing;
+}
