@@ -54,7 +54,7 @@ export const StackingHomeWrapper: React.FC<{
       {/* MOBILE: Natural, Clean, Non-Sticky Flow Designed Perfectly for Phone Screens */}
       <div className="block sm:hidden w-full">
         <div className="w-full min-h-[90svh] flex flex-col justify-center">
-          <HeroSection scrollYProgress={scrollYProgress} />
+          <HeroSection />
         </div>
         <div className="w-full bg-[#fafaf9] shadow-[0_-12px_36px_rgba(0,0,0,0.05)] rounded-t-[32px] border-t border-black/10 overflow-hidden">
           <HoverExpandGallery initialProducts={initialProducts} />
@@ -64,9 +64,15 @@ export const StackingHomeWrapper: React.FC<{
       {/* SUBSEQUENT SECTIONS (Follow Page 2 naturally) */}
       <div className="relative z-20 w-full bg-transparent text-black">
         <ProductCollectionGrid initialProducts={initialProducts} />
-        <ReelsShowcase initialProducts={initialProducts} />
-        <CustomerReviewsSection reviews={initialReviews} />
-        <PlatformMarquee />
+        <div className="cv-section">
+          <ReelsShowcase initialProducts={initialProducts} />
+        </div>
+        <div className="cv-section">
+          <CustomerReviewsSection reviews={initialReviews} />
+        </div>
+        <div className="cv-section">
+          <PlatformMarquee />
+        </div>
       </div>
     </div>
   );

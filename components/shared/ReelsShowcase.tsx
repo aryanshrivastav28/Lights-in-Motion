@@ -204,26 +204,84 @@ export const ReelsShowcase: React.FC<{
   const carouselRef = useRef<HTMLDivElement>(null);
   const modalVideoRef = useRef<HTMLVideoElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
+  const cardRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const cardVideoRefs = useRef<Map<number, HTMLVideoElement>>(new Map());
   const [sectionInView, setSectionInView] = useState(false);
+  const [sectionVisible, setSectionVisible] = useState(false);
+  const [visibleCards, setVisibleCards] = useState<number[]>([0, 1]);
 
   useEffect(() => {
     const el = sectionRef.current;
     if (!el || typeof IntersectionObserver === "undefined") {
       setSectionInView(true);
+      setSectionVisible(true);
       return;
     }
     const observer = new IntersectionObserver(
       (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
+        const isVis = entries.some((entry) => entry.isIntersecting);
+        setSectionVisible(isVis);
+        if (isVis) {
           setSectionInView(true);
-          observer.disconnect();
         }
       },
-      { rootMargin: "600px" }
+      { rootMargin: "350px 0px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
   }, []);
+
+  // Only decode/play the 1-2 reel cards visible horizontally inside the carousel
+  useEffect(() => {
+    if (!sectionInView || typeof IntersectionObserver === "undefined") return;
+    const rootEl = carouselRef.current;
+    if (!rootEl) return;
+
+    const visibleSet = new Set<number>([0, 1]);
+    const io = new IntersectionObserver(
+      (entries) => {
+        let changed = false;
+        for (const entry of entries) {
+          const rawIdx = (entry.target as HTMLElement).dataset.reelIndex;
+          const idx = rawIdx !== undefined ? Number(rawIdx) : -1;
+          if (idx < 0) continue;
+          if (entry.isIntersecting) {
+            if (!visibleSet.has(idx)) {
+              visibleSet.add(idx);
+              changed = true;
+            }
+          } else if (visibleSet.delete(idx)) {
+            changed = true;
+          }
+        }
+        if (changed) {
+          setVisibleCards(Array.from(visibleSet).sort((a, b) => a - b));
+        }
+      },
+      { root: rootEl, rootMargin: "0px 40px", threshold: 0.2 }
+    );
+
+    cardRefs.current.forEach((node) => {
+      if (node) io.observe(node);
+    });
+
+    return () => io.disconnect();
+  }, [sectionInView, reels.length]);
+
+  // Play only visible cards (and pause all cards when modal opens or section leaves viewport)
+  useEffect(() => {
+    const activeSet = new Set(visibleCards.slice(0, 3));
+    cardVideoRefs.current.forEach((vid, idx) => {
+      if (!vid) return;
+      if (activeReelIndex === null && sectionVisible && activeSet.has(idx)) {
+        if (vid.paused) {
+          vid.play().catch(() => {});
+        }
+      } else if (!vid.paused) {
+        vid.pause();
+      }
+    });
+  }, [visibleCards, sectionVisible, activeReelIndex]);
 
   // Fetch dynamically from /api/reels when section nears viewport or updates arrive
   useEffect(() => {
@@ -524,40 +582,56 @@ export const ReelsShowcase: React.FC<{
             ref={carouselRef}
             className="flex items-center gap-5 sm:gap-6 overflow-x-auto scrollbar-none py-4 px-2 snap-x snap-mandatory scroll-smooth"
           >
-            {reels.map((reel, index) => (
-              <div
-                key={reel.id}
-                onClick={() => openReelModal(index)}
-                className="relative flex-shrink-0 w-[270px] xs:w-[290px] sm:w-[350px] md:w-[380px] lg:w-[410px] h-[480px] sm:h-[620px] md:h-[680px] rounded-2xl sm:rounded-3xl overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_12px_45px_rgba(0,0,0,0.12)] cursor-pointer group hover:border-black/30 hover:shadow-[0_20px_60px_rgba(0,0,0,0.18)] transition-all duration-300 transform hover:-translate-y-2 snap-start"
-              >
-                {/* Background Video Loop Preview (loads lazily once scrolled near section) */}
-                {sectionInView ? (
-                  <video
-                    src={reel.src}
-                    preload="metadata"
-                    muted
-                    loop
-                    autoPlay
-                    playsInline
-                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                ) : (
-                  <div className="w-full h-full bg-neutral-900" />
-                )}
+            {reels.map((reel, index) => {
+              const isVisibleCard = visibleCards.includes(index);
+              const isNearCard =
+                sectionInView &&
+                (isVisibleCard ||
+                  visibleCards.some((vIdx) => Math.abs(vIdx - index) <= 1));
 
-                {/* Dark Vignette Overlay */}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+              return (
+                <div
+                  key={reel.id}
+                  data-reel-index={index}
+                  ref={(el) => {
+                    if (el) cardRefs.current.set(index, el);
+                    else cardRefs.current.delete(index);
+                  }}
+                  onClick={() => openReelModal(index)}
+                  className="relative flex-shrink-0 w-[270px] xs:w-[290px] sm:w-[350px] md:w-[380px] lg:w-[410px] h-[480px] sm:h-[620px] md:h-[680px] rounded-2xl sm:rounded-3xl overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_8px_30px_rgba(0,0,0,0.10)] cursor-pointer group hover:border-black/30 transition-transform duration-300 md:hover:-translate-y-2 snap-start"
+                >
+                  {/* Only mount and decode visible + adjacent reel videos so mobile CPUs never choke on 13 decoders */}
+                  {isNearCard ? (
+                    <video
+                      ref={(el) => {
+                        if (el) cardVideoRefs.current.set(index, el);
+                        else cardVideoRefs.current.delete(index);
+                      }}
+                      src={reel.src}
+                      preload={isVisibleCard ? "metadata" : "none"}
+                      muted
+                      loop
+                      playsInline
+                      className="w-full h-full object-cover transition-transform duration-500 md:group-hover:scale-105"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-neutral-900" />
+                  )}
 
-                {/* Center Circular Play Button Indicator */}
-                <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
-                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/50 backdrop-blur-md border border-white/40 flex items-center justify-center text-white shadow-2xl group-hover:scale-115 group-hover:bg-white group-hover:text-black transition-all duration-300">
-                    <svg className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" viewBox="0 0 24 24">
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
+                  {/* Dark Vignette Overlay */}
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+
+                  {/* Center Circular Play Button Indicator */}
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 md:bg-black/50 md:backdrop-blur-md border border-white/40 flex items-center justify-center text-white shadow-xl md:group-hover:scale-115 group-hover:bg-white group-hover:text-black transition-all duration-300">
+                      <svg className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 

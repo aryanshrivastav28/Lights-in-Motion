@@ -53,14 +53,22 @@ export const HeroMedia: React.FC<HeroMediaProps> = ({
             {/* Ambient canvas surface */}
             <div className="absolute inset-0 bg-[#F4F1EA]" />
 
-            {/* Ambient Lighting Cast: Realistic diffuse halo behind the screen */}
-            <div className="absolute top-[26%] md:top-[28%] left-1/2 -translate-x-1/2 md:translate-x-[5%] lg:translate-x-[18%] xl:translate-x-[22%] w-[85vw] max-w-[960px] h-[52vh] max-h-[540px]">
-              {/* Primary Electric Blue Ambient Backlight Bloom */}
-              <div className="absolute inset-0 bg-[#1687FF]/[0.22] rounded-full blur-[100px] md:blur-[140px] transform scale-100" />
-              {/* Secondary Deep Sky Diffuse Layer */}
-              <div className="absolute inset-4 bg-[#0757B8]/[0.15] rounded-full blur-[80px] md:blur-[110px]" />
-              {/* Subtle Warm Amber Edge Accent (Dual-zone lighting simulation) */}
-              <div className="absolute right-0 bottom-0 w-1/3 h-1/2 bg-amber-500/[0.10] rounded-full blur-[70px]" />
+            {/* Ambient Lighting Cast: Pure radial-gradient bloom (zero heavy GPU Gaussian blur) */}
+            <div className="absolute top-[20%] md:top-[22%] left-1/2 -translate-x-1/2 md:translate-x-[5%] lg:translate-x-[18%] xl:translate-x-[22%] w-[95vw] max-w-[1040px] h-[60vh] max-h-[600px] pointer-events-none">
+              <div
+                className="absolute inset-0 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(ellipse at center, rgba(22,135,255,0.22) 0%, rgba(7,87,184,0.12) 42%, transparent 72%)",
+                }}
+              />
+              <div
+                className="absolute right-0 bottom-0 w-1/2 h-1/2 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(circle at center, rgba(245,158,11,0.11) 0%, transparent 70%)",
+                }}
+              />
             </div>
 
             {/* Cinema / Ultrawide Monitor Physical Silhouette (Intentional Dark Product Media) */}
@@ -96,7 +104,13 @@ export const HeroMedia: React.FC<HeroMediaProps> = ({
             {/* Desk Surface & Specular Falloff Horizon */}
             <div className="absolute bottom-0 inset-x-0 h-[28vh] bg-gradient-to-t from-[#ECE9E1] via-[#F4F1EA]/80 to-transparent border-t border-[rgba(17,18,20,0.08)]">
               {/* Subtle ambient desk reflection */}
-              <div className="absolute top-0 left-1/2 -translate-x-1/2 md:translate-x-[20%] lg:translate-x-[28%] w-[60vw] max-w-[600px] h-16 bg-[#1687FF]/[0.06] rounded-full blur-[45px]" />
+              <div
+                className="absolute top-0 left-1/2 -translate-x-1/2 md:translate-x-[20%] lg:translate-x-[28%] w-[60vw] max-w-[600px] h-16 rounded-full"
+                style={{
+                  background:
+                    "radial-gradient(ellipse at center, rgba(22,135,255,0.08) 0%, transparent 70%)",
+                }}
+              />
             </div>
           </div>
         )}

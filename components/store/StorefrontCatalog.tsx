@@ -98,7 +98,7 @@ export const StorefrontCatalog: React.FC<{
         {/* Filter Tabs and Search Bar */}
         <div className="flex flex-col md:flex-row items-center justify-between gap-4 mb-12">
           {/* Category Filter Pills */}
-          <div className="flex flex-wrap items-center justify-center gap-2 bg-white/80 backdrop-blur-md p-1.5 rounded-full border border-black/10 shadow-sm">
+          <div className="flex flex-wrap items-center justify-center gap-2 bg-white/95 md:bg-white/80 md:backdrop-blur-md p-1.5 rounded-full border border-black/10 shadow-sm">
             {categories.map((cat) => {
               const isActive = activeCategory === cat.id;
               return (

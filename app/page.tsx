@@ -3,7 +3,7 @@ import { StackingHomeWrapper } from "@/components/home/StackingHomeWrapper";
 import { getAllMergedProducts } from "@/lib/data/custom-catalog-store";
 import { getAllCombinedReviewsAsync } from "@/lib/data/reviews-store";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 export const metadata = {
   title: "Light in Motion | Immersive Ambient Lighting for Gaming & Cinema",

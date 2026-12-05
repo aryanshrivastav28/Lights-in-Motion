@@ -113,8 +113,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
         className={cn(
           "fixed top-0 left-0 right-0 z-50 w-full transition-all duration-300 select-none",
           scrolled
-            ? "bg-white/80 backdrop-blur-md border-b border-black/10 shadow-[0_4px_20px_rgba(0,0,0,0.06)] py-3 sm:py-3.5"
-            : "bg-white/40 backdrop-blur-sm border-b border-black/5 py-4 sm:py-4.5"
+            ? "bg-white/95 md:bg-white/80 md:backdrop-blur-md border-b border-black/10 shadow-[0_4px_20px_rgba(0,0,0,0.06)] py-3 sm:py-3.5"
+            : "bg-white/85 md:bg-white/40 md:backdrop-blur-sm border-b border-black/5 py-4 sm:py-4.5"
         )}
       >
         <Container size="wide">

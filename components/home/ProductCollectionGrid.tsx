@@ -97,7 +97,7 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
       {/* Top Filter Category Tabs with Zero Mobile Clipping */}
       <div className="w-full mb-8 sm:mb-14 overflow-x-auto no-scrollbar px-3 sm:px-6">
         <div className="flex sm:justify-center justify-start items-center min-w-max mx-auto">
-          <div className="bg-white/90 backdrop-blur-md p-1 sm:p-1.5 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-black/10 inline-flex items-center gap-1 sm:gap-2">
+          <div className="bg-white/95 md:bg-white/90 md:backdrop-blur-md p-1 sm:p-1.5 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.06)] border border-black/10 inline-flex items-center gap-1 sm:gap-2">
             {tabs.map((tab) => {
               const isActive = activeTab === tab.id;
               return (
@@ -134,7 +134,7 @@ export const ProductCollectionGrid: React.FC<{ initialProducts?: DetailedProduct
           return (
             <div
               key={product.id}
-              className="bg-white/90 backdrop-blur-xs rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-black/10 shadow-[0_2px_12px_rgba(0,0,0,0.04)] sm:shadow-[0_4px_24px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/25 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group"
+              className="bg-white/95 md:bg-white/90 md:backdrop-blur-xs rounded-xl sm:rounded-2xl p-2.5 sm:p-5 border border-black/10 shadow-[0_2px_12px_rgba(0,0,0,0.04)] sm:shadow-[0_4px_24px_rgba(0,0,0,0.06)] flex flex-col justify-between relative hover:border-black/25 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group"
             >
               {/* Top Badges Header */}
               <div className="flex items-start justify-between relative z-10 min-h-[20px] sm:min-h-[28px]">

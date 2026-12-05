@@ -6,7 +6,7 @@ import { getProductReviewsAsync } from "@/lib/data/reviews-store";
 import { ProductDetailView } from "@/components/product/ProductDetailView";
 import type { Metadata } from "next";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 export async function generateStaticParams() {
   const seen = new Set<string>();

@@ -98,7 +98,7 @@ export function PlatformMarquee() {
       className="relative w-full bg-transparent py-4 sm:py-6 border-t border-black/10 overflow-hidden"
     >
       {/* Marquee Region (Edge-to-Edge Compact Ticker) */}
-      <div className="relative w-full border-y border-black/10 bg-white/70 backdrop-blur-xs group">
+      <div className="relative w-full border-y border-black/10 bg-white/92 md:bg-white/70 md:backdrop-blur-xs group">
         {/* Subtle Edge Masks: left & right gradients smoothly dissolve into background */}
         <div
           className="absolute left-0 top-0 bottom-0 w-12 sm:w-20 md:w-32 z-20 pointer-events-none bg-gradient-to-r from-white/80 via-white/40 to-transparent"

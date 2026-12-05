@@ -146,7 +146,9 @@ export function SessionTracker() {
 
     const isNewView = lastTrackedPathRef.current !== pathname;
     lastTrackedPathRef.current = pathname;
-    sendPing(isNewView);
+    const initialTimer = setTimeout(() => {
+      sendPing(isNewView);
+    }, 1500);
 
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
@@ -154,7 +156,10 @@ export function SessionTracker() {
       }
     }, 180000);
 
-    return () => clearInterval(interval);
+    return () => {
+      clearTimeout(initialTimer);
+      clearInterval(interval);
+    };
   }, [pathname]);
 
   return null;

@@ -4,7 +4,7 @@ import { getAllMergedProducts } from "@/lib/data/custom-catalog-store";
 import { getAllCombinedReviewsAsync } from "@/lib/data/reviews-store";
 import type { Metadata } from "next";
 
-export const revalidate = 120;
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Hardware Store | LIGHTINMOTION",

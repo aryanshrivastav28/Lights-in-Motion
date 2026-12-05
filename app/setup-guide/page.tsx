@@ -4,7 +4,7 @@ import { getSetupGuidesData } from "@/lib/data/setup-guides-store";
 import { getAllMergedProducts } from "@/lib/data/custom-catalog-store";
 import { SetupGuideClient } from "@/components/setup/SetupGuideClient";
 
-export const revalidate = 60;
+export const revalidate = 3600;
 
 export const metadata: Metadata = {
   title: "Setup Guide | LIGHTINMOTION",
