@@ -39,12 +39,36 @@ if (!globalForStore.__limMemoryKvTs) {
 }
 
 function normalizePgUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (trimmed.includes("localhost") || trimmed.includes("127.0.0.1")) {
-    return trimmed;
+  let cleaned = rawUrl.trim().replace(/^["'`\s]+|["'`\s]+$/g, "");
+  if (!cleaned.includes("localhost") && !cleaned.includes("127.0.0.1")) {
+    // Avoid pg-connection-string sslmode=require overriding ssl: { rejectUnauthorized: false }
+    cleaned = cleaned.replace(/([?&])sslmode=[^&]+&?/gi, "$1").replace(/[?&]$/, "");
   }
-  // Avoid pg-connection-string sslmode=require overriding ssl: { rejectUnauthorized: false }
-  return trimmed.replace(/([?&])sslmode=[^&]+&?/gi, "$1").replace(/[?&]$/, "");
+
+  try {
+    const parsed = new URL(cleaned);
+    if (
+      parsed.password &&
+      parsed.password.startsWith("[") &&
+      parsed.password.endsWith("]") &&
+      parsed.password.toUpperCase() !== "[YOUR-PASSWORD]"
+    ) {
+      parsed.password = parsed.password.slice(1, -1);
+      return parsed.toString();
+    }
+    return cleaned;
+  } catch {
+    const m = cleaned.match(
+      /^(postgres(?:ql)?:\/\/)([^:@\s]+):(.+)@([a-zA-Z0-9.-]+(?::\d+)?)(\/.*)?$/
+    );
+    if (!m) return cleaned;
+    const [, scheme, user, pass, hostPort, rest = "/postgres"] = m;
+    const cleanPass =
+      pass.startsWith("[") && pass.endsWith("]") && pass.toUpperCase() !== "[YOUR-PASSWORD]"
+        ? pass.slice(1, -1)
+        : pass;
+    return `${scheme}${user}:${encodeURIComponent(cleanPass)}@${hostPort}${rest}`;
+  }
 }
 
 function extractSafeHost(rawUrl: string): string {
@@ -93,7 +117,7 @@ function collectPostgresCandidates(): PgCandidate[] {
 
   for (const [key, raw] of entries) {
     if (typeof raw !== "string") continue;
-    const trimmed = raw.trim();
+    const trimmed = raw.trim().replace(/^["'`\s]+|["'`\s]+$/g, "");
     if (
       !trimmed ||
       trimmed.includes("placeholder") ||
@@ -107,7 +131,7 @@ function collectPostgresCandidates(): PgCandidate[] {
     seenNormalized.add(normalized);
     out.push({
       key,
-      host: extractSafeHost(trimmed),
+      host: extractSafeHost(normalized),
       url: normalized,
     });
   }
