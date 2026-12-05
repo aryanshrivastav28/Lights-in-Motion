@@ -127,11 +127,26 @@ function collectPostgresCandidates(): PgCandidate[] {
       continue;
     }
     const normalized = normalizePgUrl(trimmed);
+    const host = extractSafeHost(normalized);
+
+    // For Supabase Supavisor, prefer transaction pooler (:6543, 200+ clients) before session mode (:5432, max 15 clients)
+    if (host.includes("pooler.supabase.com") && normalized.includes(`${host}:5432`)) {
+      const txUrl = normalized.replace(`${host}:5432`, `${host}:6543`);
+      if (!seenNormalized.has(txUrl)) {
+        seenNormalized.add(txUrl);
+        out.push({
+          key: `${key} (tx:6543)`,
+          host: `${host}:6543`,
+          url: txUrl,
+        });
+      }
+    }
+
     if (seenNormalized.has(normalized)) continue;
     seenNormalized.add(normalized);
     out.push({
       key,
-      host: extractSafeHost(normalized),
+      host,
       url: normalized,
     });
   }
@@ -144,9 +159,10 @@ function createPoolForUrl(conn: string): Pool {
   return new Pool({
     connectionString: conn,
     ssl: isLocal ? false : { rejectUnauthorized: false },
-    max: 10,
+    max: 2,
     connectionTimeoutMillis: 4500,
-    idleTimeoutMillis: 20000,
+    idleTimeoutMillis: 3000,
+    allowExitOnIdle: true,
   });
 }
 
@@ -239,7 +255,9 @@ export async function resolveWorkingPool(forceVerify = false): Promise<{
       };
     } catch (err) {
       const msg = (err as Error).message || "Connection failed";
-      lastError = msg;
+      if (!lastError) {
+        lastError = msg;
+      }
       checkedTargets.push({ envKey: cand.key, host: cand.host, ok: false, error: msg });
       if (!reuseCurrent) {
         testPool.end().catch(() => {});
