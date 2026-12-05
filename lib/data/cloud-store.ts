@@ -26,6 +26,13 @@ const globalForStore = globalThis as unknown as {
   __limPgEnvKey?: string;
   __limPgHost?: string;
   __limPgHealthyUntil?: number;
+  __limResolvePoolPromise?: Promise<{
+    pool: Pool | null;
+    envKey?: string;
+    host?: string;
+    lastError?: string;
+    checkedTargets: CheckedPgTarget[];
+  }> | null;
   __limTableReady?: boolean;
   __limMemoryKv?: Record<string, unknown>;
   __limMemoryKvTs?: Record<string, number>;
@@ -160,8 +167,8 @@ function createPoolForUrl(conn: string): Pool {
     connectionString: conn,
     ssl: isLocal ? false : { rejectUnauthorized: false },
     max: 2,
-    connectionTimeoutMillis: 4500,
-    idleTimeoutMillis: 3000,
+    connectionTimeoutMillis: 10000,
+    idleTimeoutMillis: 5000,
     allowExitOnIdle: true,
   });
 }
@@ -218,62 +225,76 @@ export async function resolveWorkingPool(forceVerify = false): Promise<{
     };
   }
 
-  const candidates = collectPostgresCandidates();
-  if (candidates.length === 0) {
-    return {
-      pool: null,
-      lastError: "DATABASE_URL / POSTGRES_URL not configured",
-      checkedTargets: [],
-    };
+  if (!forceVerify && globalForStore.__limResolvePoolPromise) {
+    return globalForStore.__limResolvePoolPromise;
   }
 
-  const checkedTargets: CheckedPgTarget[] = [];
-  let lastError: string | undefined;
-
-  for (const cand of candidates) {
-    const reuseCurrent = globalForStore.__limPgPoolUrl === cand.url && globalForStore.__limPgPool;
-    const testPool = reuseCurrent ? globalForStore.__limPgPool! : createPoolForUrl(cand.url);
-    try {
-      await testPool.query("SELECT 1");
-      if (globalForStore.__limPgPool && globalForStore.__limPgPool !== testPool) {
-        globalForStore.__limPgPool.end().catch(() => {});
-      }
-      if (globalForStore.__limPgPoolUrl !== cand.url) {
-        globalForStore.__limTableReady = false;
-      }
-      globalForStore.__limPgPool = testPool;
-      globalForStore.__limPgPoolUrl = cand.url;
-      globalForStore.__limPgEnvKey = cand.key;
-      globalForStore.__limPgHost = cand.host;
-      globalForStore.__limPgHealthyUntil = Date.now() + 30000;
-      checkedTargets.push({ envKey: cand.key, host: cand.host, ok: true });
+  const runResolve = async () => {
+    const candidates = collectPostgresCandidates();
+    if (candidates.length === 0) {
       return {
-        pool: testPool,
-        envKey: cand.key,
-        host: cand.host,
-        checkedTargets,
+        pool: null,
+        lastError: "DATABASE_URL / POSTGRES_URL not configured",
+        checkedTargets: [],
       };
-    } catch (err) {
-      const msg = (err as Error).message || "Connection failed";
-      if (!lastError) {
-        lastError = msg;
-      }
-      checkedTargets.push({ envKey: cand.key, host: cand.host, ok: false, error: msg });
-      if (!reuseCurrent) {
-        testPool.end().catch(() => {});
-      } else {
-        globalForStore.__limPgHealthyUntil = 0;
+    }
+
+    const checkedTargets: CheckedPgTarget[] = [];
+    let lastError: string | undefined;
+
+    for (const cand of candidates) {
+      const reuseCurrent = globalForStore.__limPgPoolUrl === cand.url && globalForStore.__limPgPool;
+      const testPool = reuseCurrent ? globalForStore.__limPgPool! : createPoolForUrl(cand.url);
+      try {
+        await testPool.query("SELECT 1");
+        if (globalForStore.__limPgPool && globalForStore.__limPgPool !== testPool) {
+          globalForStore.__limPgPool.end().catch(() => {});
+        }
+        if (globalForStore.__limPgPoolUrl !== cand.url) {
+          globalForStore.__limTableReady = false;
+        }
+        globalForStore.__limPgPool = testPool;
+        globalForStore.__limPgPoolUrl = cand.url;
+        globalForStore.__limPgEnvKey = cand.key;
+        globalForStore.__limPgHost = cand.host;
+        globalForStore.__limPgHealthyUntil = Date.now() + 30000;
+        checkedTargets.push({ envKey: cand.key, host: cand.host, ok: true });
+        return {
+          pool: testPool,
+          envKey: cand.key,
+          host: cand.host,
+          checkedTargets,
+        };
+      } catch (err) {
+        const msg = (err as Error).message || "Connection failed";
+        if (!lastError) {
+          lastError = msg;
+        }
+        checkedTargets.push({ envKey: cand.key, host: cand.host, ok: false, error: msg });
+        if (!reuseCurrent) {
+          testPool.end().catch(() => {});
+        } else {
+          globalForStore.__limPgHealthyUntil = 0;
+        }
       }
     }
-  }
 
-  return {
-    pool: null,
-    envKey: checkedTargets[0]?.envKey,
-    host: checkedTargets[0]?.host,
-    lastError,
-    checkedTargets,
+    return {
+      pool: null,
+      envKey: checkedTargets[0]?.envKey,
+      host: checkedTargets[0]?.host,
+      lastError,
+      checkedTargets,
+    };
   };
+
+  const pending = runResolve().finally(() => {
+    if (globalForStore.__limResolvePoolPromise === pending) {
+      globalForStore.__limResolvePoolPromise = null;
+    }
+  });
+  globalForStore.__limResolvePoolPromise = pending;
+  return pending;
 }
 
 async function ensurePgTable(pool: Pool): Promise<void> {
