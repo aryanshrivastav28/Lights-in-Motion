@@ -1,6 +1,6 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { getCloudValue, getPool, setCloudValue } from "./cloud-store";
+import { getCloudValue, resolveWorkingPool, setCloudValue } from "./cloud-store";
 
 export interface CustomerRecord {
   id: string;
@@ -79,7 +79,7 @@ function verifyPassword(password: string, storedHash: string): boolean {
 }
 
 async function ensureCustomersTable(): Promise<boolean> {
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (!pool) return false;
   if (globalForCustomers.__limCustomersTableReady) return true;
 
@@ -103,7 +103,7 @@ async function ensureCustomersTable(): Promise<boolean> {
 
 async function findCustomerByEmail(email: string): Promise<CustomerRecord | null> {
   const norm = normalizeEmail(email);
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
 
   if (pool) {
     try {
@@ -139,7 +139,7 @@ async function findCustomerByEmail(email: string): Promise<CustomerRecord | null
 }
 
 async function saveCustomerRecord(record: CustomerRecord): Promise<void> {
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensureCustomersTable();

@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { getPool } from "./cloud-store";
+import { resolveWorkingPool } from "./cloud-store";
 
 export interface MediaMeta {
   id: string;
@@ -51,7 +51,7 @@ export async function saveMediaMeta(meta: MediaMeta): Promise<boolean> {
     chunks: globalForMedia.__limMemoryMedia!.get(meta.id)?.chunks || new Map(),
   });
 
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (!pool) return false;
 
   await ensureMediaTables(pool);
@@ -82,7 +82,7 @@ export async function saveMediaChunk(
     mem.chunks.set(chunkIndex, data);
   }
 
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (!pool) return false;
 
   await ensureMediaTables(pool);
@@ -104,7 +104,7 @@ export async function getMediaMeta(mediaId: string): Promise<MediaMeta | null> {
     return cached.meta;
   }
 
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensureMediaTables(pool);
@@ -147,7 +147,7 @@ export async function getMediaChunk(mediaId: string, chunkIndex: number): Promis
     return memChunk;
   }
 
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensureMediaTables(pool);

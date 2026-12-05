@@ -1,5 +1,5 @@
 import { Pool } from "pg";
-import { getPool } from "./cloud-store";
+import { resolveWorkingPool } from "./cloud-store";
 
 export type TrafficType = "organic" | "direct" | "paid" | "unknown";
 
@@ -156,7 +156,7 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
     });
   }
 
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (!pool) {
     return { recorded: true, persistedToCloud: false };
   }
@@ -205,7 +205,7 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
 }
 
 export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
-  const pool = getPool();
+  const { pool } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensureSessionsTable(pool);

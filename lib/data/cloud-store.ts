@@ -7,8 +7,25 @@ const LOCAL_FALLBACK_PATH =
     ? path.join("/tmp", "lim-kv-store.json")
     : path.join(process.cwd(), "lib", "data", "lim-kv-store.json");
 
+interface PgCandidate {
+  key: string;
+  host: string;
+  url: string;
+}
+
+export interface CheckedPgTarget {
+  envKey: string;
+  host: string;
+  ok: boolean;
+  error?: string;
+}
+
 const globalForStore = globalThis as unknown as {
   __limPgPool?: Pool;
+  __limPgPoolUrl?: string;
+  __limPgEnvKey?: string;
+  __limPgHost?: string;
+  __limPgHealthyUntil?: number;
   __limTableReady?: boolean;
   __limMemoryKv?: Record<string, unknown>;
   __limMemoryKvTs?: Record<string, number>;
@@ -21,46 +38,92 @@ if (!globalForStore.__limMemoryKvTs) {
   globalForStore.__limMemoryKvTs = {};
 }
 
-function getPostgresUrl(): string | undefined {
-  const dynamicPrefixed = Object.entries(process.env)
+function normalizePgUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (trimmed.includes("localhost") || trimmed.includes("127.0.0.1")) {
+    return trimmed;
+  }
+  // Avoid pg-connection-string sslmode=require overriding ssl: { rejectUnauthorized: false }
+  return trimmed.replace(/([?&])sslmode=[^&]+&?/gi, "$1").replace(/[?&]$/, "");
+}
+
+function extractSafeHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).hostname || "unknown-host";
+  } catch {
+    return "unknown-host";
+  }
+}
+
+function collectPostgresCandidates(): PgCandidate[] {
+  const priorityOrder = [
+    "DATABASE_URL",
+    "NEON_DATABASE_URL",
+    "NEON_POSTGRES_URL",
+    "POSTGRES_URL",
+    "POSTGRES_PRISMA_URL",
+    "STORAGE_POSTGRES_URL",
+    "STORAGE_POSTGRES_PRISMA_URL",
+    "STORAGE_DATABASE_URL",
+    "STORAGE_URL",
+    "DIRECT_URL",
+  ];
+
+  const entries: Array<[string, string | undefined]> = priorityOrder.map((k) => [k, process.env[k]]);
+
+  const dynamicEntries = Object.entries(process.env)
     .filter(
       ([k, v]) =>
+        !priorityOrder.includes(k) &&
         (k.endsWith("_URL") || k.includes("POSTGRES") || k.includes("DATABASE")) &&
-        typeof v === "string" &&
-        (v.startsWith("postgres://") || v.startsWith("postgresql://")) &&
-        !v.includes("gkliawcdemqnzxvzreiz")
+        typeof v === "string"
     )
     .sort(([a], [b]) => {
-      // Prefer non-unpooled / prisma / storage URLs first
       const score = (key: string) =>
         (key.includes("UNPOOLED") ? 10 : 0) +
-        (key.startsWith("STORAGE") ? -5 : 0) +
-        (key.includes("PRISMA") ? -2 : 0);
+        (key.startsWith("STORAGE") ? 2 : 0) +
+        (key.includes("PRISMA") ? -1 : 0);
       return score(a) - score(b);
-    })
-    .map(([, v]) => v);
+    });
 
-  const candidates = [
-    process.env.STORAGE_POSTGRES_PRISMA_URL,
-    process.env.STORAGE_POSTGRES_URL,
-    process.env.STORAGE_DATABASE_URL,
-    process.env.STORAGE_URL,
-    process.env.NEON_DATABASE_URL,
-    process.env.NEON_POSTGRES_URL,
-    ...dynamicPrefixed,
-    process.env.POSTGRES_PRISMA_URL,
-    process.env.POSTGRES_URL,
-    process.env.DATABASE_URL,
-    process.env.DIRECT_URL,
-  ];
-  return candidates.find(
-    (url) =>
-      typeof url === "string" &&
-      url.trim().length > 0 &&
-      !url.includes("placeholder") &&
-      !url.includes("gkliawcdemqnzxvzreiz") &&
-      (url.startsWith("postgres://") || url.startsWith("postgresql://"))
-  );
+  entries.push(...dynamicEntries);
+
+  const seenNormalized = new Set<string>();
+  const out: PgCandidate[] = [];
+
+  for (const [key, raw] of entries) {
+    if (typeof raw !== "string") continue;
+    const trimmed = raw.trim();
+    if (
+      !trimmed ||
+      trimmed.includes("placeholder") ||
+      trimmed.includes("gkliawcdemqnzxvzreiz") ||
+      (!trimmed.startsWith("postgres://") && !trimmed.startsWith("postgresql://"))
+    ) {
+      continue;
+    }
+    const normalized = normalizePgUrl(trimmed);
+    if (seenNormalized.has(normalized)) continue;
+    seenNormalized.add(normalized);
+    out.push({
+      key,
+      host: extractSafeHost(trimmed),
+      url: normalized,
+    });
+  }
+
+  return out;
+}
+
+function createPoolForUrl(conn: string): Pool {
+  const isLocal = conn.includes("localhost") || conn.includes("127.0.0.1");
+  return new Pool({
+    connectionString: conn,
+    ssl: isLocal ? false : { rejectUnauthorized: false },
+    max: 10,
+    connectionTimeoutMillis: 4500,
+    idleTimeoutMillis: 20000,
+  });
 }
 
 function getKvRestConfig(): { url: string; token: string } | null {
@@ -79,19 +142,96 @@ function getKvRestConfig(): { url: string; token: string } | null {
 }
 
 export function getPool(): Pool | null {
-  const conn = getPostgresUrl();
-  if (!conn) return null;
-
-  if (!globalForStore.__limPgPool) {
-    globalForStore.__limPgPool = new Pool({
-      connectionString: conn,
-      ssl: conn.includes("localhost") || conn.includes("127.0.0.1") ? false : { rejectUnauthorized: false },
-      max: 15,
-      connectionTimeoutMillis: 4500,
-      idleTimeoutMillis: 20000,
-    });
+  if (globalForStore.__limPgPool) {
+    return globalForStore.__limPgPool;
   }
+  const candidates = collectPostgresCandidates();
+  if (candidates.length === 0) return null;
+
+  const first = candidates[0];
+  globalForStore.__limPgPool = createPoolForUrl(first.url);
+  globalForStore.__limPgPoolUrl = first.url;
+  globalForStore.__limPgEnvKey = first.key;
+  globalForStore.__limPgHost = first.host;
   return globalForStore.__limPgPool;
+}
+
+export async function resolveWorkingPool(forceVerify = false): Promise<{
+  pool: Pool | null;
+  envKey?: string;
+  host?: string;
+  lastError?: string;
+  checkedTargets: CheckedPgTarget[];
+}> {
+  const now = Date.now();
+  if (
+    !forceVerify &&
+    globalForStore.__limPgPool &&
+    globalForStore.__limPgHealthyUntil &&
+    now < globalForStore.__limPgHealthyUntil
+  ) {
+    return {
+      pool: globalForStore.__limPgPool,
+      envKey: globalForStore.__limPgEnvKey,
+      host: globalForStore.__limPgHost,
+      checkedTargets: [],
+    };
+  }
+
+  const candidates = collectPostgresCandidates();
+  if (candidates.length === 0) {
+    return {
+      pool: null,
+      lastError: "DATABASE_URL / POSTGRES_URL not configured",
+      checkedTargets: [],
+    };
+  }
+
+  const checkedTargets: CheckedPgTarget[] = [];
+  let lastError: string | undefined;
+
+  for (const cand of candidates) {
+    const reuseCurrent = globalForStore.__limPgPoolUrl === cand.url && globalForStore.__limPgPool;
+    const testPool = reuseCurrent ? globalForStore.__limPgPool! : createPoolForUrl(cand.url);
+    try {
+      await testPool.query("SELECT 1");
+      if (globalForStore.__limPgPool && globalForStore.__limPgPool !== testPool) {
+        globalForStore.__limPgPool.end().catch(() => {});
+      }
+      if (globalForStore.__limPgPoolUrl !== cand.url) {
+        globalForStore.__limTableReady = false;
+      }
+      globalForStore.__limPgPool = testPool;
+      globalForStore.__limPgPoolUrl = cand.url;
+      globalForStore.__limPgEnvKey = cand.key;
+      globalForStore.__limPgHost = cand.host;
+      globalForStore.__limPgHealthyUntil = Date.now() + 30000;
+      checkedTargets.push({ envKey: cand.key, host: cand.host, ok: true });
+      return {
+        pool: testPool,
+        envKey: cand.key,
+        host: cand.host,
+        checkedTargets,
+      };
+    } catch (err) {
+      const msg = (err as Error).message || "Connection failed";
+      lastError = msg;
+      checkedTargets.push({ envKey: cand.key, host: cand.host, ok: false, error: msg });
+      if (!reuseCurrent) {
+        testPool.end().catch(() => {});
+      } else {
+        globalForStore.__limPgHealthyUntil = 0;
+      }
+    }
+  }
+
+  return {
+    pool: null,
+    envKey: checkedTargets[0]?.envKey,
+    host: checkedTargets[0]?.host,
+    lastError,
+    checkedTargets,
+  };
 }
 
 async function ensurePgTable(pool: Pool): Promise<void> {
@@ -166,8 +306,8 @@ export async function getCloudValue<T>(key: string, fallbackValue: T): Promise<T
     }
   }
 
-  // 2. Try PostgreSQL (Neon / Supabase / Vercel Postgres)
-  const pool = getPool();
+  // 2. Try PostgreSQL (with automatic multi-URL failover)
+  const { pool } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensurePgTable(pool);
@@ -179,6 +319,7 @@ export async function getCloudValue<T>(key: string, fallbackValue: T): Promise<T
         return val;
       }
     } catch (err) {
+      globalForStore.__limPgHealthyUntil = 0;
       console.warn("Postgres read fallback:", (err as Error).message);
     }
   }
@@ -221,8 +362,8 @@ export async function setCloudValue<T>(
     }
   }
 
-  // 2. Try PostgreSQL
-  const pool = getPool();
+  // 2. Try PostgreSQL (with automatic multi-URL failover)
+  const { pool, lastError } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensurePgTable(pool);
@@ -237,6 +378,7 @@ export async function setCloudValue<T>(
       );
       return { persistedToCloud: true, provider: "postgresql" };
     } catch (err) {
+      globalForStore.__limPgHealthyUntil = 0;
       return {
         persistedToCloud: false,
         provider: "local-ephemeral",
@@ -248,7 +390,7 @@ export async function setCloudValue<T>(
   return {
     persistedToCloud: false,
     provider: "local-ephemeral",
-    error: "No active cloud database (DATABASE_URL / KV_REST_API_URL) connected.",
+    error: lastError || "No active cloud database (DATABASE_URL / KV_REST_API_URL) connected.",
   };
 }
 
@@ -256,12 +398,18 @@ export async function checkCloudStatus(): Promise<{
   databaseConnected: boolean;
   databaseProvider: string;
   databaseError?: string;
+  activeEnvKey?: string;
+  activeDbHost?: string;
+  checkedTargets?: CheckedPgTarget[];
   mediaStorageConfigured: boolean;
   mediaProvider: string;
 }> {
   let databaseConnected = false;
   let databaseProvider = "none";
   let databaseError: string | undefined;
+  let activeEnvKey: string | undefined;
+  let activeDbHost: string | undefined;
+  let checkedTargets: CheckedPgTarget[] | undefined;
 
   const kvRest = getKvRestConfig();
   if (kvRest) {
@@ -273,6 +421,8 @@ export async function checkCloudStatus(): Promise<{
       if (res.ok) {
         databaseConnected = true;
         databaseProvider = "vercel-kv";
+        activeEnvKey = "KV_REST_API_URL";
+        activeDbHost = extractSafeHost(kvRest.url);
       }
     } catch (err) {
       databaseError = (err as Error).message;
@@ -280,19 +430,24 @@ export async function checkCloudStatus(): Promise<{
   }
 
   if (!databaseConnected) {
-    const pool = getPool();
-    if (pool) {
+    const resolved = await resolveWorkingPool(true);
+    checkedTargets = resolved.checkedTargets;
+    activeEnvKey = resolved.envKey;
+    activeDbHost = resolved.host;
+    if (resolved.pool) {
       try {
-        await ensurePgTable(pool);
-        await pool.query("SELECT 1");
+        await ensurePgTable(resolved.pool);
         databaseConnected = true;
         databaseProvider = "postgresql";
       } catch (err) {
         databaseError = (err as Error).message;
         databaseProvider = "postgresql-unreachable";
       }
-    } else if (!databaseError) {
-      databaseError = "DATABASE_URL / POSTGRES_URL not configured";
+    } else {
+      databaseProvider = checkedTargets.length > 0 ? "postgresql-unreachable" : "none";
+      if (!databaseError) {
+        databaseError = resolved.lastError || "DATABASE_URL / POSTGRES_URL not configured";
+      }
     }
   }
 
@@ -323,6 +478,9 @@ export async function checkCloudStatus(): Promise<{
     databaseConnected,
     databaseProvider,
     databaseError,
+    activeEnvKey,
+    activeDbHost,
+    checkedTargets,
     mediaStorageConfigured,
     mediaProvider,
   };
