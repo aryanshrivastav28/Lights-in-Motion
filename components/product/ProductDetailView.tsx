@@ -434,6 +434,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     <video
                       key={currentProduct.video}
                       src={currentProduct.video}
+                      poster={uniqueImages[0] || undefined}
                       preload="auto"
                       autoPlay
                       loop

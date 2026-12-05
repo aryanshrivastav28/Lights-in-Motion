@@ -185,6 +185,15 @@ function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): R
   });
 }
 
+function getReelPosterUrl(reel?: ReelItem): string | undefined {
+  if (!reel?.src) return reel?.productImage;
+  const match = reel.src.match(/\/reels\/(instagram-reel-\d+)\.mp4/i);
+  if (match?.[1]) {
+    return `/reels/posters/${match[1]}.jpg`;
+  }
+  return reel.productImage || undefined;
+}
+
 export const ReelsShowcase: React.FC<{
   className?: string;
   initialProducts?: DetailedProduct[];
@@ -209,6 +218,7 @@ export const ReelsShowcase: React.FC<{
   const [sectionInView, setSectionInView] = useState(false);
   const [sectionVisible, setSectionVisible] = useState(false);
   const [visibleCards, setVisibleCards] = useState<number[]>([0, 1]);
+  const [readyCardVideos, setReadyCardVideos] = useState<Record<number, boolean>>({});
 
   useEffect(() => {
     const el = sectionRef.current;
@@ -225,7 +235,7 @@ export const ReelsShowcase: React.FC<{
           setSectionInView(true);
         }
       },
-      { rootMargin: "350px 0px" }
+      { rootMargin: "600px 0px" }
     );
     observer.observe(el);
     return () => observer.disconnect();
@@ -588,6 +598,8 @@ export const ReelsShowcase: React.FC<{
                 sectionInView &&
                 (isVisibleCard ||
                   visibleCards.some((vIdx) => Math.abs(vIdx - index) <= 1));
+              const posterUrl = getReelPosterUrl(reel);
+              const isVideoReady = Boolean(readyCardVideos[index]);
 
               return (
                 <div
@@ -600,29 +612,57 @@ export const ReelsShowcase: React.FC<{
                   onClick={() => openReelModal(index)}
                   className="relative flex-shrink-0 w-[270px] xs:w-[290px] sm:w-[350px] md:w-[380px] lg:w-[410px] h-[480px] sm:h-[620px] md:h-[680px] rounded-2xl sm:rounded-3xl overflow-hidden bg-neutral-900 border border-black/10 shadow-[0_8px_30px_rgba(0,0,0,0.10)] cursor-pointer group hover:border-black/30 transition-transform duration-300 md:hover:-translate-y-2 snap-start"
                 >
+                  {/* Always render colorful crisp poster thumbnail at 0ms so slow mobile never sees black cards */}
+                  {posterUrl && (
+                    <img
+                      src={posterUrl}
+                      alt={reel.title}
+                      loading={index < 3 ? "eager" : "lazy"}
+                      decoding="async"
+                      className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 md:group-hover:scale-105"
+                    />
+                  )}
+
                   {/* Only mount and decode visible + adjacent reel videos so mobile CPUs never choke on 13 decoders */}
-                  {isNearCard ? (
+                  {isNearCard && (
                     <video
                       ref={(el) => {
-                        if (el) cardVideoRefs.current.set(index, el);
-                        else cardVideoRefs.current.delete(index);
+                        if (el) {
+                          el.muted = true;
+                          el.defaultMuted = true;
+                          cardVideoRefs.current.set(index, el);
+                        } else {
+                          cardVideoRefs.current.delete(index);
+                        }
                       }}
                       src={reel.src}
-                      preload={isVisibleCard ? "metadata" : "none"}
+                      poster={posterUrl}
+                      preload={isVisibleCard ? "auto" : "none"}
+                      autoPlay={isVisibleCard && sectionVisible && activeReelIndex === null}
                       muted
                       loop
                       playsInline
-                      className="w-full h-full object-cover transition-transform duration-500 md:group-hover:scale-105"
+                      onLoadedData={(e) => {
+                        setReadyCardVideos((prev) => (prev[index] ? prev : { ...prev, [index]: true }));
+                        if (isVisibleCard && sectionVisible && activeReelIndex === null && e.currentTarget.paused) {
+                          e.currentTarget.muted = true;
+                          e.currentTarget.play().catch(() => {});
+                        }
+                      }}
+                      onPlaying={() =>
+                        setReadyCardVideos((prev) => (prev[index] ? prev : { ...prev, [index]: true }))
+                      }
+                      className={`relative z-[1] w-full h-full object-cover transition-opacity duration-300 md:group-hover:scale-105 ${
+                        isVideoReady ? "opacity-100" : "opacity-0"
+                      }`}
                     />
-                  ) : (
-                    <div className="w-full h-full bg-neutral-900" />
                   )}
 
                   {/* Dark Vignette Overlay */}
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
+                  <div className="absolute inset-0 z-[2] bg-gradient-to-t from-black/80 via-transparent to-black/30 pointer-events-none" />
 
                   {/* Center Circular Play Button Indicator */}
-                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                  <div className="absolute inset-0 z-[3] flex items-center justify-center pointer-events-none">
                     <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-black/65 md:bg-black/50 md:backdrop-blur-md border border-white/40 flex items-center justify-center text-white shadow-xl md:group-hover:scale-115 group-hover:bg-white group-hover:text-black transition-all duration-300">
                       <svg className="w-6 h-6 sm:w-7 sm:h-7 fill-current ml-0.5" viewBox="0 0 24 24">
                         <path d="M8 5v14l11-7z" />
@@ -703,6 +743,7 @@ export const ReelsShowcase: React.FC<{
               ref={modalVideoRef}
               key={activeReel.src}
               src={activeReel.src}
+              poster={getReelPosterUrl(activeReel)}
               preload="auto"
               autoPlay
               muted={isMuted}
