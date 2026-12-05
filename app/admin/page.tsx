@@ -135,6 +135,7 @@ export default function ShopifyAdminDashboard() {
   const [catalogProducts, setCatalogProducts] = useState<DetailedProduct[]>(() =>
     getBaseUniqueProducts()
   );
+  const [catalogLoaded, setCatalogLoaded] = useState(false);
 
   const [isSyncingAllMedia, setIsSyncingAllMedia] = useState(false);
   const [pendingInquiriesCount, setPendingInquiriesCount] = useState<number>(0);
@@ -164,25 +165,28 @@ export default function ShopifyAdminDashboard() {
 
   useEffect(() => {
     let mounted = true;
-    const syncAdmin = async () => {
-      const { products } = await fetchSyncedCatalog();
+    const syncAdmin = async (force = false) => {
+      const { products } = await fetchSyncedCatalog(force);
       if (mounted) {
         setCatalogProducts(products);
+        setCatalogLoaded(true);
       }
     };
 
-    const runInitialCloudPush = async () => {
+    const initCatalog = async () => {
+      // Load authoritative cloud catalog immediately without flashing stale defaults first
+      await syncAdmin(true);
       try {
         const res = await syncLocalCatalogToCloud();
         if (mounted && res.syncedCount > 0) {
           setSaveToast(`Synced ${res.syncedCount} existing product upload(s) to live store!`);
           setTimeout(() => setSaveToast(null), 5000);
+          await syncAdmin(true);
         }
       } catch {}
-      await syncAdmin();
     };
 
-    runInitialCloudPush();
+    initCatalog();
     fetch("/api/sync-status", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -2417,7 +2421,12 @@ export default function ShopifyAdminDashboard() {
 
             <div className="bg-white rounded-xl border border-[#e3e3e3] shadow-2xs overflow-hidden">
               <div className="divide-y divide-[#f1f1f1]">
-                {catalogProducts.map((p) => {
+                {!catalogLoaded ? (
+                  <div className="p-6 text-center text-xs text-[#616161]">
+                    Loading cloud catalog...
+                  </div>
+                ) : (
+                  catalogProducts.map((p) => {
                   const cleanImgs = (p.images || []).filter((img, idx, arr) => arr.indexOf(img) === idx);
                   const primaryMedia = (cleanImgs.length > 0 ? cleanImgs[0] : null) || p.video;
                   const isVideo =
@@ -2482,7 +2491,7 @@ export default function ShopifyAdminDashboard() {
                       </div>
                     </div>
                   );
-                })}
+                }))}
               </div>
             </div>
           </div>

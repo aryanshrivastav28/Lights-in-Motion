@@ -519,7 +519,11 @@ export async function syncLocalCatalogToCloud(): Promise<{
       updatedAt: Date.now(),
     };
     if (finalImages !== undefined) updates.images = finalImages;
-    if (resolvedVideo !== undefined) updates.video = resolvedVideo;
+    if (resolvedVideo !== undefined) {
+      updates.video = resolvedVideo;
+    } else if (changedVideo) {
+      updates.video = "";
+    }
 
     try {
       const postRes = await fetch("/api/products", {
