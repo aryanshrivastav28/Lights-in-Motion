@@ -28,11 +28,13 @@ import {
 interface ProductDetailViewProps {
   product: DetailedProduct;
   initialReviews?: ReviewItem[];
+  initialRelatedProducts?: DetailedProduct[];
 }
 
 export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   product,
   initialReviews = [],
+  initialRelatedProducts,
 }) => {
   const router = useRouter();
   const { t, formatPrice } = useLocalization();
@@ -52,9 +54,11 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
 
   // Dynamic Related products state (synced across all surfaces)
   const [relatedProducts, setRelatedProducts] = useState<DetailedProduct[]>(() =>
-    getBaseUniqueProducts()
-      .filter((p) => p.id !== resolveClientCanonicalId(product.id))
-      .slice(0, 4)
+    initialRelatedProducts && initialRelatedProducts.length > 0
+      ? initialRelatedProducts
+      : getBaseUniqueProducts()
+          .filter((p) => p.id !== resolveClientCanonicalId(product.id))
+          .slice(0, 4)
   );
 
   // Memoized deduplicated images for current product
@@ -87,16 +91,19 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       );
     };
 
-    const timer = setTimeout(() => {
-      syncAll();
-    }, 800);
+    const timer =
+      initialRelatedProducts && initialRelatedProducts.length > 0
+        ? null
+        : setTimeout(() => {
+            syncAll();
+          }, 800);
     const unsubscribe = subscribeCatalogUpdates(() => {
       syncAll();
     });
 
     return () => {
       mounted = false;
-      clearTimeout(timer);
+      if (timer) clearTimeout(timer);
       unsubscribe();
     };
   }, [product.id, product.slug]);
@@ -1344,6 +1351,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                   <Link
                     key={rel.id}
                     href={`/products/${rel.slug}`}
+                    prefetch={true}
                     className="bg-white/85 rounded-2xl p-4 border border-black/10 shadow-[0_4px_24px_rgba(0,0,0,0.06)] hover:border-black/30 hover:shadow-[0_12px_36px_rgba(0,0,0,0.12)] transition-all duration-300 group flex flex-col justify-between"
                   >
                     <div className="relative w-full aspect-[4/3] rounded-xl overflow-hidden bg-neutral-100 mb-3 border border-black/5">

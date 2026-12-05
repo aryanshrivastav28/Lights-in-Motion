@@ -343,7 +343,7 @@ function writeLocalFallbackFile(key: string, value: unknown): void {
 export async function getCloudValue<T>(key: string, fallbackValue: T): Promise<T> {
   const now = Date.now();
   const cachedTs = globalForStore.__limMemoryKvTs?.[key] || 0;
-  if (globalForStore.__limMemoryKv?.[key] !== undefined && now - cachedTs < 5000) {
+  if (globalForStore.__limMemoryKv?.[key] !== undefined && now - cachedTs < 30000) {
     return globalForStore.__limMemoryKv[key] as T;
   }
 

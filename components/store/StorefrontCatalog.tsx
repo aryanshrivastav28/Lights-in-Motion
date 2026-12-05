@@ -179,6 +179,7 @@ export const StorefrontCatalog: React.FC<{
                 {/* Product Image Stage */}
                 <Link
                   href={`/products/${product.slug}`}
+                  prefetch={true}
                   className="relative w-full aspect-square sm:aspect-[3/4] my-2 sm:my-3.5 overflow-hidden rounded-lg sm:rounded-xl bg-[#ECEAE4] border border-black/5 shadow-inner block"
                 >
                   {(() => {

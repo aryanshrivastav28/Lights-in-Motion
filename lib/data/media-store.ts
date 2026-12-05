@@ -15,10 +15,14 @@ export const DEFAULT_MEDIA_CHUNK_SIZE = 1536 * 1024; // 1.5 MB per chunk (well b
 const globalForMedia = globalThis as unknown as {
   __limMediaTablesReady?: boolean;
   __limMemoryMedia?: Map<string, { meta: MediaMeta; chunks: Map<number, Buffer> }>;
+  __limKnownMediaIds?: Map<string, number>;
 };
 
 if (!globalForMedia.__limMemoryMedia) {
   globalForMedia.__limMemoryMedia = new Map();
+}
+if (!globalForMedia.__limKnownMediaIds) {
+  globalForMedia.__limKnownMediaIds = new Map();
 }
 
 async function ensureMediaTables(pool: Pool): Promise<void> {
@@ -177,9 +181,11 @@ export async function getExistingMediaIds(mediaIds: string[]): Promise<Set<strin
   const uniqueIds = Array.from(new Set(mediaIds.filter(Boolean)));
   if (uniqueIds.length === 0) return existing;
 
+  const now = Date.now();
   const missingFromMem: string[] = [];
   for (const id of uniqueIds) {
-    if (globalForMedia.__limMemoryMedia!.get(id)?.meta) {
+    const knownTs = globalForMedia.__limKnownMediaIds?.get(id) || 0;
+    if (globalForMedia.__limMemoryMedia!.get(id)?.meta || now - knownTs < 60_000) {
       existing.add(id);
     } else {
       missingFromMem.push(id);
@@ -197,7 +203,10 @@ export async function getExistingMediaIds(mediaIds: string[]): Promise<Set<strin
         [missingFromMem]
       );
       for (const row of res.rows) {
-        if (row.id) existing.add(row.id);
+        if (row.id) {
+          existing.add(row.id);
+          globalForMedia.__limKnownMediaIds?.set(row.id, now);
+        }
       }
     } catch (err) {
       console.warn("Postgres getExistingMediaIds warning:", (err as Error).message);
