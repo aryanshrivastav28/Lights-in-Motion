@@ -159,7 +159,7 @@ export async function getMediaChunk(mediaId: string, chunkIndex: number): Promis
         const buf = Buffer.isBuffer(res.rows[0].data)
           ? res.rows[0].data
           : Buffer.from(res.rows[0].data);
-        if (cached && buf.length <= 2 * 1024 * 1024 && cached.chunks.size < 4) {
+        if (cached && buf.length <= 2 * 1024 * 1024 && cached.chunks.size < 20) {
           cached.chunks.set(chunkIndex, buf);
         }
         return buf;

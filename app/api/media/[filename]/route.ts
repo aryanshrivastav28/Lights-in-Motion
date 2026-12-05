@@ -82,8 +82,8 @@ export async function GET(
       if (match) {
         const start = Math.max(0, Number(match[1]));
         const requestedEnd = match[2] ? Number(match[2]) : totalSize - 1;
-        // Clamp range slice to max ~2MB so serverless responses stay well below 4.5MB limit
-        const maxWindow = 2 * 1024 * 1024 - 1;
+        // Clamp range slice to ~3.8MB so multi-chunk reads fetch faster while staying below Vercel 4.5MB limit
+        const maxWindow = Math.floor(3.8 * 1024 * 1024) - 1;
         const end = Math.min(totalSize - 1, requestedEnd, start + maxWindow);
 
         if (start >= totalSize || start > end) {
@@ -95,10 +95,19 @@ export async function GET(
 
         const startChunk = Math.floor(start / chunkSize);
         const endChunk = Math.floor(end / chunkSize);
-        const parts: Buffer[] = [];
-
+        const chunkIndices: number[] = [];
         for (let idx = startChunk; idx <= endChunk; idx++) {
-          const chunkBuf = await getMediaChunk(mediaId, idx);
+          chunkIndices.push(idx);
+        }
+
+        const fetchedChunks = await Promise.all(
+          chunkIndices.map((idx) => getMediaChunk(mediaId, idx))
+        );
+
+        const parts: Buffer[] = [];
+        for (let i = 0; i < chunkIndices.length; i++) {
+          const idx = chunkIndices[i];
+          const chunkBuf = fetchedChunks[i];
           if (!chunkBuf) {
             return new NextResponse("Missing media chunk", { status: 404 });
           }

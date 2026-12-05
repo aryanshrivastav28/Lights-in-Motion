@@ -32,8 +32,100 @@ function getVercelBlobToken() {
   return entry ? entry[1] : null;
 }
 
+function deriveSupabaseUrl(): string | null {
+  const explicit =
+    process.env.SUPABASE_URL ||
+    process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (explicit && !explicit.includes("placeholder") && explicit.startsWith("https://")) {
+    return explicit.replace(/\/$/, "");
+  }
+  const dbUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || "";
+  const match = dbUrl.match(/postgres\.([a-z0-9]{15,30})[:@]/i);
+  if (match?.[1] && match[1] !== "gkliawcdemqnzxvzreiz") {
+    return `https://${match[1]}.supabase.co`;
+  }
+  return null;
+}
+
+function getSupabaseStorageConfig() {
+  const supabaseUrl = deriveSupabaseUrl();
+  const serviceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+  if (
+    supabaseUrl &&
+    serviceKey &&
+    serviceKey.trim().length > 20 &&
+    !serviceKey.includes("placeholder")
+  ) {
+    return {
+      supabaseUrl,
+      serviceKey: serviceKey.trim(),
+      bucket: process.env.SUPABASE_STORAGE_BUCKET || "lim-media",
+    };
+  }
+  return null;
+}
+
+let supabaseBucketReady = false;
+
+async function ensureSupabaseBucket(supabaseUrl: string, serviceKey: string, bucket: string) {
+  if (supabaseBucketReady) return;
+  try {
+    await fetch(`${supabaseUrl}/storage/v1/bucket`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ id: bucket, name: bucket, public: true }),
+    });
+    supabaseBucketReady = true;
+  } catch {
+    // non-fatal, signed upload will confirm bucket
+  }
+}
+
 // GET /api/upload -> Returns direct client-to-CDN upload target so large videos bypass Vercel 4.5MB limit
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const supabase = getSupabaseStorageConfig();
+  if (supabase) {
+    const { searchParams } = new URL(request.url);
+    const rawName = (searchParams.get("filename") || "upload.mp4").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const objectPath = `uploads/${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${rawName}`;
+    await ensureSupabaseBucket(supabase.supabaseUrl, supabase.serviceKey, supabase.bucket);
+
+    try {
+      const signRes = await fetch(
+        `${supabase.supabaseUrl}/storage/v1/object/upload/sign/${supabase.bucket}/${objectPath}`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${supabase.serviceKey}`,
+            apikey: supabase.serviceKey,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({}),
+        }
+      );
+      const signJson = await signRes.json().catch(() => null);
+      if (signRes.ok && (signJson?.url || signJson?.signedURL)) {
+        const signedRel = signJson.url || signJson.signedURL;
+        const uploadUrl = signedRel.startsWith("http")
+          ? signedRel
+          : `${supabase.supabaseUrl}/storage/v1${signedRel.startsWith("/") ? "" : "/"}${signedRel}`;
+        const publicUrl = `${supabase.supabaseUrl}/storage/v1/object/public/${supabase.bucket}/${objectPath}`;
+        return NextResponse.json({
+          success: true,
+          provider: "supabase-storage",
+          uploadUrl,
+          publicUrl,
+        });
+      }
+    } catch {
+      // fall through cleanly to other providers
+    }
+  }
+
   const cloudinary = getCloudinaryConfig();
   if (cloudinary) {
     const timestamp = Math.round(Date.now() / 1000);

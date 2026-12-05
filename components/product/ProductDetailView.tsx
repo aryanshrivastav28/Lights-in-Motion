@@ -18,8 +18,11 @@ import { cn } from "@/lib/utils/cn";
 import {
   fetchSyncedCatalog,
   getBaseUniqueProducts,
+  isImageFile,
+  isVideoFile,
   resolveClientCanonicalId,
   subscribeCatalogUpdates,
+  uploadProductMediaFile,
 } from "@/lib/utils/catalog-sync";
 
 interface ProductDetailViewProps {
@@ -158,6 +161,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [formError, setFormError] = useState<string>("");
   const [formMedia, setFormMedia] = useState<ReviewMedia[]>([]);
   const [isUploadingMedia, setIsUploadingMedia] = useState<boolean>(false);
+  const [mediaUploadProgress, setMediaUploadProgress] = useState<number | null>(null);
 
   // Lightbox Modal for enlarged customer photos/videos
   const [activeMediaModal, setActiveMediaModal] = useState<{
@@ -202,45 +206,51 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       .catch(() => {});
   }, [product.id]);
 
-  // Handle Photo & Video Uploads
-  const handleMediaUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  // Handle Photo & Video Uploads (auto-compressed & uploaded straight to cloud media)
+  const handleMediaUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
     if (!files || files.length === 0) return;
 
     setIsUploadingMedia(true);
+    setMediaUploadProgress(0);
+    setFormError("");
     const fileList = Array.from(files);
 
-    fileList.forEach((file) => {
-      if (file.size > 25 * 1024 * 1024) {
-        alert(`File ${file.name} is larger than 25MB limit.`);
-        return;
-      }
-
-      const isVideo = file.type.startsWith("video");
-      const isImage = file.type.startsWith("image");
-
-      if (!isVideo && !isImage) {
-        alert(`Unsupported file type: ${file.name}. Please upload photos or videos.`);
-        return;
-      }
-
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        if (event.target?.result) {
-          const item: ReviewMedia = {
-            id: `media-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
-            type: isVideo ? "video" : "image",
-            url: event.target.result as string,
-            name: file.name,
-          };
-          setFormMedia((prev) => [...prev, item]);
+    try {
+      for (const file of fileList) {
+        if (file.size > 100 * 1024 * 1024) {
+          setFormError(`File ${file.name} is larger than the 100MB upload limit.`);
+          continue;
         }
-      };
-      reader.readAsDataURL(file);
-    });
 
-    setIsUploadingMedia(false);
-    e.target.value = "";
+        const isVideo = isVideoFile(file);
+        const isImage = isImageFile(file);
+
+        if (!isVideo && !isImage) {
+          setFormError(`Unsupported file type: ${file.name}. Please upload photos or videos.`);
+          continue;
+        }
+
+        const result = await uploadProductMediaFile(file, {
+          allowInlineFallback: false,
+          onProgress: (pct) => setMediaUploadProgress(pct),
+        });
+
+        const item: ReviewMedia = {
+          id: `media-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          type: result.isVideo ? "video" : "image",
+          url: result.url,
+          name: file.name,
+        };
+        setFormMedia((prev) => [...prev, item]);
+      }
+    } catch (err) {
+      setFormError((err as Error).message || "Media upload failed. Please try a smaller file.");
+    } finally {
+      setIsUploadingMedia(false);
+      setMediaUploadProgress(null);
+      e.target.value = "";
+    }
   };
 
   const handleRemoveMedia = (mediaId: string) => {
@@ -1074,10 +1084,14 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     >
                       <div className="flex items-center gap-2 text-neutral-700 font-bold text-xs">
                         <span className="text-base group-hover:scale-110 transition-transform">📷</span>
-                        <span>Click to upload photos or videos of your setup</span>
+                        <span>
+                          {isUploadingMedia
+                            ? `Optimizing & uploading to cloud${mediaUploadProgress !== null ? ` (${mediaUploadProgress}%)` : "..."}`
+                            : "Click to upload photos or videos of your setup"}
+                        </span>
                       </div>
                       <span className="text-[11px] text-neutral-500 mt-0.5">
-                        Supports PNG, JPG, MP4, MOV, WEBM (up to 25MB each)
+                        Supports PNG, JPG, MP4, MOV, WEBM (auto-compressed for fast streaming)
                       </span>
                     </label>
 
@@ -1155,10 +1169,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     </button>
                     <button
                       type="submit"
-                      disabled={isSubmittingReview}
+                      disabled={isSubmittingReview || isUploadingMedia}
                       className="bg-black hover:bg-neutral-800 text-white font-bold text-xs sm:text-sm py-2.5 px-6 rounded-full shadow-md transition-transform active:scale-95 cursor-pointer disabled:opacity-50"
                     >
-                      {isSubmittingReview ? "Submitting..." : "Submit Review"}
+                      {isUploadingMedia ? "Uploading Media..." : isSubmittingReview ? "Submitting..." : "Submit Review"}
                     </button>
                   </div>
                 </div>
@@ -1400,6 +1414,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             </button>
             {activeMediaModal.type === "video" ? (
               <video
+                key={activeMediaModal.url}
                 src={activeMediaModal.url}
                 preload="auto"
                 controls

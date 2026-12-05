@@ -528,14 +528,22 @@ export async function checkCloudStatus(): Promise<{
   );
   const hasBlob = Boolean(blobTokenEntry);
 
-  const mediaStorageConfigured = hasCloudinary || hasBlob || databaseConnected;
-  const mediaProvider = hasBlob
-    ? "vercel-blob"
-    : hasCloudinary
-      ? "cloudinary"
-      : databaseConnected
-        ? "postgresql-stream"
-        : "inline-data";
+  const hasSupabaseStorage = Boolean(
+    process.env.SUPABASE_SERVICE_ROLE_KEY &&
+      process.env.SUPABASE_SERVICE_ROLE_KEY.trim().length > 20 &&
+      !process.env.SUPABASE_SERVICE_ROLE_KEY.includes("placeholder")
+  );
+
+  const mediaStorageConfigured = hasSupabaseStorage || hasCloudinary || hasBlob || databaseConnected;
+  const mediaProvider = hasSupabaseStorage
+    ? "supabase-storage"
+    : hasBlob
+      ? "vercel-blob"
+      : hasCloudinary
+        ? "cloudinary"
+        : databaseConnected
+          ? "postgresql-stream"
+          : "inline-data";
 
   return {
     databaseConnected,

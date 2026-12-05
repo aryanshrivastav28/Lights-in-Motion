@@ -712,6 +712,137 @@ export function compressImageToDataUrl(
   });
 }
 
+async function optimizeLargeVideoForWeb(
+  file: File,
+  onProgress?: (pct: number) => void
+): Promise<File> {
+  if (typeof window === "undefined" || file.size <= 10 * 1024 * 1024) {
+    return file;
+  }
+  if (typeof MediaRecorder === "undefined" || !("captureStream" in HTMLVideoElement.prototype)) {
+    return file;
+  }
+
+  const mimeCandidates = [
+    "video/mp4;codecs=avc1.42E01E,mp4a.40.2",
+    "video/mp4",
+    "video/webm;codecs=vp8,opus",
+    "video/webm",
+  ];
+  const chosenMime = mimeCandidates.find((m) => MediaRecorder.isTypeSupported(m));
+  if (!chosenMime) return file;
+
+  return new Promise((resolve) => {
+    const objectUrl = URL.createObjectURL(file);
+    const video = document.createElement("video");
+    let finished = false;
+    const cleanup = (outFile: File) => {
+      if (finished) return;
+      finished = true;
+      URL.revokeObjectURL(objectUrl);
+      resolve(outFile);
+    };
+
+    const hardTimeout = setTimeout(() => cleanup(file), 45_000);
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    video.src = objectUrl;
+
+    video.onerror = () => {
+      clearTimeout(hardTimeout);
+      cleanup(file);
+    };
+
+    video.onloadedmetadata = () => {
+      const duration = video.duration;
+      // Only optimize short-to-medium clips (<= 45s) in real time so UX stays fast
+      if (!duration || !Number.isFinite(duration) || duration > 45) {
+        clearTimeout(hardTimeout);
+        cleanup(file);
+        return;
+      }
+
+      try {
+        const scale = Math.min(1, 1280 / Math.max(video.videoWidth || 1280, video.videoHeight || 720));
+        const targetW = Math.max(2, Math.round(((video.videoWidth || 1280) * scale) / 2) * 2);
+        const targetH = Math.max(2, Math.round(((video.videoHeight || 720) * scale) / 2) * 2);
+
+        const canvas = document.createElement("canvas");
+        canvas.width = targetW;
+        canvas.height = targetH;
+        const ctx = canvas.getContext("2d");
+        if (!ctx || typeof canvas.captureStream !== "function") {
+          clearTimeout(hardTimeout);
+          cleanup(file);
+          return;
+        }
+
+        const videoStream = canvas.captureStream(30);
+        const sourceStream = (video as HTMLVideoElement & { captureStream?: () => MediaStream }).captureStream?.();
+        const combinedStream = new MediaStream([
+          ...videoStream.getVideoTracks(),
+          ...(sourceStream ? sourceStream.getAudioTracks() : []),
+        ]);
+
+        const recorder = new MediaRecorder(combinedStream, {
+          mimeType: chosenMime,
+          videoBitsPerSecond: 1_500_000,
+          audioBitsPerSecond: 96_000,
+        });
+
+        const chunks: BlobPart[] = [];
+        recorder.ondataavailable = (ev) => {
+          if (ev.data && ev.data.size > 0) chunks.push(ev.data);
+        };
+        recorder.onerror = () => {
+          clearTimeout(hardTimeout);
+          cleanup(file);
+        };
+        recorder.onstop = () => {
+          clearTimeout(hardTimeout);
+          const baseMime = chosenMime.split(";")[0];
+          const blob = new Blob(chunks, { type: baseMime });
+          if (blob.size > 50_000 && blob.size < file.size * 0.75) {
+            const ext = baseMime.includes("mp4") ? "mp4" : "webm";
+            const optName = file.name.replace(/\.[^.]+$/, `.${ext}`);
+            cleanup(new File([blob], optName, { type: baseMime }));
+          } else {
+            cleanup(file);
+          }
+        };
+
+        let rafId = 0;
+        const draw = () => {
+          if (finished || video.paused || video.ended) return;
+          ctx.drawImage(video, 0, 0, targetW, targetH);
+          if (duration > 0) {
+            onProgress?.(Math.min(35, Math.round((video.currentTime / duration) * 35)));
+          }
+          rafId = requestAnimationFrame(draw);
+        };
+
+        video.onended = () => {
+          cancelAnimationFrame(rafId);
+          if (recorder.state !== "inactive") recorder.stop();
+        };
+
+        recorder.start(250);
+        video.play().then(() => {
+          rafId = requestAnimationFrame(draw);
+        }).catch(() => {
+          clearTimeout(hardTimeout);
+          if (recorder.state !== "inactive") recorder.stop();
+          cleanup(file);
+        });
+      } catch {
+        clearTimeout(hardTimeout);
+        cleanup(file);
+      }
+    };
+  });
+}
+
 export async function uploadProductMediaFile(
   file: File,
   options?: {
@@ -727,14 +858,36 @@ export async function uploadProductMediaFile(
   const isVideo = isVideoFile(file);
   const allowInlineFallback = options?.allowInlineFallback !== false;
 
-  // 1. Check external CDN (Cloudinary / Vercel Blob) if configured
+  const uploadReadyFile = isVideo
+    ? await optimizeLargeVideoForWeb(file, options?.onProgress)
+    : file;
+
+  // 1. Check external CDN (Supabase Storage / Cloudinary / Vercel Blob) if configured
   try {
-    const infoRes = await fetch("/api/upload", { cache: "no-store" });
+    const infoRes = await fetch(
+      `/api/upload?filename=${encodeURIComponent(uploadReadyFile.name)}&contentType=${encodeURIComponent(uploadReadyFile.type || "application/octet-stream")}`,
+      { cache: "no-store" }
+    );
     const info = await infoRes.json();
+
+    if (info?.provider === "supabase-storage" && info.uploadUrl && info.publicUrl) {
+      const putRes = await fetch(info.uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": uploadReadyFile.type || (isVideo ? "video/mp4" : "image/webp"),
+          "x-upsert": "true",
+        },
+        body: uploadReadyFile,
+      });
+      if (putRes.ok) {
+        options?.onProgress?.(100);
+        return { url: info.publicUrl, isVideo, uploadedToCloudCdn: true };
+      }
+    }
 
     if (info?.provider === "cloudinary" && info.cloudName && info.signature) {
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", uploadReadyFile);
       form.append("api_key", info.apiKey);
       form.append("timestamp", String(info.timestamp));
       form.append("folder", info.folder);
@@ -751,9 +904,9 @@ export async function uploadProductMediaFile(
       }
     }
 
-    if (info?.provider === "vercel-blob" && file.size <= 4.2 * 1024 * 1024) {
+    if (info?.provider === "vercel-blob" && uploadReadyFile.size <= 4.2 * 1024 * 1024) {
       const form = new FormData();
-      form.append("file", file);
+      form.append("file", uploadReadyFile);
       const upRes = await fetch("/api/upload", { method: "POST", body: form });
       const upJson = await upRes.json();
       if (upRes.ok && upJson?.url) {
@@ -762,17 +915,17 @@ export async function uploadProductMediaFile(
       }
     }
   } catch {
-    // Continue to Neon PostgreSQL chunked media upload
+    // Continue to PostgreSQL chunked media upload
   }
 
-  // 2. Upload compressed image OR chunked video directly into Neon PostgreSQL (/api/media)
+  // 2. Upload compressed image OR chunked video directly into PostgreSQL (/api/media)
   if (!isVideo) {
-    const { dataUrl, blob } = await compressImageToDataUrl(file);
+    const { dataUrl, blob } = await compressImageToDataUrl(uploadReadyFile);
     try {
-      const targetBlob = blob || file;
+      const targetBlob = blob || uploadReadyFile;
       const uploaded = await uploadBlobToMediaApi(
         targetBlob,
-        file.name.replace(/\.[^.]+$/, ".webp"),
+        uploadReadyFile.name.replace(/\.[^.]+$/, ".webp"),
         targetBlob.type || "image/webp",
         options?.onProgress
       );
@@ -790,12 +943,12 @@ export async function uploadProductMediaFile(
     return { url: dataUrl, isVideo: false, uploadedToCloudCdn: false };
   }
 
-  // Video upload via 1.5MB chunks into Neon Postgres
-  const videoMime = inferVideoMimeType(file);
+  // Video upload via 1.5MB chunks into Postgres
+  const videoMime = inferVideoMimeType(uploadReadyFile);
   try {
     const uploaded = await uploadBlobToMediaApi(
-      file,
-      file.name || "review-video.mp4",
+      uploadReadyFile,
+      uploadReadyFile.name || "review-video.mp4",
       videoMime,
       options?.onProgress
     );
@@ -812,12 +965,12 @@ export async function uploadProductMediaFile(
     }
   }
 
-  // Final local IndexedDB fallback if offline/DB unavailable
+  // Final local fallback if offline/DB unavailable
   const dataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onerror = () => reject(new Error("Failed to read video file"));
     reader.onload = () => resolve(reader.result as string);
-    reader.readAsDataURL(file);
+    reader.readAsDataURL(uploadReadyFile);
   });
 
   return {
