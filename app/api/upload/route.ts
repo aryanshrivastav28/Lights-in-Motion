@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
+import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+export const maxDuration = 60;
 
 function getCloudinaryConfig() {
   const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
@@ -158,16 +160,51 @@ export async function GET(request: NextRequest) {
   });
 }
 
-// POST /api/upload -> Server upload to Vercel Blob or Cloudinary for files up to 4MB
+// POST /api/upload -> Vercel Blob direct client-upload token exchange OR server upload (<= 4MB)
 export async function POST(request: NextRequest) {
   try {
+    const contentType = request.headers.get("content-type") || "";
+    const blobToken = getVercelBlobToken();
+
+    // Direct browser-to-Vercel-Blob client uploads (handles large videos > 4.5MB up to 500MB)
+    if (contentType.includes("application/json")) {
+      if (!blobToken) {
+        return NextResponse.json(
+          { error: "BLOB_READ_WRITE_TOKEN is not configured." },
+          { status: 400 }
+        );
+      }
+      const body = (await request.json()) as HandleUploadBody;
+      const jsonResponse = await handleUpload({
+        body,
+        request,
+        token: blobToken,
+        onBeforeGenerateToken: async () => ({
+          allowedContentTypes: [
+            "image/jpeg",
+            "image/png",
+            "image/webp",
+            "image/gif",
+            "image/avif",
+            "video/mp4",
+            "video/quicktime",
+            "video/webm",
+            "video/x-matroska",
+          ],
+          addRandomSuffix: true,
+          maximumSizeInBytes: 500 * 1024 * 1024,
+        }),
+        onUploadCompleted: async () => {},
+      });
+      return NextResponse.json(jsonResponse);
+    }
+
     const formData = await request.formData();
     const file = formData.get("file") as File | null;
     if (!file) {
       return NextResponse.json({ success: false, error: "No file provided" }, { status: 400 });
     }
 
-    const blobToken = getVercelBlobToken();
     if (blobToken) {
       const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
       const targetPath = `products/${Date.now()}-${safeName}`;

@@ -9,6 +9,9 @@ export const metadata = {
   title: "Light in Motion | Immersive Ambient Lighting for Gaming & Cinema",
   description:
     "A cinema experience at home. Premium ambient RGB lighting engineered for gaming setups, PC monitors, TVs, and home theaters with real-time zero-latency sync.",
+  alternates: {
+    canonical: "https://lightinmotionofficial.com",
+  },
 };
 
 export default async function HomePage() {

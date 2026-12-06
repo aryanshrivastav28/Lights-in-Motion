@@ -5,7 +5,7 @@ import Image from "next/image";
 import { DetailedProduct } from "@/lib/data/product-catalog";
 import { StoreOrder } from "@/lib/data/orders-store";
 import { saveMediaToDB, getMediaFromDB } from "@/lib/utils/media-db";
-import { uploadProductMediaFile } from "@/lib/utils/catalog-sync";
+import { isImageFile, isVideoFile, uploadProductMediaFile } from "@/lib/utils/catalog-sync";
 
 interface ProductEditorModalProps {
   product: DetailedProduct;
@@ -46,6 +46,7 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
   const [videoUrlInput, setVideoUrlInput] = useState("");
   const [imageUrlInput, setImageUrlInput] = useState("");
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number>(0);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -99,11 +100,12 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
     if (!files || files.length === 0) return;
 
     setIsUploadingMedia(true);
+    setUploadProgress(0);
     setUploadNotice(null);
 
     for (const file of Array.from(files)) {
-      const isImg = file.type.startsWith("image/");
-      const isVid = file.type.startsWith("video/");
+      const isImg = isImageFile(file);
+      const isVid = isVideoFile(file);
 
       if (!isImg && !isVid) {
         alert("Please select valid image or video files.");
@@ -111,7 +113,9 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
       }
 
       try {
-        const result = await uploadProductMediaFile(file);
+        const result = await uploadProductMediaFile(file, {
+          onProgress: (pct) => setUploadProgress(pct),
+        });
         if (result.isVideo) {
           setVideo(result.url);
           setImages((prev) =>
@@ -119,10 +123,10 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
           );
           if (result.needsCdnForMobile) {
             setUploadNotice(
-              "Video > 3MB saved locally in this browser. Connect Vercel Blob / Cloudinary or paste a video link so mobile browsers stream large videos."
+              "Cloud video upload could not complete (offline/DB unavailable), so the video stayed local in this browser. Check your connection/database or connect Vercel Blob / Cloudinary in Vercel Environment Variables."
             );
           } else if (result.uploadedToCloudCdn) {
-            setUploadNotice("Video uploaded to Cloud CDN — ready for all devices & mobile!");
+            setUploadNotice("Video uploaded to Cloud Storage — ready for all devices & mobile!");
           }
         } else {
           setImages((prev) => {
@@ -410,7 +414,11 @@ export const ProductEditorModal: React.FC<ProductEditorModalProps> = ({
                       htmlFor="product-media-file-input"
                       className="text-xs text-[#005bd3] hover:underline font-semibold cursor-pointer"
                     >
-                      {isUploadingMedia ? "Uploading..." : "+ Add photo / video"}
+                      {isUploadingMedia
+                        ? uploadProgress > 0
+                          ? `Uploading... ${uploadProgress}%`
+                          : "Uploading..."
+                        : "+ Add photo / video"}
                     </label>
                   </div>
                 </div>

@@ -7,6 +7,7 @@ import {
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+export const maxDuration = 60;
 
 function inferExtension(filename: string, mimeType: string): string {
   const extMatch = filename.match(/\.([a-zA-Z0-9]+)$/);

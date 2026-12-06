@@ -10,7 +10,7 @@ export interface MediaMeta {
   chunkSize: number;
 }
 
-export const DEFAULT_MEDIA_CHUNK_SIZE = 1536 * 1024; // 1.5 MB per chunk (well below Vercel 4.5MB limit)
+export const DEFAULT_MEDIA_CHUNK_SIZE = 768 * 1024; // 750 KB per chunk for fast, reliable Postgres writes
 
 const globalForMedia = globalThis as unknown as {
   __limMediaTablesReady?: boolean;

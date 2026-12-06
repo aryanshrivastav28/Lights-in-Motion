@@ -17,7 +17,7 @@ const ALIAS_MAP: Record<string, string> = {
   "hdmi-sync-box": "sync-box",
 };
 
-const MEDIA_CHUNK_SIZE = 1536 * 1024; // 1.5 MB
+const MEDIA_CHUNK_SIZE = 768 * 1024; // 750 KB per chunk for reliable Postgres storage
 
 export function resolveClientCanonicalId(idOrSlug: string): string {
   const lower = (idOrSlug || "").toLowerCase();
@@ -142,9 +142,18 @@ export async function uploadBlobToMediaApi(
         fd.append("chunk", slice, `${filename}.part${idx}`);
 
         const chunkRes = await fetch("/api/media", { method: "POST", body: fd });
-        const chunkData = await chunkRes.json();
+        const rawText = await chunkRes.text();
+        let chunkData: { success?: boolean; persistedToCloud?: boolean; error?: string } | null = null;
+        try {
+          chunkData = rawText ? JSON.parse(rawText) : null;
+        } catch {
+          chunkData = null;
+        }
         if (!chunkRes.ok || !chunkData?.success) {
-          throw new Error(chunkData?.error || `Failed uploading chunk ${idx + 1}/${chunkCount}`);
+          throw new Error(
+            chunkData?.error ||
+              `Chunk ${idx + 1}/${chunkCount} failed (HTTP ${chunkRes.status})`
+          );
         }
         persisted = persisted && Boolean(chunkData.persistedToCloud);
         uploadedChunk = true;
@@ -905,14 +914,23 @@ export async function uploadProductMediaFile(
       }
     }
 
-    if (info?.provider === "vercel-blob" && uploadReadyFile.size <= 4.2 * 1024 * 1024) {
-      const form = new FormData();
-      form.append("file", uploadReadyFile);
-      const upRes = await fetch("/api/upload", { method: "POST", body: form });
-      const upJson = await upRes.json();
-      if (upRes.ok && upJson?.url) {
+    if (info?.provider === "vercel-blob") {
+      const { upload: uploadToVercelBlob } = await import("@vercel/blob/client");
+      const safeName = (uploadReadyFile.name || (isVideo ? "video.mp4" : "image.webp")).replace(
+        /[^a-zA-Z0-9._-]/g,
+        "_"
+      );
+      const blob = await uploadToVercelBlob(`products/${safeName}`, uploadReadyFile, {
+        access: "public",
+        handleUploadUrl: "/api/upload",
+        multipart: uploadReadyFile.size > 4 * 1024 * 1024,
+        onUploadProgress: (ev) => {
+          options?.onProgress?.(Math.min(100, Math.round(ev.percentage)));
+        },
+      });
+      if (blob?.url) {
         options?.onProgress?.(100);
-        return { url: upJson.url, isVideo, uploadedToCloudCdn: true };
+        return { url: blob.url, isVideo, uploadedToCloudCdn: true };
       }
     }
   } catch {
