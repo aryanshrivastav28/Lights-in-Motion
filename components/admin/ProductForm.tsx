@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createProduct, updateProduct } from "@/lib/actions/product-actions";
 import { formatINR } from "@/lib/utils/formatters";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 
 interface MediaItem {
   url: string;
@@ -162,7 +163,7 @@ export function ProductForm({ initialData }: ProductFormProps) {
         }
       }
 
-      router.push("/admin/products");
+      router.push(`${ADMIN_BASE_PATH}/products`);
       router.refresh();
     } catch (err: any) {
       setErrorMessage(err?.message || "An unexpected error occurred.");

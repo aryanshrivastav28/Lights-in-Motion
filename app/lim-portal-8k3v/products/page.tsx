@@ -3,6 +3,7 @@ import Link from "next/link";
 import { getProducts, deleteProduct } from "@/lib/actions/product-actions";
 import { formatINR } from "@/lib/utils/formatters";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@/components/ui/Icons";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,7 @@ export default async function AdminProductsPage() {
         <div className="space-y-1">
           <div className="flex items-center gap-2">
             <Link
-              href="/admin"
+              href={ADMIN_BASE_PATH}
               className="text-xs font-mono text-neutral-400 hover:text-white inline-flex items-center gap-1 transition-colors"
             >
               <ArrowLeftIcon size={12} />
@@ -34,7 +35,7 @@ export default async function AdminProductsPage() {
 
         <div className="flex items-center gap-3">
           <Link
-            href="/admin/products/new"
+            href={`${ADMIN_BASE_PATH}/products/new`}
             className="inline-flex items-center px-4 py-2 rounded-sm bg-cyan-500 hover:bg-cyan-400 text-neutral-950 text-xs font-mono tracking-widest uppercase font-bold transition-all shadow-[0_0_15px_rgba(0,229,255,0.25)]"
           >
             <span>+ Add Product</span>
@@ -52,7 +53,7 @@ export default async function AdminProductsPage() {
             Get started by adding your first ambient lighting kit, sync box, or display accessory.
           </p>
           <Link
-            href="/admin/products/new"
+            href={`${ADMIN_BASE_PATH}/products/new`}
             className="inline-flex items-center px-4 py-2 rounded-sm bg-cyan-500 text-neutral-950 text-xs font-mono uppercase font-bold tracking-widest hover:bg-cyan-400 transition-colors shadow-[0_0_15px_rgba(0,229,255,0.3)]"
           >
             + Create New Product
@@ -164,7 +165,7 @@ export default async function AdminProductsPage() {
                   {/* Actions */}
                   <div className="sm:col-span-2 flex items-center justify-end gap-2">
                     <Link
-                      href={`/admin/products/${prod.id}/edit`}
+                      href={`${ADMIN_BASE_PATH}/products/${prod.id}/edit`}
                       className="px-2.5 py-1 rounded-sm bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 text-xs font-mono text-cyan-400 uppercase tracking-wider transition-colors"
                     >
                       Edit

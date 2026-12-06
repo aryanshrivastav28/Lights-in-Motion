@@ -1,4 +1,5 @@
 import type { UserRole } from "./types";
+import { isAdminPathname } from "@/lib/config/admin-route";
 
 /**
  * Authentication configuration foundation for Light in Motion.
@@ -21,7 +22,7 @@ export const authConfig = {
       const pathname = request.nextUrl.pathname;
 
       // Protect administrative routes
-      if (pathname.startsWith("/admin")) {
+      if (isAdminPathname(pathname)) {
         if (!isLoggedIn) return false;
         return auth?.user?.role === "ADMIN";
       }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
+import { isAdminPathname } from "@/lib/config/admin-route";
 import { useCart } from "@/context/CartContext";
 import type { TrafficType } from "@/lib/data/live-sessions-store";
 
@@ -119,7 +120,7 @@ export function SessionTracker() {
   inCartRef.current = cartCount > 0;
 
   useEffect(() => {
-    if (pathname.startsWith("/admin")) return;
+    if (isAdminPathname(pathname)) return;
 
     const sendPing = (isNewView: boolean) => {
       try {

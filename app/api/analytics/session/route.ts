@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { isAdminPathname } from "@/lib/config/admin-route";
 import {
   getLiveSessionStatsAsync,
   recordSessionPingAsync,
@@ -49,7 +50,7 @@ export async function POST(req: NextRequest) {
     }
 
     const path = String(body.path || "/");
-    if (path.startsWith("/admin")) {
+    if (isAdminPathname(path)) {
       return NextResponse.json({ success: true, ignored: "admin" });
     }
 

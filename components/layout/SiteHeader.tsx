@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { isAdminPathname } from "@/lib/config/admin-route";
 import { cn } from "@/lib/utils/cn";
 import { Container } from "@/components/ui/Container";
 import { MenuIcon, CloseIcon, ChevronRightIcon } from "@/components/ui/Icons";
@@ -45,7 +46,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   const effectiveCartCount = cartCount || liveCartCount;
 
   // On checkout or admin pages, suppress the store navigation header completely
-  if (pathname === "/checkout" || pathname?.startsWith("/admin")) return null;
+  if (pathname === "/checkout" || isAdminPathname(pathname)) return null;
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);

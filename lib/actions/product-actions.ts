@@ -2,6 +2,7 @@
 
 import prisma from "@/lib/db/prisma";
 import { revalidatePath } from "next/cache";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 
 export interface CreateProductInput {
   name: string;
@@ -150,8 +151,8 @@ export async function createProduct(input: CreateProductInput) {
     });
 
     revalidatePath("/store");
-    revalidatePath("/admin/products");
-    revalidatePath("/admin");
+    revalidatePath(`${ADMIN_BASE_PATH}/products`);
+    revalidatePath(ADMIN_BASE_PATH);
 
     return { success: true, data: newProduct };
   } catch (error: any) {
@@ -231,8 +232,8 @@ export async function updateProduct(input: UpdateProductInput) {
     });
 
     revalidatePath("/store");
-    revalidatePath("/admin/products");
-    revalidatePath(`/admin/products/${id}`);
+    revalidatePath(`${ADMIN_BASE_PATH}/products`);
+    revalidatePath(`${ADMIN_BASE_PATH}/products/${id}`);
 
     return { success: true };
   } catch (error: any) {
@@ -251,8 +252,8 @@ export async function deleteProduct(id: string) {
     });
 
     revalidatePath("/store");
-    revalidatePath("/admin/products");
-    revalidatePath("/admin");
+    revalidatePath(`${ADMIN_BASE_PATH}/products`);
+    revalidatePath(ADMIN_BASE_PATH);
 
     return { success: true };
   } catch (error: any) {

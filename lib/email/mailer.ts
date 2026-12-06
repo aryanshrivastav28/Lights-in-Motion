@@ -2,6 +2,7 @@ import nodemailer from "nodemailer";
 import type { StoreOrder } from "@/lib/data/orders-store";
 import type { StoredInquiry } from "@/lib/data/inquiries-store";
 import { buildOrderTrackingUrl } from "@/lib/security/order-token";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 
 function escapeHtml(value?: string | number | null): string {
   return String(value ?? "")
@@ -640,7 +641,7 @@ export async function sendInquiryNotificationEmails(inquiry: StoredInquiry): Pro
           <strong>Message:</strong><br/>${escapeHtml(inquiry.message).replace(/\n/g, "<br/>")}
         </div>
         <p style="margin-top:18px;font-size:12px;color:#666;">
-          View and manage this request inside your <a href="https://lightinmotionofficial.com/admin">Admin Panel → Inquiries</a>.
+          View and manage this request inside your <a href="https://lightinmotionofficial.com${ADMIN_BASE_PATH}">Admin Panel → Inquiries</a>.
         </p>
       </div>
     </div>

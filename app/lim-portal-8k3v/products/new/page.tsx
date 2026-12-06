@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ProductForm } from "@/components/admin/ProductForm";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 
 export const metadata = {
   title: "New Product | Light in Motion Admin",
@@ -14,7 +15,7 @@ export default function NewProductPage() {
       <div className="space-y-1 pb-6 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 mb-2">
           <Link
-            href="/admin/products"
+            href={`${ADMIN_BASE_PATH}/products`}
             className="text-xs font-mono text-neutral-400 hover:text-white inline-flex items-center gap-1 transition-colors"
           >
             <ArrowLeftIcon size={12} />

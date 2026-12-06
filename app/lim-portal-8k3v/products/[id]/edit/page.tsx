@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { getProductById } from "@/lib/actions/product-actions";
 import { ProductForm } from "@/components/admin/ProductForm";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 
 export const dynamic = "force-dynamic";
 
@@ -49,7 +50,7 @@ export default async function EditProductPage({ params }: EditProductPageProps) 
       <div className="space-y-1 pb-6 border-b border-white/[0.08]">
         <div className="flex items-center gap-2 mb-2">
           <Link
-            href="/admin/products"
+            href={`${ADMIN_BASE_PATH}/products`}
             className="text-xs font-mono text-neutral-400 hover:text-white inline-flex items-center gap-1 transition-colors"
           >
             <ArrowLeftIcon size={12} />

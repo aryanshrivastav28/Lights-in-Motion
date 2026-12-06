@@ -7,15 +7,16 @@ import { StoreOrder } from "@/lib/data/orders-store";
 import type { LiveSessionStats } from "@/lib/data/live-sessions-store";
 import { computeCombinedMetrics, formatINR } from "@/lib/data/historical-analytics";
 import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
-import { GrowthView } from "@/app/admin/components/GrowthView";
-import { TopMarketingChannelsCard } from "@/app/admin/components/TopMarketingChannelsCard";
-import { LiveView } from "@/app/admin/components/LiveView";
-import { SettingsModal } from "@/app/admin/components/SettingsModal";
-import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
-import { OrderDetailModal } from "@/app/admin/components/OrderDetailModal";
-import { SetupGuideManager } from "@/app/admin/components/SetupGuideManager";
-import { InquiriesManager } from "@/app/admin/components/InquiriesManager";
-import { ReviewsManager } from "@/app/admin/components/ReviewsManager";
+import { GrowthView } from "@/app/lim-portal-8k3v/components/GrowthView";
+import { TopMarketingChannelsCard } from "@/app/lim-portal-8k3v/components/TopMarketingChannelsCard";
+import { LiveView } from "@/app/lim-portal-8k3v/components/LiveView";
+import { SettingsModal } from "@/app/lim-portal-8k3v/components/SettingsModal";
+import { ProductEditorModal } from "@/app/lim-portal-8k3v/components/ProductEditorModal";
+import { OrderDetailModal } from "@/app/lim-portal-8k3v/components/OrderDetailModal";
+import { SetupGuideManager } from "@/app/lim-portal-8k3v/components/SetupGuideManager";
+import { InquiriesManager } from "@/app/lim-portal-8k3v/components/InquiriesManager";
+import { ReviewsManager } from "@/app/lim-portal-8k3v/components/ReviewsManager";
+import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 import { saveMediaToDB } from "@/lib/utils/media-db";
 import {
   broadcastCatalogUpdate,
@@ -884,7 +885,7 @@ export default function ShopifyAdminDashboard() {
       {/* 0. Top Shopify Global Dark Header Bar matching exact reference */}
       <header className="h-12 bg-[#1a1a1a] px-4 flex items-center justify-between shrink-0 select-none">
         {/* Left Brand Mark */}
-        <Link href="/admin" className="flex items-center gap-2.5">
+        <Link href={ADMIN_BASE_PATH} className="flex items-center gap-2.5">
           <div className="relative w-8 h-8 rounded-lg overflow-hidden border border-white/15 bg-black shrink-0 shadow-xs">
             <Image src="/admin-logo.png" alt="LIGHTINMOTION Logo" fill className="object-cover" priority />
           </div>
