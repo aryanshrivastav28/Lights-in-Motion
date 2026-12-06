@@ -20,13 +20,24 @@ export interface OrderShippingFee {
   amount: number;
 }
 
+export interface OrderEmailLog {
+  kind: "confirmation" | "invoice" | "shipping" | "custom";
+  subject: string;
+  to: string;
+  status: "Delivered" | "Failed" | "Ready";
+  provider?: string;
+  error?: string;
+  html: string;
+}
+
 export interface OrderTimelineEvent {
   id: string;
   message: string;
   detail?: string;
   author?: string;
   createdAt: string;
-  type?: "system" | "comment" | "edit" | "payment" | "fulfillment";
+  type?: "system" | "comment" | "edit" | "payment" | "fulfillment" | "email";
+  emailLog?: OrderEmailLog;
 }
 
 export interface StoreOrder {
@@ -333,6 +344,7 @@ export async function editOrderAsync(
       author: payload.timelineEvent.author || "Admin Staff",
       createdAt: payload.timelineEvent.createdAt || new Date().toISOString(),
       type: payload.timelineEvent.type || "edit",
+      emailLog: payload.timelineEvent.emailLog,
     });
   }
 

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import type {
+  OrderEmailLog,
   OrderItem,
   OrderShippingFee,
   OrderTimelineEvent,
@@ -154,6 +155,20 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   const [addingNewShippingFee, setAddingNewShippingFee] = useState(false);
   const [newFeeName, setNewFeeName] = useState("");
   const [newFeeAmount, setNewFeeAmount] = useState("0");
+
+  // View Email / Send Invoice In-Chrome Modal
+  const [activeEmailModal, setActiveEmailModal] = useState<{
+    title: string;
+    kind: "confirmation" | "invoice" | "shipping" | "custom";
+    subject: string;
+    to: string;
+    status: "Delivered" | "Failed" | "Ready";
+    provider?: string;
+    error?: string;
+    html: string;
+  } | null>(null);
+  const [isLoadingEmailModal, setIsLoadingEmailModal] = useState(false);
+  const emailPreviewFrameRef = useRef<HTMLIFrameElement>(null);
 
   // Re-sync local state when active order changes
   useEffect(() => {
@@ -351,6 +366,23 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
       });
     }
 
+    const hasEmailEvent = events.some((e) => e.type === "email" && e.emailLog);
+    if (!hasEmailEvent && order.customer?.email) {
+      events.push({
+        id: `sys_email_${order.id}`,
+        message: `Order confirmation email template ready for ${order.customer.firstName} ${order.customer.lastName} (${order.customer.email}).`,
+        createdAt: order.createdAt,
+        type: "email",
+        emailLog: {
+          kind: "confirmation",
+          subject: `Order #${order.orderNumber} confirmed`,
+          to: order.customer.email,
+          status: "Ready",
+          html: "",
+        },
+      });
+    }
+
     events.push({
       id: `sys_created_${order.id}`,
       message: `${order.customer.firstName} ${order.customer.lastName} placed this order on ${order.channel || "Online Store"} (${formatINR(order.total)}).`,
@@ -465,7 +497,70 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     });
   };
 
-  const handleSendInvoice = async () => {
+  const openEmailPreviewModal = async (
+    emailLog?: OrderEmailLog,
+    fallbackKind: "confirmation" | "invoice" | "shipping" = "confirmation"
+  ) => {
+    const kind = emailLog?.kind || fallbackKind;
+    const title =
+      kind === "shipping"
+        ? "View shipping confirmation email"
+        : kind === "invoice"
+          ? "Send invoice email"
+          : "View order confirmation email";
+
+    if (emailLog?.html) {
+      setActiveEmailModal({
+        title,
+        kind,
+        subject: emailLog.subject,
+        to: emailLog.to || order.customer.email,
+        status: emailLog.status,
+        provider: emailLog.provider,
+        error: emailLog.error,
+        html: emailLog.html,
+      });
+      return;
+    }
+
+    setIsLoadingEmailModal(true);
+    setActiveEmailModal({
+      title,
+      kind,
+      subject: emailLog?.subject || `Order #${order.orderNumber} confirmed`,
+      to: emailLog?.to || order.customer.email,
+      status: fallbackKind === "invoice" ? "Ready" : emailLog?.status || "Delivered",
+      html: "",
+    });
+    try {
+      const res = await fetch(
+        `/api/order?previewOrderId=${encodeURIComponent(order.id)}&kind=${
+          kind === "shipping" ? "shipping" : "confirmation"
+        }`,
+        { cache: "no-store" }
+      );
+      const data = await res.json();
+      if (data?.success && data.preview) {
+        setActiveEmailModal((prev) =>
+          prev
+            ? {
+                ...prev,
+                subject: data.preview.subject,
+                html: data.preview.html,
+              }
+            : null
+        );
+      }
+    } catch {
+      // ignore network error cleanly
+    } finally {
+      setIsLoadingEmailModal(false);
+    }
+  };
+
+  const handleSendOrResendEmail = async (
+    kind: "confirmation" | "invoice" | "shipping" | "custom"
+  ) => {
     if (!order.customer?.email || !order.customer.email.includes("@")) {
       alert("This order does not have a valid customer email address.");
       return;
@@ -477,28 +572,39 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          action: "sendInvoice",
+          action: "resendEmail",
           orderId: order.id,
+          kind: kind === "shipping" ? "shipping" : kind === "confirmation" ? "confirmation" : "invoice",
         }),
       });
       const data = await res.json();
+      if (data.order) {
+        onOrderUpdated(data.order, data.orders);
+      }
       if (data?.delivered) {
-        if (data.order) {
-          onOrderUpdated(data.order, data.orders);
-        }
-        showToast(`✓ Invoice emailed to ${order.customer.email} (${data.provider})`);
-      } else {
-        alert(
-          `Could not deliver automated email: ${
-            data?.error || "Verify Resend domain DNS or Gmail SMTP settings in Admin → Settings → Notifications."
-          }`
+        setActiveEmailModal((prev) =>
+          prev ? { ...prev, status: "Delivered", provider: data.provider, error: undefined } : null
         );
+        showToast(`✓ Email sent to ${order.customer.email} (${data.provider})`);
+      } else {
+        setActiveEmailModal((prev) =>
+          prev ? { ...prev, status: "Failed", error: data?.error } : null
+        );
+        showToast(`Email failed: ${data?.error || "Check email settings"}`);
       }
     } catch {
-      alert("Network error while sending invoice email.");
+      alert("Network error while sending email.");
     } finally {
       setIsSaving(false);
     }
+  };
+
+  const handleSendInvoice = async () => {
+    if (!order.customer?.email || !order.customer.email.includes("@")) {
+      alert("This order does not have a valid customer email address.");
+      return;
+    }
+    await openEmailPreviewModal(undefined, "invoice");
   };
 
   const isCancelled = Boolean(order.cancelled || order.fulfillment.status === "Cancelled");
@@ -1253,14 +1359,50 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                   <div className="relative pl-5 space-y-4 before:content-[''] before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-neutral-200">
                     {timelineItems.map((evt) => (
                       <div key={evt.id} className="relative text-xs">
-                        <span className="absolute -left-5 top-1.5 w-3 h-3 rounded-full bg-neutral-400 border-2 border-white" />
+                        <span
+                          className={`absolute -left-5 top-1.5 w-3 h-3 rounded-full border-2 border-white ${
+                            evt.emailLog?.status === "Delivered"
+                              ? "bg-emerald-500"
+                              : evt.emailLog?.status === "Failed"
+                                ? "bg-red-500"
+                                : "bg-neutral-400"
+                          }`}
+                        />
                         <div className="flex items-start justify-between gap-3">
-                          <div>
-                            <p className="font-medium text-neutral-800 leading-relaxed">
-                              {evt.message}
-                            </p>
+                          <div className="space-y-1.5">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <p className="font-medium text-neutral-800 leading-relaxed">
+                                {evt.message}
+                              </p>
+                              {evt.emailLog && (
+                                <span
+                                  className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                                    evt.emailLog.status === "Delivered"
+                                      ? "bg-emerald-100 text-emerald-800"
+                                      : evt.emailLog.status === "Failed"
+                                        ? "bg-red-100 text-red-700"
+                                        : "bg-sky-100 text-sky-800"
+                                  }`}
+                                >
+                                  {evt.emailLog.status === "Delivered"
+                                    ? "✓ Delivered"
+                                    : evt.emailLog.status === "Failed"
+                                      ? "✕ Failed"
+                                      : "Ready"}
+                                </span>
+                              )}
+                            </div>
                             {evt.detail && (
-                              <p className="text-[11px] text-neutral-500 mt-0.5">{evt.detail}</p>
+                              <p className="text-[11px] text-neutral-500">{evt.detail}</p>
+                            )}
+                            {evt.emailLog && (
+                              <button
+                                type="button"
+                                onClick={() => openEmailPreviewModal(evt.emailLog)}
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-neutral-200/80 hover:bg-neutral-300 text-neutral-800 font-semibold text-[11px] cursor-pointer transition-colors"
+                              >
+                                View email
+                              </button>
                             )}
                           </div>
                           <span className="text-[11px] text-neutral-400 shrink-0 whitespace-nowrap">
@@ -2339,6 +2481,111 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                 className="px-4 py-1.5 rounded-full bg-black text-white text-xs font-semibold cursor-pointer"
               >
                 Apply
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================== SUB-MODAL 5: VIEW / RESEND EMAIL IN CHROME ====================== */}
+      {activeEmailModal && (
+        <div className="fixed inset-0 z-[70] bg-black/55 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+          <div className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden flex flex-col max-h-[90vh] text-neutral-900">
+            {/* Modal Header */}
+            <div className="px-6 py-4 flex items-center justify-between border-b border-neutral-100 shrink-0">
+              <div>
+                <h3 className="text-base font-bold text-neutral-900">
+                  {activeEmailModal.title}
+                </h3>
+                <p className="text-[11px] text-neutral-500 mt-0.5">
+                  To: {activeEmailModal.to} &bull; From: LIGHTINMOTION &lt;orders@lightinmotionofficial.com&gt;
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveEmailModal(null)}
+                className="w-8 h-8 rounded-full border border-neutral-200 hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* Inner Preview Frame Card matching Screenshot */}
+            <div className="flex-1 overflow-hidden p-4 sm:p-5 bg-[#f7f7f8] flex flex-col">
+              <div className="bg-white rounded-xl border border-neutral-200 shadow-2xs flex flex-col flex-1 overflow-hidden">
+                <div className="px-4 py-3 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-2 shrink-0 bg-white">
+                  <span className="text-xs font-semibold text-neutral-900">
+                    Subject: {activeEmailModal.subject}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                      activeEmailModal.status === "Delivered"
+                        ? "bg-emerald-100 text-emerald-800"
+                        : activeEmailModal.status === "Failed"
+                          ? "bg-red-100 text-red-700"
+                          : "bg-sky-100 text-sky-800"
+                    }`}
+                  >
+                    {activeEmailModal.status === "Delivered"
+                      ? "✓ Delivered"
+                      : activeEmailModal.status === "Failed"
+                        ? "✕ Failed"
+                        : "Ready to send"}
+                  </span>
+                </div>
+
+                {activeEmailModal.error && (
+                  <div className="px-4 py-2 bg-red-50 border-b border-red-200 text-[11px] text-red-700">
+                    {activeEmailModal.error}
+                  </div>
+                )}
+
+                <div className="flex-1 overflow-y-auto bg-white">
+                  {isLoadingEmailModal || !activeEmailModal.html ? (
+                    <div className="p-10 text-center text-xs text-neutral-500">
+                      Loading email preview...
+                    </div>
+                  ) : (
+                    <iframe
+                      ref={emailPreviewFrameRef}
+                      title={activeEmailModal.subject}
+                      srcDoc={activeEmailModal.html}
+                      sandbox="allow-same-origin"
+                      className="w-full h-[520px] border-0 bg-white"
+                    />
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Modal Footer */}
+            <div className="px-6 py-3.5 border-t border-neutral-200 bg-white flex items-center justify-end gap-2.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  const win = emailPreviewFrameRef.current?.contentWindow;
+                  if (win) {
+                    win.focus();
+                    win.print();
+                  } else {
+                    window.print();
+                  }
+                }}
+                className="px-4 py-1.5 rounded-full border border-neutral-300 bg-white hover:bg-neutral-50 text-xs font-semibold text-neutral-800 cursor-pointer"
+              >
+                Print email
+              </button>
+              <button
+                type="button"
+                disabled={isSaving}
+                onClick={() => handleSendOrResendEmail(activeEmailModal.kind)}
+                className="px-4 py-1.5 rounded-full bg-neutral-900 hover:bg-black text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {isSaving
+                  ? "Sending..."
+                  : activeEmailModal.status === "Ready"
+                    ? "Send email"
+                    : "Resend email"}
               </button>
             </div>
           </div>

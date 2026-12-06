@@ -12,6 +12,8 @@ import {
 import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
 import {
+  buildOrderConfirmationEmailData,
+  buildOrderShippingEmailData,
   sendOrderInvoiceEmails,
   sendOrderInvoiceToCustomer,
   sendOrderShippingUpdateEmail,
@@ -20,9 +22,23 @@ import {
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   try {
     const orders = await getOrdersAsync();
+    const previewOrderId = req.nextUrl.searchParams.get("previewOrderId");
+    if (previewOrderId) {
+      const target = orders.find((o) => o.id === previewOrderId);
+      if (!target) {
+        return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
+      }
+      const kind = req.nextUrl.searchParams.get("kind") === "shipping" ? "shipping" : "confirmation";
+      const preview =
+        kind === "shipping"
+          ? buildOrderShippingEmailData(target)
+          : buildOrderConfirmationEmailData(target);
+      return NextResponse.json({ success: true, preview, kind });
+    }
+
     return NextResponse.json({
       success: true,
       orders,
@@ -153,12 +169,45 @@ export async function POST(req: NextRequest) {
         return await sendOrderInvoiceEmails(newOrder);
       } catch (emailErr) {
         console.warn(`[INVOICE EMAIL WARNING] [${orderId}]`, emailErr);
-        return { customerEmailSent: false, adminEmailSent: false, provider: "none" };
+        const preview = buildOrderConfirmationEmailData(newOrder);
+        return {
+          customerEmailSent: false,
+          adminEmailSent: false,
+          provider: "none",
+          subject: preview.subject,
+          html: preview.html,
+          error: (emailErr as Error)?.message,
+        };
       }
     };
 
     const [srOutcome, emailSummary] = await Promise.all([shiprocketTask(), emailTask()]);
-    const latestOrder = ("updatedOrder" in srOutcome && srOutcome.updatedOrder) || newOrder;
+    let latestOrder = ("updatedOrder" in srOutcome && srOutcome.updatedOrder) || newOrder;
+
+    if (newOrder.customer?.email && newOrder.customer.email.includes("@")) {
+      const custName = `${newOrder.customer.firstName} ${newOrder.customer.lastName || ""}`.trim();
+      const logged = await editOrderAsync(orderId, {
+        timelineEvent: {
+          message: emailSummary.customerEmailSent
+            ? `Order confirmation email was sent to ${custName} (${newOrder.customer.email}).`
+            : `Order confirmation email failed for ${custName} (${newOrder.customer.email}).`,
+          author: "Email Automation",
+          type: "email",
+          emailLog: {
+            kind: "confirmation",
+            subject: emailSummary.subject,
+            to: newOrder.customer.email,
+            status: emailSummary.customerEmailSent ? "Delivered" : "Failed",
+            provider: emailSummary.provider,
+            error: emailSummary.error,
+            html: emailSummary.html,
+          },
+        },
+      }).catch(() => null);
+      if (logged?.order) {
+        latestOrder = logged.order;
+      }
+    }
 
     return NextResponse.json({
       success: true,
@@ -228,7 +277,7 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    if (action === "sendInvoice") {
+    if (action === "sendInvoice" || action === "resendEmail") {
       if (!orderId) {
         return NextResponse.json({ success: false, error: "orderId is required" }, { status: 400 });
       }
@@ -238,17 +287,44 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
       }
 
-      const emailRes = await sendOrderInvoiceToCustomer(targetOrder);
-      let latestResult = null;
-      if (emailRes.delivered) {
-        latestResult = await editOrderAsync(orderId, {
-          timelineEvent: {
-            message: `Invoice emailed to ${targetOrder.customer.email} (via ${emailRes.provider})`,
-            author: "Email Automation",
-            type: "system",
+      const emailKind: "confirmation" | "invoice" | "shipping" =
+        body.kind === "shipping"
+          ? "shipping"
+          : body.kind === "confirmation"
+            ? "confirmation"
+            : "invoice";
+
+      const emailRes =
+        emailKind === "shipping"
+          ? await sendOrderShippingUpdateEmail(targetOrder)
+          : await sendOrderInvoiceToCustomer(targetOrder);
+
+      const custName = `${targetOrder.customer.firstName} ${targetOrder.customer.lastName || ""}`.trim();
+      const labelPrefix =
+        emailKind === "shipping"
+          ? "Shipping confirmation email"
+          : emailKind === "confirmation"
+            ? "Order confirmation email"
+            : "Order invoice email";
+
+      const latestResult = await editOrderAsync(orderId, {
+        timelineEvent: {
+          message: emailRes.delivered
+            ? `${labelPrefix} was sent to ${custName} (${targetOrder.customer.email}).`
+            : `${labelPrefix} failed for ${custName} (${targetOrder.customer.email}).`,
+          author: "Email Automation",
+          type: "email",
+          emailLog: {
+            kind: emailKind,
+            subject: emailRes.subject,
+            to: targetOrder.customer.email,
+            status: emailRes.delivered ? "Delivered" : "Failed",
+            provider: emailRes.provider,
+            error: emailRes.error,
+            html: emailRes.html,
           },
-        });
-      }
+        },
+      });
 
       return NextResponse.json({
         success: emailRes.delivered,
@@ -312,7 +388,28 @@ export async function PATCH(req: NextRequest) {
           (nextFulfillment !== order.fulfillment.status ||
             (sr.awbCode && sr.awbCode !== order.fulfillment.trackingNumber));
         if (statusChangedToShipped && updatedOrder) {
-          await sendOrderShippingUpdateEmail(updatedOrder).catch(() => {});
+          const srMail = await sendOrderShippingUpdateEmail(updatedOrder).catch(() => null);
+          if (srMail && updatedOrder.customer?.email) {
+            const custName = `${updatedOrder.customer.firstName} ${updatedOrder.customer.lastName || ""}`.trim();
+            await editOrderAsync(order.id, {
+              timelineEvent: {
+                message: srMail.delivered
+                  ? `Shipping confirmation email was sent to ${custName} (${updatedOrder.customer.email}).`
+                  : `Shipping confirmation email failed for ${custName} (${updatedOrder.customer.email}).`,
+                author: "Email Automation",
+                type: "email",
+                emailLog: {
+                  kind: "shipping",
+                  subject: srMail.subject,
+                  to: updatedOrder.customer.email,
+                  status: srMail.delivered ? "Delivered" : "Failed",
+                  provider: srMail.provider,
+                  error: srMail.error,
+                  html: srMail.html,
+                },
+              },
+            }).catch(() => {});
+          }
         }
       }
 
@@ -388,6 +485,7 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
     }
 
+    let finalOrder = updated;
     let emailNotification: { delivered: boolean; provider: string; error?: string } | undefined;
     if (
       body.notifyCustomer !== false &&
@@ -396,19 +494,39 @@ export async function PATCH(req: NextRequest) {
         fulfillmentStatus === "Delivered" ||
         Boolean(trackingNumber))
     ) {
-      emailNotification = await sendOrderShippingUpdateEmail(updated);
-      if (emailNotification.delivered) {
-        await editOrderAsync(orderId, {
+      const shipMail = await sendOrderShippingUpdateEmail(updated);
+      emailNotification = {
+        delivered: shipMail.delivered,
+        provider: shipMail.provider,
+        error: shipMail.error,
+      };
+      if (updated.customer?.email) {
+        const custName = `${updated.customer.firstName} ${updated.customer.lastName || ""}`.trim();
+        const logged = await editOrderAsync(orderId, {
           timelineEvent: {
-            message: `Shipping update emailed to ${updated.customer.email} (via ${emailNotification.provider})`,
+            message: shipMail.delivered
+              ? `Shipping confirmation email was sent to ${custName} (${updated.customer.email}).`
+              : `Shipping confirmation email failed for ${custName} (${updated.customer.email}).`,
             author: "Email Automation",
-            type: "fulfillment",
+            type: "email",
+            emailLog: {
+              kind: "shipping",
+              subject: shipMail.subject,
+              to: updated.customer.email,
+              status: shipMail.delivered ? "Delivered" : "Failed",
+              provider: shipMail.provider,
+              error: shipMail.error,
+              html: shipMail.html,
+            },
           },
-        }).catch(() => {});
+        }).catch(() => null);
+        if (logged?.order) {
+          finalOrder = logged.order;
+        }
       }
     }
 
-    return NextResponse.json({ success: true, order: updated, emailNotification });
+    return NextResponse.json({ success: true, order: finalOrder, emailNotification });
   } catch (error) {
     console.error("Failed to update order:", error);
     return NextResponse.json({ success: false, error: "Failed to update order" }, { status: 500 });
