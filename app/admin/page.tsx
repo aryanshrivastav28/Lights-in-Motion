@@ -651,6 +651,47 @@ export default function ShopifyAdminDashboard() {
     }
   };
 
+  // Permanently delete selected order(s) from the Orders list & database
+  const handleDeleteOrders = async (targetIds: string[]) => {
+    const cleanIds = Array.from(new Set(targetIds)).filter(Boolean);
+    if (cleanIds.length === 0) return;
+
+    const confirmText =
+      cleanIds.length === 1
+        ? "Permanently delete this selected order from the list? This cannot be undone."
+        : `Permanently delete ${cleanIds.length} selected orders from the list? This cannot be undone.`;
+    if (!confirm(confirmText)) return;
+
+    setIsCancellingOrders(true);
+    setMoreActionsOpen(false);
+    try {
+      const res = await fetch("/api/order", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "delete", orderIds: cleanIds }),
+      });
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.orders)) {
+        setOrders(data.orders);
+        try {
+          localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(data.orders));
+        } catch {}
+        setSelectedOrderIds([]);
+        if (selectedOrder && cleanIds.includes(selectedOrder.id)) {
+          setSelectedOrder(null);
+        }
+        setSaveToast(`Deleted ${cleanIds.length} order(s) permanently.`);
+        setTimeout(() => setSaveToast(null), 3500);
+      } else {
+        alert(data?.error || "Failed to delete order(s).");
+      }
+    } catch {
+      alert("Network error while deleting order(s).");
+    } finally {
+      setIsCancellingOrders(false);
+    }
+  };
+
   // Sync live Shiprocket status for active orders pushed to Shiprocket
   const handleSyncShiprocketStatus = async () => {
     setIsSyncingShiprocket(true);
@@ -1548,10 +1589,27 @@ export default function ShopifyAdminDashboard() {
                           className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
                             selectedOrderIds.length === 0
                               ? "text-neutral-400 cursor-not-allowed"
-                              : "text-red-600 hover:bg-red-50 font-semibold cursor-pointer"
+                              : "text-amber-700 hover:bg-amber-50 font-semibold cursor-pointer"
                           }`}
                         >
                           <span>Cancel order</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100/70 text-amber-800 font-medium">
+                            {selectedOrderIds.length > 0
+                              ? `${selectedOrderIds.length} selected`
+                              : "Select order"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={selectedOrderIds.length === 0 || isCancellingOrders}
+                          onClick={() => handleDeleteOrders(selectedOrderIds)}
+                          className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors border-b border-neutral-100 ${
+                            selectedOrderIds.length === 0
+                              ? "text-neutral-400 cursor-not-allowed"
+                              : "text-red-600 hover:bg-red-50 font-semibold cursor-pointer"
+                          }`}
+                        >
+                          <span>Delete order</span>
                           <span className="text-[10px] px-1.5 py-0.5 rounded bg-red-100/70 text-red-700 font-medium">
                             {selectedOrderIds.length > 0
                               ? `${selectedOrderIds.length} selected`
@@ -2806,6 +2864,7 @@ export default function ShopifyAdminDashboard() {
           isPushingShiprocket={isPushingShiprocket}
           shiprocketMessage={shiprocketMessage}
           onCancelOrder={(orderId) => handleCancelOrders([orderId])}
+          onDeleteOrder={(orderId) => handleDeleteOrders([orderId])}
           isCancellingOrder={isCancellingOrders}
           onUpdateStatus={handleUpdateOrderStatus}
         />

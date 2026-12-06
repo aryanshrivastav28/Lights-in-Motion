@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import type { StoreOrder } from "@/lib/data/orders-store";
 import type { StoredInquiry } from "@/lib/data/inquiries-store";
+import { buildOrderTrackingUrl } from "@/lib/security/order-token";
 
 function escapeHtml(value?: string | number | null): string {
   return String(value ?? "")
@@ -286,7 +287,7 @@ export function buildOrderInvoiceHtml(order: StoreOrder): string {
       <table style="border-collapse:collapse;margin-bottom:30px;">
         <tr>
           <td>
-            <a href="https://lightinmotionofficial.com/track" style="display:inline-block;background:#1990c6;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:13px 22px;border-radius:6px;">View your order</a>
+            <a href="${escapeHtml(buildOrderTrackingUrl(order))}" style="display:inline-block;background:#1990c6;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:13px 22px;border-radius:6px;">View your order</a>
           </td>
           <td style="padding-left:14px;font-size:14px;color:#52525b;">
             or <a href="https://lightinmotionofficial.com/store" style="color:#1990c6;text-decoration:none;font-weight:500;">Visit our store</a>
@@ -459,6 +460,13 @@ export function buildOrderShippingEmailData(order: StoreOrder): {
         Hi <strong>${escapeHtml(customerName)}</strong>, your LIGHTINMOTION order <strong>#${escapeHtml(order.orderNumber)}</strong> has a shipping update.
       </p>
       ${trackingBlock}
+      <table style="border-collapse:collapse;margin:18px 0 22px;">
+        <tr>
+          <td>
+            <a href="${escapeHtml(buildOrderTrackingUrl(order))}" style="display:inline-block;background:#1990c6;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:6px;">View live order status</a>
+          </td>
+        </tr>
+      </table>
       <div style="margin-top:16px;">
         <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#555;">Items in this shipment:</strong>
         <ul style="padding-left:18px;margin:8px 0 0;font-size:13.5px;color:#111;">

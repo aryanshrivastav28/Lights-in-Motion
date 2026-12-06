@@ -427,3 +427,17 @@ export async function cancelOrdersAsync(orderIds: string[]): Promise<{
 
   return { cancelledOrders, orders: ordersStore };
 }
+
+export async function deleteOrdersAsync(orderIds: string[]): Promise<{
+  deletedOrders: StoreOrder[];
+  orders: StoreOrder[];
+}> {
+  await getOrdersAsync();
+  const idSet = new Set(orderIds);
+  const deletedOrders = ordersStore.filter((o) => idSet.has(o.id));
+  if (deletedOrders.length > 0) {
+    ordersStore = ordersStore.filter((o) => !idSet.has(o.id));
+    await setCloudValue(ORDERS_KV_KEY, ordersStore);
+  }
+  return { deletedOrders, orders: ordersStore };
+}

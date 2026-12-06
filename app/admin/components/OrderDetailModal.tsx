@@ -21,6 +21,7 @@ interface OrderDetailModalProps {
   isPushingShiprocket: boolean;
   shiprocketMessage: string | null;
   onCancelOrder: (orderId: string) => Promise<void>;
+  onDeleteOrder?: (orderId: string) => Promise<void>;
   isCancellingOrder: boolean;
   onUpdateStatus: (
     orderId: string,
@@ -66,6 +67,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   isPushingShiprocket,
   shiprocketMessage,
   onCancelOrder,
+  onDeleteOrder,
   isCancellingOrder,
   onUpdateStatus,
 }) => {
@@ -789,9 +791,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                           setMoreActionsOpen(false);
                           onCancelOrder(order.id);
                         }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-red-50 text-red-600 font-semibold cursor-pointer"
+                        className="w-full text-left px-3.5 py-2 hover:bg-amber-50 text-amber-700 font-semibold cursor-pointer"
                       >
                         ✕ Cancel order
+                      </button>
+                    )}
+                    {onDeleteOrder && (
+                      <button
+                        type="button"
+                        disabled={isCancellingOrder}
+                        onClick={() => {
+                          setMoreActionsOpen(false);
+                          onDeleteOrder(order.id);
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-red-50 text-red-600 font-semibold cursor-pointer border-t border-neutral-100"
+                      >
+                        🗑 Delete order permanently
                       </button>
                     )}
                   </div>

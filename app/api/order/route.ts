@@ -5,6 +5,7 @@ import {
   updateOrderStatusAsync,
   editOrderAsync,
   cancelOrdersAsync,
+  deleteOrdersAsync,
   syncOrdersAsync,
   clearAllOrdersAsync,
   type StoreOrder,
@@ -273,6 +274,37 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({
         success: true,
         cancelledCount: cancelledOrders.length,
+        orders,
+      });
+    }
+
+    if (action === "delete") {
+      const targetIds: string[] = Array.isArray(orderIds)
+        ? orderIds
+        : orderId
+          ? [String(orderId)]
+          : [];
+
+      if (targetIds.length === 0) {
+        return NextResponse.json(
+          { success: false, error: "Select at least one order to delete." },
+          { status: 400 }
+        );
+      }
+
+      const { deletedOrders, orders } = await deleteOrdersAsync(targetIds);
+
+      const srIds = deletedOrders
+        .filter((o) => !o.cancelled)
+        .map((o) => o.shiprocketOrderId)
+        .filter((id): id is number => typeof id === "number" && id > 0);
+      if (srIds.length > 0) {
+        await shiprocket.cancelOrder(srIds).catch(() => {});
+      }
+
+      return NextResponse.json({
+        success: true,
+        deletedCount: deletedOrders.length,
         orders,
       });
     }
