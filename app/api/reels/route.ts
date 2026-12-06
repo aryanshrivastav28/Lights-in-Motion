@@ -28,6 +28,14 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     instagramUrl: "https://www.instagram.com/reel/DdlxarRgn2s/",
   },
   "instagram-reel-2.mp4": {
+    title: "Gaming Monitor Sync by @playrigx",
+    badge: "TRENDING",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/Dgm598YJ7p8/",
+  },
+  "instagram-reel-3.mp4": {
     title: "LightinMotion TV Sync Ambient Setup",
     badge: "TRENDING",
     productTitle: "LightinMotion TV Backlight",
@@ -35,7 +43,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/tv-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DbKqkjayGau/",
   },
-  "instagram-reel-3.mp4": {
+  "instagram-reel-4.mp4": {
     title: "Monitor Sync Lights by @destinyonapc",
     badge: "NEW",
     productTitle: "LightinMotion Monitor Backlight",
@@ -43,7 +51,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DfSCcTaKRgd/",
   },
-  "instagram-reel-4.mp4": {
+  "instagram-reel-5.mp4": {
     title: "Ambient Setup Transformation by @chirag.ackerman",
     badge: "FEATURED",
     productTitle: "LightinMotion Monitor Backlight",
@@ -51,7 +59,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DeCC4DbCWXs/",
   },
-  "instagram-reel-5.mp4": {
+  "instagram-reel-6.mp4": {
     title: "RDR2 Gaming Sync by @pulkiitsaboo",
     badge: "TRENDING",
     productTitle: "LightinMotion Monitor Backlight",
@@ -59,7 +67,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DbyAFnpv6eH/",
   },
-  "instagram-reel-6.mp4": {
+  "instagram-reel-7.mp4": {
     title: "Anime Night Scene Sync Showcase",
     badge: "NEW",
     productTitle: "LightinMotion TV Backlight",
@@ -67,7 +75,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/tv-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/Df34HNCPACU/",
   },
-  "instagram-reel-7.mp4": {
+  "instagram-reel-8.mp4": {
     title: "Desk Lighting Setup by @deskify._",
     badge: "FEATURED",
     productTitle: "LightinMotion Monitor Backlight",
@@ -75,7 +83,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DgfHaj9hlJI/",
   },
-  "instagram-reel-8.mp4": {
+  "instagram-reel-9.mp4": {
     title: "Clean Aesthetic Desk Setup Showcase",
     badge: "TRENDING",
     productTitle: "LightinMotion Monitor Backlight",
@@ -83,7 +91,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DgZaQDdzlyk/",
   },
-  "instagram-reel-9.mp4": {
+  "instagram-reel-10.mp4": {
     title: "Real-Time Display Sync by Samarth Deore",
     badge: "NEW",
     productTitle: "LightinMotion Monitor Backlight",
@@ -91,7 +99,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DdMW8MOovOw/",
   },
-  "instagram-reel-10.mp4": {
+  "instagram-reel-11.mp4": {
     title: "Ambient Cloud Ceiling Light Setup",
     badge: "FEATURED",
     productTitle: "LightinMotion Cloud Lights",
@@ -99,7 +107,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/cloudlights/main.jpg",
     instagramUrl: "https://www.instagram.com/reel/DdggLwpSxaT/",
   },
-  "instagram-reel-11.mp4": {
+  "instagram-reel-12.mp4": {
     title: "Screen Sync Setup by M Visuals",
     badge: "TRENDING",
     productTitle: "LightinMotion Monitor Backlight",
@@ -107,7 +115,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DfZLqx1P5xq/",
   },
-  "instagram-reel-12.mp4": {
+  "instagram-reel-13.mp4": {
     title: "Gaming Room Sync Setup by Chirag",
     badge: "NEW",
     productTitle: "LightinMotion Monitor Backlight",
@@ -115,7 +123,7 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DcgPqo3iGsn/",
   },
-  "instagram-reel-13.mp4": {
+  "instagram-reel-14.mp4": {
     title: "Anime Monitor Sync Setup by Guneet Singh",
     badge: "FEATURED",
     productTitle: "LightinMotion Monitor Backlight",
