@@ -127,12 +127,15 @@ export async function POST(req: NextRequest) {
       try {
         const res = await shiprocket.createOrder({
           orderId,
+          orderDate: newOrder.createdAt,
           customer: newOrder.customer,
           delivery: newOrder.delivery,
           items: newOrder.items,
           paymentMethod: newOrder.payment.method,
+          paymentStatus: newOrder.payment.status,
           subtotal: newOrder.subtotal,
           discount: newOrder.discount,
+          shipping: newOrder.shipping,
           total: newOrder.total,
         });
 
@@ -482,10 +485,66 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
       }
 
+      let finalResult = result;
+      let shiprocketSync:
+        | { attempted: boolean; synced: boolean; error?: string }
+        | undefined;
+
+      const hasOrderFieldChanges =
+        body.items !== undefined ||
+        body.discount !== undefined ||
+        body.shipping !== undefined ||
+        body.shippingFees !== undefined ||
+        body.customer !== undefined ||
+        body.delivery !== undefined ||
+        body.payment !== undefined;
+
+      if (
+        action === "editOrder" &&
+        hasOrderFieldChanges &&
+        result.order.shiprocketOrderId &&
+        !result.order.cancelled
+      ) {
+        const srUpdate = await shiprocket.updateOrder({
+          orderId: result.order.id,
+          orderDate: result.order.createdAt,
+          customer: result.order.customer,
+          delivery: result.order.delivery,
+          items: result.order.items,
+          paymentMethod: result.order.payment.method,
+          paymentStatus: result.order.payment.status,
+          subtotal: result.order.subtotal,
+          discount: result.order.discount,
+          shipping: result.order.shipping,
+          total: result.order.total,
+        });
+
+        shiprocketSync = {
+          attempted: true,
+          synced: srUpdate.success,
+          error: srUpdate.error,
+        };
+
+        const loggedSync = await editOrderAsync(orderId, {
+          timelineEvent: {
+            message: srUpdate.success
+              ? `Synced updated order total (₹${result.order.total.toLocaleString("en-IN")}) and details to Shiprocket (#${result.order.shiprocketOrderId}).`
+              : `Saved in store, but Shiprocket update returned: ${srUpdate.error || "Unable to update"}`,
+            author: "Shiprocket Sync",
+            type: "fulfillment",
+          },
+        }).catch(() => null);
+
+        if (loggedSync) {
+          finalResult = loggedSync;
+        }
+      }
+
       return NextResponse.json({
         success: true,
-        order: result.order,
-        orders: result.orders,
+        order: finalResult.order,
+        orders: finalResult.orders,
+        shiprocketSync,
       });
     }
 

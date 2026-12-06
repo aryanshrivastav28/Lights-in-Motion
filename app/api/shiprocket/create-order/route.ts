@@ -20,11 +20,15 @@ export async function POST(req: NextRequest) {
 
     const result = await shiprocket.createOrder({
       orderId: order.id,
+      orderDate: order.createdAt,
       customer: order.customer,
       delivery: order.delivery,
       items: order.items,
       paymentMethod: order.payment.method,
+      paymentStatus: order.payment.status,
       subtotal: order.subtotal,
+      discount: order.discount,
+      shipping: order.shipping,
       total: order.total,
     });
 

@@ -328,7 +328,15 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
       const data = await res.json();
       if (data?.success && data.order) {
         onOrderUpdated(data.order, data.orders);
-        if (successMsg) showToast(successMsg);
+        if (data.shiprocketSync?.attempted) {
+          showToast(
+            data.shiprocketSync.synced
+              ? `${successMsg || "Order updated"} • Synced with Shiprocket`
+              : `${successMsg || "Order updated"} (Shiprocket: ${data.shiprocketSync.error || "check Shiprocket dashboard"})`
+          );
+        } else if (successMsg) {
+          showToast(successMsg);
+        }
         return data.order as StoreOrder;
       } else {
         alert(data?.error || "Failed to save order update.");
@@ -781,6 +789,24 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer"
                       >
                         🚚 Push to Shiprocket
+                      </button>
+                    )}
+                    {!isCancelled && Boolean(order.shiprocketOrderId) && (
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={async () => {
+                          setMoreActionsOpen(false);
+                          await persistOrderEdit(
+                            {
+                              shipping: order.shipping,
+                            },
+                            "Shiprocket sync complete"
+                          );
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        🔄 Sync order changes to Shiprocket
                       </button>
                     )}
                     {!isCancelled && (

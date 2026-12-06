@@ -187,6 +187,122 @@ class ShiprocketClient {
     };
   }
 
+  private async buildAdhocOrderPayload(
+    token: string,
+    order: {
+      orderId: string;
+      orderDate?: string;
+      customer: {
+        firstName: string;
+        lastName: string;
+        email: string;
+        phone: string;
+      };
+      delivery: {
+        address: string;
+        apartment?: string;
+        city: string;
+        state: string;
+        pinCode: string;
+        country?: string;
+      };
+      items: Array<{
+        title: string;
+        productId: string;
+        variantName?: string;
+        quantity: number;
+        price: number;
+      }>;
+      paymentMethod: "razorpay" | "cod";
+      paymentStatus?: "Paid" | "Pending" | "Refunded";
+      subtotal: number;
+      discount?: number;
+      shipping?: number;
+      total: number;
+      pickupLocation?: string;
+    }
+  ) {
+    const baseDate = order.orderDate ? new Date(order.orderDate) : new Date();
+    const safeDate = Number.isNaN(baseDate.getTime()) ? new Date() : baseDate;
+    const istParts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).formatToParts(safeDate);
+    const getPart = (t: string) => istParts.find((p) => p.type === t)?.value || "00";
+    const formattedDate = `${getPart("year")}-${getPart("month")}-${getPart("day")} ${getPart("hour")}:${getPart("minute")}`;
+
+    const pickupLocation = await this.getPrimaryPickupLocation(token, order.pickupLocation);
+    const phoneDigits = String(order.customer.phone || "").replace(/\D/g, "");
+    const cleanPhone = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : "8351042099";
+    const pinDigits = String(order.delivery.pinCode || "").replace(/\D/g, "").slice(0, 6);
+    const fullAddress = [order.delivery.address, order.delivery.apartment]
+      .map((s) => (s || "").trim())
+      .filter(Boolean)
+      .join(", ");
+
+    const orderItems = (
+      order.items && order.items.length > 0
+        ? order.items
+        : [
+            {
+              title: "LightinMotion Hardware",
+              productId: "lim",
+              quantity: 1,
+              price: order.total || 1,
+            },
+          ]
+    ).map((it, idx) => ({
+      name: it.variantName ? `${it.title} (${it.variantName})` : it.title || "LightinMotion Hardware",
+      sku: `${it.productId || "lim"}-${idx + 1}`,
+      units: Math.max(1, Number(it.quantity) || 1),
+      selling_price: Math.max(1, Number(it.price) || 1),
+      discount: 0,
+      tax: 0,
+    }));
+
+    const itemsSubtotal = orderItems.reduce(
+      (acc, it) => acc + it.selling_price * it.units,
+      0
+    );
+
+    const effectivePaymentMethod =
+      order.paymentStatus === "Paid"
+        ? "Prepaid"
+        : order.paymentMethod === "cod"
+          ? "COD"
+          : "Prepaid";
+
+    return {
+      order_id: order.orderId,
+      order_date: formattedDate,
+      pickup_location: pickupLocation,
+      billing_customer_name: (order.customer.firstName || "Customer").trim(),
+      billing_last_name: (order.customer.lastName || ".").trim() || ".",
+      billing_address: fullAddress || "Address Provided",
+      billing_city: (order.delivery.city || "India").trim(),
+      billing_pincode: pinDigits || "110001",
+      billing_state: (order.delivery.state || "Delhi").trim(),
+      billing_country: order.delivery.country || "India",
+      billing_email: (order.customer.email || "lightinmotion34@gmail.com").trim(),
+      billing_phone: cleanPhone,
+      shipping_is_billing: true,
+      order_items: orderItems,
+      payment_method: effectivePaymentMethod,
+      shipping_charges: Math.max(0, Number(order.shipping || 0)),
+      total_discount: Math.max(0, Number(order.discount || 0)),
+      sub_total: Math.max(1, Number(order.subtotal || itemsSubtotal || order.total || 1)),
+      length: 25,
+      breadth: 15,
+      height: 5,
+      weight: 0.5,
+    };
+  }
+
   async createOrder(order: {
     orderId: string;
     orderDate?: string;
@@ -212,8 +328,10 @@ class ShiprocketClient {
       price: number;
     }>;
     paymentMethod: "razorpay" | "cod";
+    paymentStatus?: "Paid" | "Pending" | "Refunded";
     subtotal: number;
     discount?: number;
+    shipping?: number;
     total: number;
     pickupLocation?: string;
   }): Promise<{
@@ -233,77 +351,7 @@ class ShiprocketClient {
         };
       }
 
-      // Format date in IST (Asia/Kolkata): YYYY-MM-DD HH:mm
-      const now = new Date();
-      const istParts = new Intl.DateTimeFormat("en-CA", {
-        timeZone: "Asia/Kolkata",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-        hour: "2-digit",
-        minute: "2-digit",
-        hour12: false,
-      }).formatToParts(now);
-      const getPart = (t: string) => istParts.find((p) => p.type === t)?.value || "00";
-      const formattedDate = `${getPart("year")}-${getPart("month")}-${getPart("day")} ${getPart("hour")}:${getPart("minute")}`;
-
-      const pickupLocation = await this.getPrimaryPickupLocation(token, order.pickupLocation);
-      const phoneDigits = String(order.customer.phone || "").replace(/\D/g, "");
-      const cleanPhone = phoneDigits.length >= 10 ? phoneDigits.slice(-10) : "8351042099";
-      const pinDigits = String(order.delivery.pinCode || "").replace(/\D/g, "").slice(0, 6);
-      const fullAddress = [order.delivery.address, order.delivery.apartment]
-        .map((s) => (s || "").trim())
-        .filter(Boolean)
-        .join(", ");
-
-      const orderItems = (
-        order.items && order.items.length > 0
-          ? order.items
-          : [
-              {
-                title: "LightinMotion Hardware",
-                productId: "lim",
-                quantity: 1,
-                price: order.total || 1,
-              },
-            ]
-      ).map((it, idx) => ({
-        name: it.variantName ? `${it.title} (${it.variantName})` : it.title || "LightinMotion Hardware",
-        sku: `${it.productId || "lim"}-${idx + 1}`,
-        units: Math.max(1, Number(it.quantity) || 1),
-        selling_price: Math.max(1, Number(it.price) || 1),
-        discount: 0,
-        tax: 0,
-      }));
-
-      const itemsSubtotal = orderItems.reduce(
-        (acc, it) => acc + it.selling_price * it.units,
-        0
-      );
-
-      const payload = {
-        order_id: order.orderId,
-        order_date: formattedDate,
-        pickup_location: pickupLocation,
-        billing_customer_name: (order.customer.firstName || "Customer").trim(),
-        billing_last_name: (order.customer.lastName || ".").trim() || ".",
-        billing_address: fullAddress || "Address Provided",
-        billing_city: (order.delivery.city || "India").trim(),
-        billing_pincode: pinDigits || "110001",
-        billing_state: (order.delivery.state || "Delhi").trim(),
-        billing_country: order.delivery.country || "India",
-        billing_email: (order.customer.email || "lightinmotion34@gmail.com").trim(),
-        billing_phone: cleanPhone,
-        shipping_is_billing: true,
-        order_items: orderItems,
-        payment_method: order.paymentMethod === "cod" ? "COD" : "Prepaid",
-        total_discount: Number(order.discount || 0) > 0 ? Number(order.discount) : 0,
-        sub_total: Math.max(1, Number(order.subtotal || itemsSubtotal || order.total || 1)),
-        length: 25,
-        breadth: 15,
-        height: 5,
-        weight: 0.5,
-      };
+      const payload = await this.buildAdhocOrderPayload(token, order);
 
       const postOrder = async (authToken: string) =>
         fetch("https://apiv2.shiprocket.in/v1/external/orders/create/adhoc", {
@@ -341,6 +389,91 @@ class ShiprocketClient {
     } catch (err: any) {
       console.error("[SHIPROCKET CREATE ORDER ERROR]", err);
       return { success: false, error: err?.message || "Shiprocket network error" };
+    }
+  }
+
+  async updateOrder(order: {
+    orderId: string;
+    orderDate?: string;
+    customer: {
+      firstName: string;
+      lastName: string;
+      email: string;
+      phone: string;
+    };
+    delivery: {
+      address: string;
+      apartment?: string;
+      city: string;
+      state: string;
+      pinCode: string;
+      country?: string;
+    };
+    items: Array<{
+      title: string;
+      productId: string;
+      variantName?: string;
+      quantity: number;
+      price: number;
+    }>;
+    paymentMethod: "razorpay" | "cod";
+    paymentStatus?: "Paid" | "Pending" | "Refunded";
+    subtotal: number;
+    discount?: number;
+    shipping?: number;
+    total: number;
+    pickupLocation?: string;
+  }): Promise<{
+    success: boolean;
+    orderId?: number;
+    shipmentId?: number;
+    error?: string;
+  }> {
+    try {
+      let token = await this.getAuthToken();
+      if (!token || token.startsWith("dev_mock")) {
+        return {
+          success: false,
+          error: "Shiprocket credentials missing.",
+        };
+      }
+
+      const payload = await this.buildAdhocOrderPayload(token, order);
+
+      const postUpdate = async (authToken: string) =>
+        fetch("https://apiv2.shiprocket.in/v1/external/orders/update/adhoc", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${authToken}`,
+          },
+          body: JSON.stringify(payload),
+        });
+
+      let response = await postUpdate(token);
+      if (response.status === 401) {
+        token = await this.getAuthToken(true);
+        if (!token.startsWith("dev_mock")) {
+          response = await postUpdate(token);
+        }
+      }
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || data?.status === false || data?.status_code >= 400) {
+        return {
+          success: false,
+          error: data?.message || JSON.stringify(data) || `Shiprocket update failed (${response.status})`,
+        };
+      }
+
+      return {
+        success: true,
+        orderId: data.order_id,
+        shipmentId: data.shipment_id,
+      };
+    } catch (err: any) {
+      console.error("[SHIPROCKET UPDATE ORDER ERROR]", err);
+      return { success: false, error: err?.message || "Shiprocket update network error" };
     }
   }
 
