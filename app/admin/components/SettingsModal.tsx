@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -20,6 +20,63 @@ type SettingSection =
 export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose }) => {
   const [activeSection, setActiveSection] = useState<SettingSection>("general");
   const [searchQuery, setSearchQuery] = useState("");
+  const [emailStatus, setEmailStatus] = useState<{
+    configured: boolean;
+    provider: string;
+    resendConfigured?: boolean;
+    smtpConfigured?: boolean;
+    fromAddress?: string;
+    adminEmail?: string;
+  } | null>(null);
+  const [testEmailTo, setTestEmailTo] = useState("");
+  const [isSendingTest, setIsSendingTest] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    message: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    fetch("/api/email/test", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((data) => {
+        if (data?.success) {
+          setEmailStatus(data);
+          setTestEmailTo((prev) => prev || data.adminEmail || "");
+        }
+      })
+      .catch(() => {});
+  }, [isOpen]);
+
+  const handleSendTestEmail = async () => {
+    setIsSendingTest(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/email/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ to: testEmailTo.trim() }),
+      });
+      const data = await res.json();
+      if (data?.delivered) {
+        setTestResult({
+          ok: true,
+          message: `✓ Delivered to ${data.to} via ${String(data.provider).toUpperCase()}${
+            data.fallbackUsed ? " (SMTP fallback used while Resend DNS finishes verifying)" : ""
+          }`,
+        });
+      } else {
+        setTestResult({
+          ok: false,
+          message: `✕ Not delivered: ${data?.error || "Check Vercel env vars and Resend DNS verification."}`,
+        });
+      }
+    } catch {
+      setTestResult({ ok: false, message: "✕ Network error sending test email." });
+    } finally {
+      setIsSendingTest(false);
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -253,6 +310,88 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                   Connected
                 </span>
+              </div>
+            </div>
+          )}
+
+          {/* Notifications & Email Automation Section */}
+          {activeSection === "notifications" && (
+            <div className="space-y-6 animate-in fade-in duration-150">
+              <div className="border-b border-neutral-800 pb-4">
+                <h2 className="text-lg font-bold text-white">Notifications &amp; Automated Emails</h2>
+                <p className="text-xs text-neutral-400">
+                  Live status of order confirmations, branded invoices, dispatch alerts, and test delivery
+                </p>
+              </div>
+
+              <div className="bg-[#1f1f1f] rounded-xl border border-neutral-800 p-5 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-sm font-bold text-white">Email Delivery Engine</h3>
+                    <p className="text-xs text-neutral-400 mt-0.5">
+                      Primary: {emailStatus?.resendConfigured ? "Resend API" : emailStatus?.smtpConfigured ? "Gmail SMTP" : "Not configured"}
+                      {emailStatus?.resendConfigured && emailStatus?.smtpConfigured ? " (with automatic SMTP fallback)" : ""}
+                    </p>
+                  </div>
+                  <span
+                    className={`px-3 py-1 rounded-full text-xs font-bold border ${
+                      emailStatus?.configured
+                        ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                        : "bg-amber-500/15 text-amber-400 border-amber-500/30"
+                    }`}
+                  >
+                    {emailStatus?.configured
+                      ? `✓ Active (${String(emailStatus.provider).toUpperCase()})`
+                      : "Pending Setup"}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs pt-2 border-t border-neutral-800">
+                  <div>
+                    <span className="text-neutral-500 block">From Header</span>
+                    <span className="text-neutral-200 font-mono">{emailStatus?.fromAddress || "LIGHTINMOTION <orders@lightinmotionofficial.com>"}</span>
+                  </div>
+                  <div>
+                    <span className="text-neutral-500 block">Admin Notification Email</span>
+                    <span className="text-neutral-200 font-mono">{emailStatus?.adminEmail || "lightinmotion34@gmail.com"}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-[#1f1f1f] rounded-xl border border-neutral-800 p-5 space-y-3 text-xs">
+                <h3 className="text-xs font-bold text-neutral-300 uppercase tracking-wider">Automated Email Triggers</h3>
+                <ul className="space-y-2 text-neutral-300">
+                  <li>✓ <strong>Order Placed (Razorpay / COD):</strong> Sends HTML confirmation + official invoice to customer &amp; admin alert.</li>
+                  <li>✓ <strong>Manual &quot;Send invoice&quot; Button:</strong> Emails updated order invoice directly from Order Detail screen &amp; logs in Timeline.</li>
+                  <li>✓ <strong>Dispatch / Tracking Update &amp; Shiprocket Sync:</strong> Automatically emails AWB tracking details when fulfilled / in transit / delivered.</li>
+                  <li>✓ <strong>Support / Warranty / Return Tickets:</strong> Sends confirmation &amp; admin alert on every inquiry submission.</li>
+                </ul>
+              </div>
+
+              <div className="bg-[#1f1f1f] rounded-xl border border-neutral-800 p-5 space-y-3 text-xs">
+                <h3 className="text-xs font-bold text-neutral-300 uppercase tracking-wider">Send Live Verification Test Email</h3>
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="email"
+                    value={testEmailTo}
+                    onChange={(e) => setTestEmailTo(e.target.value)}
+                    placeholder="Enter recipient email..."
+                    className="flex-1 min-w-[220px] bg-[#282828] border border-neutral-700 rounded-lg px-3 py-2 text-white outline-none focus:border-neutral-400"
+                  />
+                  <button
+                    type="button"
+                    disabled={isSendingTest}
+                    onClick={handleSendTestEmail}
+                    className="px-4 py-2 rounded-lg bg-white text-black font-bold hover:bg-neutral-200 cursor-pointer disabled:opacity-50"
+                  >
+                    {isSendingTest ? "Sending..." : "Send Test Email"}
+                  </button>
+                </div>
+                {testResult && (
+                  <p className={`text-xs font-semibold ${testResult.ok ? "text-emerald-400" : "text-amber-400"}`}>
+                    {testResult.message}
+                  </p>
+                )}
               </div>
             </div>
           )}

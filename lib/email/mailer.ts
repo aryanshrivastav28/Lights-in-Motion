@@ -27,6 +27,14 @@ export function getAdminNotificationEmail(): string {
   );
 }
 
+function normalizeFromAddress(raw: string | undefined, fallback: string): string {
+  const cleaned = (raw || "").trim().replace(/^["']|["']$/g, "");
+  if (!cleaned) return fallback;
+  // Normalize accidental underscore before angle bracket e.g. LIGHTINMOTION_<orders@...>
+  const fixedUnderscore = cleaned.replace(/_(<[^>]+>)/, " $1").replace(/([^\s])(<[^>]+>)/, "$1 $2");
+  return fixedUnderscore || fallback;
+}
+
 function getSmtpConfig() {
   const user = process.env.SMTP_USER?.trim() || process.env.GMAIL_USER?.trim();
   const pass =
@@ -42,7 +50,7 @@ function getSmtpConfig() {
     port,
     secure: port === 465,
     auth: { user, pass },
-    from: process.env.EMAIL_FROM?.trim() || `LIGHTINMOTION <${user}>`,
+    from: `LIGHTINMOTION <${user}>`,
   };
 }
 
@@ -51,19 +59,115 @@ function getResendConfig() {
   if (!key || key.includes("placeholder")) return null;
   return {
     apiKey: key,
-    from: process.env.EMAIL_FROM?.trim() || "LIGHTINMOTION <orders@lightinmotionofficial.com>",
+    from: normalizeFromAddress(
+      process.env.EMAIL_FROM,
+      "LIGHTINMOTION <orders@lightinmotionofficial.com>"
+    ),
   };
 }
 
 export function getEmailProviderStatus(): {
   configured: boolean;
   provider: "smtp" | "resend" | "none";
+  resendConfigured: boolean;
+  smtpConfigured: boolean;
+  fromAddress: string;
   adminEmail: string;
 } {
   const adminEmail = getAdminNotificationEmail();
-  if (getSmtpConfig()) return { configured: true, provider: "smtp", adminEmail };
-  if (getResendConfig()) return { configured: true, provider: "resend", adminEmail };
-  return { configured: false, provider: "none", adminEmail };
+  const resend = getResendConfig();
+  const smtp = getSmtpConfig();
+  const preferSmtp = process.env.EMAIL_PROVIDER?.trim().toLowerCase() === "smtp";
+
+  const provider: "smtp" | "resend" | "none" = preferSmtp
+    ? smtp
+      ? "smtp"
+      : resend
+        ? "resend"
+        : "none"
+    : resend
+      ? "resend"
+      : smtp
+        ? "smtp"
+        : "none";
+
+  const fromAddress =
+    provider === "resend" && resend
+      ? resend.from
+      : provider === "smtp" && smtp
+        ? smtp.from
+        : normalizeFromAddress(
+            process.env.EMAIL_FROM,
+            "LIGHTINMOTION <orders@lightinmotionofficial.com>"
+          );
+
+  return {
+    configured: provider !== "none",
+    provider,
+    resendConfigured: Boolean(resend),
+    smtpConfigured: Boolean(smtp),
+    fromAddress,
+    adminEmail,
+  };
+}
+
+async function sendViaResend(
+  resend: NonNullable<ReturnType<typeof getResendConfig>>,
+  params: { to: string | string[]; subject: string; html: string; replyTo?: string }
+): Promise<{ delivered: boolean; provider: string; error?: string }> {
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${resend.apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: resend.from,
+        to: Array.isArray(params.to) ? params.to : [params.to],
+        subject: params.subject,
+        html: params.html,
+        reply_to: params.replyTo,
+      }),
+    });
+    if (res.ok) {
+      return { delivered: true, provider: "resend" };
+    }
+    const errText = await res.text();
+    console.warn("Resend API error:", errText);
+    return { delivered: false, provider: "resend", error: errText };
+  } catch (err) {
+    console.warn("Resend fetch error:", (err as Error).message);
+    return { delivered: false, provider: "resend", error: (err as Error).message };
+  }
+}
+
+async function sendViaSmtp(
+  smtp: NonNullable<ReturnType<typeof getSmtpConfig>>,
+  params: { to: string | string[]; subject: string; html: string; replyTo?: string }
+): Promise<{ delivered: boolean; provider: string; error?: string }> {
+  try {
+    const transporter = nodemailer.createTransport({
+      host: smtp.host,
+      port: smtp.port,
+      secure: smtp.secure,
+      auth: smtp.auth,
+      connectionTimeout: 4500,
+      greetingTimeout: 4500,
+      socketTimeout: 6000,
+    });
+    await transporter.sendMail({
+      from: smtp.from,
+      to: Array.isArray(params.to) ? params.to.join(", ") : params.to,
+      subject: params.subject,
+      html: params.html,
+      replyTo: params.replyTo,
+    });
+    return { delivered: true, provider: "smtp" };
+  } catch (err) {
+    console.warn("SMTP sendMail error:", (err as Error).message);
+    return { delivered: false, provider: "smtp", error: (err as Error).message };
+  }
 }
 
 export async function sendMail(params: {
@@ -71,66 +175,41 @@ export async function sendMail(params: {
   subject: string;
   html: string;
   replyTo?: string;
-}): Promise<{ delivered: boolean; provider: string; error?: string }> {
-  const smtp = getSmtpConfig();
-  if (smtp) {
-    try {
-      const transporter = nodemailer.createTransport({
-        host: smtp.host,
-        port: smtp.port,
-        secure: smtp.secure,
-        auth: smtp.auth,
-        connectionTimeout: 4500,
-        greetingTimeout: 4500,
-        socketTimeout: 6000,
-      });
-      await transporter.sendMail({
-        from: smtp.from,
-        to: Array.isArray(params.to) ? params.to.join(", ") : params.to,
-        subject: params.subject,
-        html: params.html,
-        replyTo: params.replyTo,
-      });
-      return { delivered: true, provider: "smtp" };
-    } catch (err) {
-      console.warn("SMTP sendMail error:", (err as Error).message);
-      return { delivered: false, provider: "smtp", error: (err as Error).message };
-    }
-  }
-
+}): Promise<{ delivered: boolean; provider: string; fallbackUsed?: boolean; primaryError?: string; error?: string }> {
   const resend = getResendConfig();
-  if (resend) {
-    try {
-      const res = await fetch("https://api.resend.com/emails", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${resend.apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          from: resend.from,
-          to: Array.isArray(params.to) ? params.to : [params.to],
-          subject: params.subject,
-          html: params.html,
-          reply_to: params.replyTo,
-        }),
-      });
-      if (res.ok) {
-        return { delivered: true, provider: "resend" };
+  const smtp = getSmtpConfig();
+  const preferSmtp = process.env.EMAIL_PROVIDER?.trim().toLowerCase() === "smtp";
+
+  const orderOfProviders = preferSmtp
+    ? (["smtp", "resend"] as const)
+    : (["resend", "smtp"] as const);
+
+  let primaryError: string | undefined;
+
+  for (const choice of orderOfProviders) {
+    if (choice === "resend" && resend) {
+      const result = await sendViaResend(resend, params);
+      if (result.delivered) {
+        return { ...result, fallbackUsed: Boolean(primaryError), primaryError };
       }
-      const errText = await res.text();
-      console.warn("Resend API error:", errText);
-      return { delivered: false, provider: "resend", error: errText };
-    } catch (err) {
-      console.warn("Resend fetch error:", (err as Error).message);
-      return { delivered: false, provider: "resend", error: (err as Error).message };
+      primaryError = primaryError || result.error;
+    }
+
+    if (choice === "smtp" && smtp) {
+      const result = await sendViaSmtp(smtp, params);
+      if (result.delivered) {
+        return { ...result, fallbackUsed: Boolean(primaryError), primaryError };
+      }
+      primaryError = primaryError || result.error;
     }
   }
 
   return {
     delivered: false,
     provider: "none",
-    error: "No SMTP (SMTP_USER + SMTP_PASS) or RESEND_API_KEY configured in environment variables.",
+    error:
+      primaryError ||
+      "No RESEND_API_KEY or SMTP (SMTP_USER + SMTP_PASS) configured in environment variables.",
   };
 }
 
@@ -327,6 +406,102 @@ export async function sendOrderInvoiceEmails(order: StoreOrder): Promise<{
     adminEmailSent: adminRes.delivered,
     provider: custRes.provider !== "none" ? custRes.provider : adminRes.provider,
   };
+}
+
+export async function sendOrderInvoiceToCustomer(order: StoreOrder): Promise<{
+  delivered: boolean;
+  provider: string;
+  error?: string;
+}> {
+  if (!order.customer?.email || !order.customer.email.includes("@")) {
+    return { delivered: false, provider: "none", error: "Customer email address is missing or invalid." };
+  }
+  const invoiceNumber = `INV-${order.orderNumber || order.id.replace(/^LIM-ORD-/, "")}`;
+  const html = buildOrderInvoiceHtml(order);
+  const adminEmail = getAdminNotificationEmail();
+
+  return sendMail({
+    to: order.customer.email,
+    subject: `Invoice ${invoiceNumber} for Order #${order.orderNumber} | LIGHTINMOTION`,
+    html,
+    replyTo: adminEmail,
+  });
+}
+
+export async function sendOrderShippingUpdateEmail(order: StoreOrder): Promise<{
+  delivered: boolean;
+  provider: string;
+  error?: string;
+}> {
+  if (!order.customer?.email || !order.customer.email.includes("@")) {
+    return { delivered: false, provider: "none", error: "Customer email address is missing." };
+  }
+
+  const adminEmail = getAdminNotificationEmail();
+  const customerName = `${order.customer.firstName} ${order.customer.lastName || ""}`.trim() || "Customer";
+  const statusLabel =
+    order.fulfillment.status === "Delivered"
+      ? "Delivered"
+      : order.fulfillment.status === "In Transit"
+        ? "In Transit"
+        : "Dispatched & Shipped";
+
+  const trackingBlock = order.fulfillment.trackingNumber
+    ? `
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:16px;margin:18px 0;">
+        <div style="font-size:11px;text-transform:uppercase;letter-spacing:0.12em;color:#64748b;font-weight:700;">Shipment Tracking Details</div>
+        <div style="margin-top:8px;font-size:13.5px;color:#0f172a;">
+          <strong>Courier Partner:</strong> ${escapeHtml(order.fulfillment.carrier || "Express Courier")}<br/>
+          <strong>Tracking / AWB Number:</strong> <span style="font-family:monospace;font-weight:700;">${escapeHtml(order.fulfillment.trackingNumber)}</span><br/>
+          <strong>Status:</strong> ${escapeHtml(statusLabel)}
+        </div>
+      </div>
+    `
+    : "";
+
+  const itemSummary = (order.items || [])
+    .map(
+      (it) =>
+        `<li style="margin-bottom:6px;">${escapeHtml(it.title)} (${escapeHtml(it.variantName)}) &times; ${it.quantity} — <strong>${formatINR(it.price * it.quantity)}</strong></li>`
+    )
+    .join("");
+
+  const html = `
+  <!doctype html>
+  <html>
+  <body style="margin:0;padding:0;background:#f5f5f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#111;">
+    <div style="max-width:600px;margin:24px auto;background:#ffffff;border:1px solid #e5e5e5;border-radius:12px;overflow:hidden;">
+      <div style="background:#0d0d0d;color:#ffffff;padding:22px 26px;">
+        <div style="font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:#a3a3a3;">Shipment Update • Order #${escapeHtml(order.orderNumber)}</div>
+        <div style="font-size:20px;font-weight:900;margin-top:4px;">Your LIGHTINMOTION order is ${escapeHtml(statusLabel)}</div>
+      </div>
+      <div style="padding:24px 26px;font-size:13.5px;line-height:1.6;color:#222;">
+        <p style="margin:0 0 12px;">Hi <strong>${escapeHtml(customerName)}</strong>,</p>
+        <p style="margin:0 0 12px;">
+          Great news! Your order <strong>#${escapeHtml(order.orderNumber)}</strong> status has been updated to <strong>${escapeHtml(statusLabel)}</strong>.
+        </p>
+        ${trackingBlock}
+        <div style="margin-top:16px;">
+          <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#555;">Items in this shipment:</strong>
+          <ul style="padding-left:18px;margin:8px 0 0;font-size:13px;">
+            ${itemSummary}
+          </ul>
+        </div>
+        <p style="margin:18px 0 0;font-size:12.5px;color:#555;">
+          Need help or installation guidance? Visit <a href="https://lightinmotionofficial.com/setup-guide" style="color:#111;font-weight:700;">lightinmotionofficial.com/setup-guide</a> or reply to this email.
+        </p>
+      </div>
+    </div>
+  </body>
+  </html>
+  `;
+
+  return sendMail({
+    to: order.customer.email,
+    subject: `Order #${order.orderNumber} ${statusLabel}${order.fulfillment.trackingNumber ? ` (AWB: ${order.fulfillment.trackingNumber})` : ""} | LIGHTINMOTION`,
+    html,
+    replyTo: adminEmail,
+  });
 }
 
 export async function sendInquiryNotificationEmails(inquiry: StoredInquiry): Promise<{

@@ -11,7 +11,11 @@ import {
 } from "@/lib/data/orders-store";
 import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
-import { sendOrderInvoiceEmails } from "@/lib/email/mailer";
+import {
+  sendOrderInvoiceEmails,
+  sendOrderInvoiceToCustomer,
+  sendOrderShippingUpdateEmail,
+} from "@/lib/email/mailer";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -224,6 +228,38 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
+    if (action === "sendInvoice") {
+      if (!orderId) {
+        return NextResponse.json({ success: false, error: "orderId is required" }, { status: 400 });
+      }
+      const allOrders = await getOrdersAsync();
+      const targetOrder = allOrders.find((o) => o.id === orderId);
+      if (!targetOrder) {
+        return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
+      }
+
+      const emailRes = await sendOrderInvoiceToCustomer(targetOrder);
+      let latestResult = null;
+      if (emailRes.delivered) {
+        latestResult = await editOrderAsync(orderId, {
+          timelineEvent: {
+            message: `Invoice emailed to ${targetOrder.customer.email} (via ${emailRes.provider})`,
+            author: "Email Automation",
+            type: "system",
+          },
+        });
+      }
+
+      return NextResponse.json({
+        success: emailRes.delivered,
+        delivered: emailRes.delivered,
+        provider: emailRes.provider,
+        error: emailRes.error,
+        order: latestResult?.order || targetOrder,
+        orders: latestResult?.orders,
+      });
+    }
+
     if (action === "syncShiprocket") {
       const currentOrders = await getOrdersAsync();
       let updatedCount = 0;
@@ -256,7 +292,7 @@ export async function PATCH(req: NextRequest) {
           nextDelivery = undefined;
         }
 
-        await updateOrderStatusAsync(order.id, {
+        const updatedOrder = await updateOrderStatusAsync(order.id, {
           cancelled: nextFulfillment === "Cancelled",
           fulfillment: {
             ...order.fulfillment,
@@ -267,6 +303,17 @@ export async function PATCH(req: NextRequest) {
           deliveryStatus: nextDelivery,
         });
         updatedCount += 1;
+
+        const statusChangedToShipped =
+          updatedOrder &&
+          (nextFulfillment === "Fulfilled" ||
+            nextFulfillment === "In Transit" ||
+            nextFulfillment === "Delivered") &&
+          (nextFulfillment !== order.fulfillment.status ||
+            (sr.awbCode && sr.awbCode !== order.fulfillment.trackingNumber));
+        if (statusChangedToShipped && updatedOrder) {
+          await sendOrderShippingUpdateEmail(updatedOrder).catch(() => {});
+        }
       }
 
       const freshOrders = await getOrdersAsync();
@@ -341,7 +388,27 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
     }
 
-    return NextResponse.json({ success: true, order: updated });
+    let emailNotification: { delivered: boolean; provider: string; error?: string } | undefined;
+    if (
+      body.notifyCustomer !== false &&
+      (fulfillmentStatus === "Fulfilled" ||
+        fulfillmentStatus === "In Transit" ||
+        fulfillmentStatus === "Delivered" ||
+        Boolean(trackingNumber))
+    ) {
+      emailNotification = await sendOrderShippingUpdateEmail(updated);
+      if (emailNotification.delivered) {
+        await editOrderAsync(orderId, {
+          timelineEvent: {
+            message: `Shipping update emailed to ${updated.customer.email} (via ${emailNotification.provider})`,
+            author: "Email Automation",
+            type: "fulfillment",
+          },
+        }).catch(() => {});
+      }
+    }
+
+    return NextResponse.json({ success: true, order: updated, emailNotification });
   } catch (error) {
     console.error("Failed to update order:", error);
     return NextResponse.json({ success: false, error: "Failed to update order" }, { status: 500 });

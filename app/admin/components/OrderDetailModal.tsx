@@ -465,34 +465,39 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     });
   };
 
-  const handleSendInvoice = () => {
-    const summary = [
-      `Invoice for Order #${order.orderNumber} - LIGHTINMOTION`,
-      `Customer: ${order.customer.firstName} ${order.customer.lastName}`,
-      `Items:`,
-      ...order.items.map(
-        (i) => `• ${i.title} (${i.variantName}) x ${i.quantity} = ${formatINR(i.price * i.quantity)}`
-      ),
-      `Subtotal: ${formatINR(order.subtotal)}`,
-      order.discount > 0 ? `Discount: -${formatINR(order.discount)}` : null,
-      `Shipping: ${formatINR(order.shipping)}`,
-      `Total: ${formatINR(order.total)}`,
-      `Paid: ${formatINR(paidAmount)} | Balance Due: ${formatINR(balanceAmount)}`,
-    ]
-      .filter(Boolean)
-      .join("\n");
-
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(summary).catch(() => {});
+  const handleSendInvoice = async () => {
+    if (!order.customer?.email || !order.customer.email.includes("@")) {
+      alert("This order does not have a valid customer email address.");
+      return;
     }
-    showToast("Invoice summary copied! Opening email client...");
-    if (order.customer.email) {
-      window.open(
-        `mailto:${encodeURIComponent(order.customer.email)}?subject=${encodeURIComponent(
-          `Invoice for Order #${order.orderNumber} - LIGHTINMOTION`
-        )}&body=${encodeURIComponent(summary)}`,
-        "_blank"
-      );
+
+    setIsSaving(true);
+    try {
+      const res = await fetch("/api/order", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "sendInvoice",
+          orderId: order.id,
+        }),
+      });
+      const data = await res.json();
+      if (data?.delivered) {
+        if (data.order) {
+          onOrderUpdated(data.order, data.orders);
+        }
+        showToast(`✓ Invoice emailed to ${order.customer.email} (${data.provider})`);
+      } else {
+        alert(
+          `Could not deliver automated email: ${
+            data?.error || "Verify Resend domain DNS or Gmail SMTP settings in Admin → Settings → Notifications."
+          }`
+        );
+      }
+    } catch {
+      alert("Network error while sending invoice email.");
+    } finally {
+      setIsSaving(false);
     }
   };
 
