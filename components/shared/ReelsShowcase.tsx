@@ -179,6 +179,17 @@ const INITIAL_REELS: ReelItem[] = [
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DfbrAFDhy_f/",
   },
+  {
+    id: "instagram-reel-15",
+    filename: "instagram-reel-15.mp4",
+    src: "/reels/instagram-reel-15.mp4",
+    title: "Real-Time RGB Sync Setup by @reckneo_ig",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DVX5tQWD2bK/",
+  },
 ];
 
 function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): ReelItem[] {

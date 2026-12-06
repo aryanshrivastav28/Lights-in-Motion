@@ -131,6 +131,14 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DfbrAFDhy_f/",
   },
+  "instagram-reel-15.mp4": {
+    title: "Real-Time RGB Sync Setup by @reckneo_ig",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/DVX5tQWD2bK/",
+  },
 };
 
 export async function GET() {
