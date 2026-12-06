@@ -716,7 +716,8 @@ async function optimizeLargeVideoForWeb(
   file: File,
   onProgress?: (pct: number) => void
 ): Promise<File> {
-  if (typeof window === "undefined" || file.size <= 10 * 1024 * 1024) {
+  // Only compress very large raw videos (> 35 MB) so 1080p uploads keep crisp clarity
+  if (typeof window === "undefined" || file.size <= 35 * 1024 * 1024) {
     return file;
   }
   if (typeof MediaRecorder === "undefined" || !("captureStream" in HTMLVideoElement.prototype)) {
@@ -764,9 +765,9 @@ async function optimizeLargeVideoForWeb(
       }
 
       try {
-        const scale = Math.min(1, 1280 / Math.max(video.videoWidth || 1280, video.videoHeight || 720));
-        const targetW = Math.max(2, Math.round(((video.videoWidth || 1280) * scale) / 2) * 2);
-        const targetH = Math.max(2, Math.round(((video.videoHeight || 720) * scale) / 2) * 2);
+        const scale = Math.min(1, 1920 / Math.max(video.videoWidth || 1920, video.videoHeight || 1080));
+        const targetW = Math.max(2, Math.round(((video.videoWidth || 1920) * scale) / 2) * 2);
+        const targetH = Math.max(2, Math.round(((video.videoHeight || 1080) * scale) / 2) * 2);
 
         const canvas = document.createElement("canvas");
         canvas.width = targetW;
@@ -787,8 +788,8 @@ async function optimizeLargeVideoForWeb(
 
         const recorder = new MediaRecorder(combinedStream, {
           mimeType: chosenMime,
-          videoBitsPerSecond: 1_500_000,
-          audioBitsPerSecond: 96_000,
+          videoBitsPerSecond: 5_000_000,
+          audioBitsPerSecond: 128_000,
         });
 
         const chunks: BlobPart[] = [];

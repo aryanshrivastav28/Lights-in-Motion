@@ -288,7 +288,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
                 <div className="pt-3 border-t border-neutral-800 text-xs text-neutral-400 space-y-2">
                   <p>• Automated AWB generation & courier selection (BlueDart, Delhivery, Ekart, DTDC)</p>
-                  <p>• Auto-sync live customer orders directly into Shiprocket Ready to Ship queue</p>
+                  <p>• Auto-sync live customer orders &amp; shipping status directly between Admin &amp; Shiprocket</p>
+                  <div className="mt-2 p-3 rounded-lg bg-[#161616] border border-neutral-800 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] uppercase tracking-wider text-neutral-500 block font-bold">
+                        Shiprocket Real-Time Webhook URL
+                      </span>
+                      <span className="font-mono text-neutral-200 text-[11px]">
+                        https://lightinmotionofficial.com/api/shiprocket/webhook
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard
+                          ?.writeText("https://lightinmotionofficial.com/api/shiprocket/webhook")
+                          .catch(() => {});
+                      }}
+                      className="px-2.5 py-1 rounded bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-semibold text-[11px] cursor-pointer"
+                    >
+                      Copy URL
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

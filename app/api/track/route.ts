@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getOrdersAsync, updateOrderStatusAsync, type StoreOrder } from "@/lib/data/orders-store";
+import { getOrdersAsync, type StoreOrder } from "@/lib/data/orders-store";
 import {
   createOrderViewToken,
   sanitizeOrderForCustomerView,
   verifyOrderViewToken,
 } from "@/lib/security/order-token";
 import { shiprocket } from "@/lib/shipping/shiprocket";
+import { applyShiprocketSnapshotToOrder } from "@/lib/shipping/shiprocket-sync";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -35,46 +36,33 @@ async function refreshLiveShiprocketIfNeeded(order: StoreOrder): Promise<StoreOr
   }
 
   try {
-    const sr = await shiprocket.getOrderStatus(order.shiprocketOrderId);
-    if (!sr.success) return order;
-
-    const upper = (sr.status || "").toUpperCase();
-    const hasAwb = Boolean(sr.awbCode);
-    let nextFulfillment: StoreOrder["fulfillment"]["status"] = order.fulfillment.status;
-    let nextDelivery: StoreOrder["deliveryStatus"] = order.deliveryStatus;
-
-    if (upper.includes("CANCEL")) {
-      nextFulfillment = "Cancelled";
-      nextDelivery = "Cancelled";
-    } else if (upper.includes("DELIVERED")) {
-      nextFulfillment = "Delivered";
-      nextDelivery = "Delivered";
-    } else if (upper.includes("TRANSIT") || upper.includes("OUT FOR") || upper.includes("PICKED")) {
-      nextFulfillment = "In Transit";
-      nextDelivery = "In transit";
-    } else if (hasAwb || upper.includes("AWB") || upper.includes("READY TO SHIP")) {
-      nextFulfillment = "Fulfilled";
-      nextDelivery = "Tracking added";
+    if (order.shiprocketOrderId) {
+      const sr = await shiprocket.getOrderStatus(order.shiprocketOrderId);
+      if (sr.success) {
+        const res = await applyShiprocketSnapshotToOrder(
+          order,
+          {
+            shiprocketOrderId: order.shiprocketOrderId,
+            shipmentId: sr.shipmentId,
+            status: sr.status,
+            awbCode: sr.awbCode,
+            courierName: sr.courierName,
+          },
+          false
+        );
+        return res.order;
+      }
+    } else {
+      const list = await shiprocket.listRecentOrders(40);
+      const matched = list.find(
+        (r) => r.channelOrderId.toUpperCase() === order.id.toUpperCase()
+      );
+      if (matched) {
+        const res = await applyShiprocketSnapshotToOrder(order, matched, false);
+        return res.order;
+      }
     }
-
-    const changed =
-      nextFulfillment !== order.fulfillment.status ||
-      (sr.awbCode && sr.awbCode !== order.fulfillment.trackingNumber) ||
-      nextDelivery !== order.deliveryStatus;
-
-    if (!changed) return order;
-
-    const updated = await updateOrderStatusAsync(order.id, {
-      cancelled: nextFulfillment === "Cancelled",
-      fulfillment: {
-        ...order.fulfillment,
-        status: nextFulfillment,
-        trackingNumber: sr.awbCode || order.fulfillment.trackingNumber,
-        carrier: sr.courierName || order.fulfillment.carrier,
-      },
-      deliveryStatus: nextDelivery,
-    });
-    return updated || order;
+    return order;
   } catch {
     return order;
   }

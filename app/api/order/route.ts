@@ -12,6 +12,7 @@ import {
 } from "@/lib/data/orders-store";
 import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
+import { syncOrdersWithShiprocket } from "@/lib/shipping/shiprocket-sync";
 import {
   buildOrderConfirmationEmailData,
   buildOrderShippingEmailData,
@@ -25,7 +26,25 @@ export const revalidate = 0;
 
 export async function GET(req: NextRequest) {
   try {
-    const orders = await getOrdersAsync();
+    const syncRequested = req.nextUrl.searchParams.get("sync") === "1";
+    const forceSync = req.nextUrl.searchParams.get("force") === "1";
+
+    let orders: StoreOrder[];
+    let syncedCount = 0;
+
+    if (syncRequested && shiprocket.isConfigured()) {
+      const syncOutcome = await Promise.race([
+        syncOrdersWithShiprocket({ force: forceSync, sendEmails: true }),
+        new Promise<{ updatedCount: number; orders: StoreOrder[] | null }>((resolve) =>
+          setTimeout(() => resolve({ updatedCount: 0, orders: null }), 4500)
+        ),
+      ]);
+      syncedCount = syncOutcome.updatedCount;
+      orders = syncOutcome.orders ?? (await getOrdersAsync());
+    } else {
+      orders = await getOrdersAsync();
+    }
+
     const previewOrderId = req.nextUrl.searchParams.get("previewOrderId");
     if (previewOrderId) {
       const target = orders.find((o) => o.id === previewOrderId);
@@ -40,12 +59,16 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ success: true, preview, kind });
     }
 
-    return NextResponse.json({
-      success: true,
-      orders,
-      count: orders.length,
-      shiprocketConfigured: shiprocket.isConfigured(),
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        orders,
+        count: orders.length,
+        syncedCount,
+        shiprocketConfigured: shiprocket.isConfigured(),
+      },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (error) {
     console.error("Failed to fetch orders:", error);
     return NextResponse.json({ success: false, error: "Internal server error" }, { status: 500 });
@@ -372,87 +395,15 @@ export async function PATCH(req: NextRequest) {
     }
 
     if (action === "syncShiprocket") {
-      const currentOrders = await getOrdersAsync();
-      let updatedCount = 0;
-      for (const order of currentOrders) {
-        if (order.cancelled || order.fulfillment.status === "Cancelled") continue;
-        if (!order.shiprocketOrderId) continue;
+      const { updatedCount, orders } = await syncOrdersWithShiprocket({
+        force: true,
+        sendEmails: true,
+      });
 
-        const sr = await shiprocket.getOrderStatus(order.shiprocketOrderId);
-        if (!sr.success) continue;
-
-        const upper = (sr.status || "").toUpperCase();
-        const hasAwb = Boolean(sr.awbCode);
-        let nextFulfillment: StoreOrder["fulfillment"]["status"] = order.fulfillment.status;
-        let nextDelivery: StoreOrder["deliveryStatus"] = order.deliveryStatus;
-
-        if (upper.includes("CANCEL")) {
-          nextFulfillment = "Cancelled";
-          nextDelivery = "Cancelled";
-        } else if (upper.includes("DELIVERED")) {
-          nextFulfillment = "Delivered";
-          nextDelivery = "Delivered";
-        } else if (upper.includes("TRANSIT") || upper.includes("OUT FOR") || upper.includes("PICKED")) {
-          nextFulfillment = "In Transit";
-          nextDelivery = "In transit";
-        } else if (hasAwb || upper.includes("AWB") || upper.includes("READY TO SHIP")) {
-          nextFulfillment = "Fulfilled";
-          nextDelivery = "Tracking added";
-        } else {
-          nextFulfillment = "Unfulfilled";
-          nextDelivery = undefined;
-        }
-
-        const updatedOrder = await updateOrderStatusAsync(order.id, {
-          cancelled: nextFulfillment === "Cancelled",
-          fulfillment: {
-            ...order.fulfillment,
-            status: nextFulfillment,
-            trackingNumber: sr.awbCode || order.fulfillment.trackingNumber,
-            carrier: sr.courierName || order.fulfillment.carrier,
-          },
-          deliveryStatus: nextDelivery,
-        });
-        updatedCount += 1;
-
-        const statusChangedToShipped =
-          updatedOrder &&
-          (nextFulfillment === "Fulfilled" ||
-            nextFulfillment === "In Transit" ||
-            nextFulfillment === "Delivered") &&
-          (nextFulfillment !== order.fulfillment.status ||
-            (sr.awbCode && sr.awbCode !== order.fulfillment.trackingNumber));
-        if (statusChangedToShipped && updatedOrder) {
-          const srMail = await sendOrderShippingUpdateEmail(updatedOrder).catch(() => null);
-          if (srMail && updatedOrder.customer?.email) {
-            const custName = `${updatedOrder.customer.firstName} ${updatedOrder.customer.lastName || ""}`.trim();
-            await editOrderAsync(order.id, {
-              timelineEvent: {
-                message: srMail.delivered
-                  ? `Shipping confirmation email was sent to ${custName} (${updatedOrder.customer.email}).`
-                  : `Shipping confirmation email failed for ${custName} (${updatedOrder.customer.email}).`,
-                author: "Email Automation",
-                type: "email",
-                emailLog: {
-                  kind: "shipping",
-                  subject: srMail.subject,
-                  to: updatedOrder.customer.email,
-                  status: srMail.delivered ? "Delivered" : "Failed",
-                  provider: srMail.provider,
-                  error: srMail.error,
-                  html: srMail.html,
-                },
-              },
-            }).catch(() => {});
-          }
-        }
-      }
-
-      const freshOrders = await getOrdersAsync();
       return NextResponse.json({
         success: true,
         updatedCount,
-        orders: freshOrders,
+        orders,
       });
     }
 

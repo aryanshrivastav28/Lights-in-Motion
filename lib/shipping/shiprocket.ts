@@ -515,8 +515,95 @@ class ShiprocketClient {
     }
   }
 
+  private pickActiveShipment(orderData: any) {
+    const rawShipments = orderData?.shipments;
+    const list: any[] = Array.isArray(rawShipments)
+      ? rawShipments
+      : rawShipments && typeof rawShipments === "object"
+        ? [rawShipments]
+        : [];
+
+    if (list.length === 0) return null;
+
+    const withAwbNotCancelled = list.find(
+      (s) =>
+        (s?.awb || s?.awb_code) &&
+        !String(s?.status || "").toUpperCase().includes("CANCEL")
+    );
+    if (withAwbNotCancelled) return withAwbNotCancelled;
+
+    const notCancelled = list.find(
+      (s) => !String(s?.status || "").toUpperCase().includes("CANCEL")
+    );
+    return notCancelled || list[list.length - 1];
+  }
+
+  async listRecentOrders(perPage = 50): Promise<
+    Array<{
+      shiprocketOrderId: number;
+      shipmentId?: number;
+      channelOrderId: string;
+      status?: string;
+      awbCode?: string;
+      courierName?: string;
+    }>
+  > {
+    try {
+      let token = await this.getAuthToken();
+      if (!token || token.startsWith("dev_mock")) {
+        return [];
+      }
+
+      const fetchList = (authToken: string) =>
+        fetch(
+          `https://apiv2.shiprocket.in/v1/external/orders?per_page=${perPage}&sort=DESC`,
+          { headers: { Authorization: `Bearer ${authToken}` } }
+        );
+
+      let res = await fetchList(token);
+      if (res.status === 401) {
+        token = await this.getAuthToken(true);
+        if (!token.startsWith("dev_mock")) {
+          res = await fetchList(token);
+        }
+      }
+
+      if (!res.ok) return [];
+      const json = await res.json();
+      const rows: any[] = Array.isArray(json?.data) ? json.data : [];
+
+      return rows
+        .map((row) => {
+          const ship = this.pickActiveShipment(row);
+          const awbCode =
+            String(ship?.awb || ship?.awb_code || row?.awb_code || "").trim() ||
+            undefined;
+          const courierName =
+            String(
+              ship?.courier || ship?.courier_name || row?.courier_name || ""
+            ).trim() || undefined;
+          const status =
+            String(row?.status || ship?.status || "").trim() || undefined;
+          const channelOrderId = String(row?.channel_order_id || "").trim();
+
+          return {
+            shiprocketOrderId: Number(row?.id || 0),
+            shipmentId: ship?.id ? Number(ship.id) : undefined,
+            channelOrderId,
+            status,
+            awbCode,
+            courierName,
+          };
+        })
+        .filter((r) => r.shiprocketOrderId > 0 && Boolean(r.channelOrderId));
+    } catch {
+      return [];
+    }
+  }
+
   async getOrderStatus(shiprocketOrderId: number): Promise<{
     success: boolean;
+    shipmentId?: number;
     status?: string;
     awbCode?: string;
     courierName?: string;
@@ -543,12 +630,18 @@ class ShiprocketClient {
       if (!res.ok) return { success: false };
       const json = await res.json();
       const orderData = json?.data;
-      const ship = Array.isArray(orderData?.shipments) ? orderData.shipments[0] : orderData?.shipments;
+      const ship = this.pickActiveShipment(orderData);
       return {
         success: true,
+        shipmentId: ship?.id ? Number(ship.id) : undefined,
         status: String(ship?.status || orderData?.status || "").trim() || undefined,
-        awbCode: String(ship?.awb || "").trim() || undefined,
-        courierName: String(ship?.courier || "").trim() || undefined,
+        awbCode:
+          String(ship?.awb || ship?.awb_code || orderData?.awb_code || "").trim() ||
+          undefined,
+        courierName:
+          String(
+            ship?.courier || ship?.courier_name || orderData?.courier_name || ""
+          ).trim() || undefined,
       };
     } catch {
       return { success: false };

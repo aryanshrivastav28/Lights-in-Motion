@@ -247,18 +247,24 @@ export default function ShopifyAdminDashboard() {
     } catch {}
   };
 
-  // Fetch orders from server
-  const fetchOrders = async () => {
+  // Fetch orders from server (auto-syncs live Shiprocket status when requested)
+  const fetchOrders = async (syncShiprocket = true, forceSync = false) => {
     try {
       // Clear legacy mock cached orders
       try {
         localStorage.removeItem("lim_persisted_orders_v1");
       } catch {}
 
-      const res = await fetch("/api/order");
+      const query = syncShiprocket
+        ? `?sync=1${forceSync ? "&force=1" : ""}`
+        : "";
+      const res = await fetch(`/api/order${query}`, { cache: "no-store" });
       const data = await res.json();
       if (data.success && Array.isArray(data.orders)) {
         setOrders(data.orders);
+        setSelectedOrder((prev) =>
+          prev ? data.orders.find((o: StoreOrder) => o.id === prev.id) || prev : null
+        );
       } else {
         setOrders([]);
       }
@@ -390,14 +396,14 @@ export default function ShopifyAdminDashboard() {
   };
 
   useEffect(() => {
-    fetchOrders();
+    fetchOrders(true, false);
     fetchLiveStats();
     fetchDiscounts();
-    // Poll every 15 seconds for incoming live orders & live website visits
+    // Poll every 20 seconds for incoming live orders, Shiprocket updates & live website visits
     const interval = setInterval(() => {
-      fetchOrders();
+      fetchOrders(true, false);
       fetchLiveStats();
-    }, 15000);
+    }, 20000);
     return () => clearInterval(interval);
   }, []);
 
@@ -1630,7 +1636,7 @@ export default function ShopifyAdminDashboard() {
                           type="button"
                           onClick={() => {
                             setMoreActionsOpen(false);
-                            fetchOrders();
+                            fetchOrders(true, true);
                           }}
                           className="w-full text-left px-3.5 py-2 text-[#303030] hover:bg-[#f5f5f5] transition-colors cursor-pointer"
                         >
