@@ -6,10 +6,27 @@ export interface OrderItem {
   title: string;
   variantId: string;
   variantName: string;
+  sku?: string;
+  isCustom?: boolean;
   price: number;
   compareAtPrice?: number;
   image: string;
   quantity: number;
+}
+
+export interface OrderShippingFee {
+  id: string;
+  name: string;
+  amount: number;
+}
+
+export interface OrderTimelineEvent {
+  id: string;
+  message: string;
+  detail?: string;
+  author?: string;
+  createdAt: string;
+  type?: "system" | "comment" | "edit" | "payment" | "fulfillment";
 }
 
 export interface StoreOrder {
@@ -56,6 +73,11 @@ export interface StoreOrder {
     | "Attempted delivery"
     | "Cancelled";
   deliveryMethod?: "Normal" | "Fast";
+  shippingLabel?: string;
+  shippingFees?: OrderShippingFee[];
+  paidAmount?: number;
+  timeline?: OrderTimelineEvent[];
+  lastEditReason?: string;
   tags?: string[];
   referrer?: string;
   items: OrderItem[];
@@ -231,6 +253,128 @@ export async function updateOrderStatusAsync(
 
   await setCloudValue(ORDERS_KV_KEY, ordersStore);
   return ordersStore[index];
+}
+
+export interface EditOrderPayload {
+  items?: OrderItem[];
+  discount?: number;
+  discountCode?: string;
+  shipping?: number;
+  shippingLabel?: string;
+  shippingFees?: OrderShippingFee[];
+  paidAmount?: number;
+  customer?: Partial<StoreOrder["customer"]>;
+  delivery?: Partial<StoreOrder["delivery"]>;
+  payment?: Partial<StoreOrder["payment"]>;
+  fulfillment?: Partial<StoreOrder["fulfillment"]>;
+  deliveryStatus?: StoreOrder["deliveryStatus"];
+  deliveryMethod?: StoreOrder["deliveryMethod"];
+  notes?: string;
+  tags?: string[];
+  reason?: string;
+  timelineEvent?: Omit<OrderTimelineEvent, "id" | "createdAt"> & {
+    id?: string;
+    createdAt?: string;
+  };
+}
+
+export async function editOrderAsync(
+  orderId: string,
+  payload: EditOrderPayload
+): Promise<{ order: StoreOrder; orders: StoreOrder[] } | null> {
+  await getOrdersAsync();
+  const index = ordersStore.findIndex((o) => o.id === orderId);
+  if (index === -1) return null;
+
+  const existing = ordersStore[index];
+  const nextItems = Array.isArray(payload.items) ? payload.items : existing.items;
+  const computedSubtotal = nextItems.reduce(
+    (sum, item) => sum + Math.max(0, Number(item.price) || 0) * Math.max(1, Number(item.quantity) || 1),
+    0
+  );
+  const nextDiscount =
+    payload.discount !== undefined ? Math.max(0, Number(payload.discount) || 0) : existing.discount || 0;
+
+  let nextShipping = existing.shipping || 0;
+  let nextShippingFees = existing.shippingFees;
+  let nextShippingLabel = existing.shippingLabel;
+
+  if (Array.isArray(payload.shippingFees)) {
+    nextShippingFees = payload.shippingFees.map((f, idx) => ({
+      id: f.id || `fee_${Date.now()}_${idx}`,
+      name: (f.name || "Shipping").trim(),
+      amount: Math.max(0, Number(f.amount) || 0),
+    }));
+    nextShipping = nextShippingFees.reduce((sum, f) => sum + f.amount, 0);
+    nextShippingLabel =
+      payload.shippingLabel !== undefined
+        ? payload.shippingLabel
+        : nextShippingFees.length > 0
+          ? nextShippingFees.map((f) => f.name).join(" + ")
+          : existing.deliveryMethod || "Normal";
+  } else if (payload.shipping !== undefined) {
+    nextShipping = Math.max(0, Number(payload.shipping) || 0);
+    if (payload.shippingLabel !== undefined) {
+      nextShippingLabel = payload.shippingLabel;
+    }
+  } else if (payload.shippingLabel !== undefined) {
+    nextShippingLabel = payload.shippingLabel;
+  }
+
+  const nextSubtotal = Array.isArray(payload.items) ? computedSubtotal : existing.subtotal;
+  const nextTotal = Math.max(0, nextSubtotal - nextDiscount + nextShipping);
+
+  const existingTimeline = Array.isArray(existing.timeline) ? [...existing.timeline] : [];
+  if (payload.timelineEvent && payload.timelineEvent.message?.trim()) {
+    existingTimeline.unshift({
+      id: payload.timelineEvent.id || `evt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      message: payload.timelineEvent.message.trim(),
+      detail: payload.timelineEvent.detail,
+      author: payload.timelineEvent.author || "Admin Staff",
+      createdAt: payload.timelineEvent.createdAt || new Date().toISOString(),
+      type: payload.timelineEvent.type || "edit",
+    });
+  }
+
+  const updated: StoreOrder = {
+    ...existing,
+    items: nextItems,
+    subtotal: nextSubtotal,
+    discount: nextDiscount,
+    discountCode:
+      payload.discountCode !== undefined ? payload.discountCode : existing.discountCode,
+    shipping: nextShipping,
+    shippingLabel: nextShippingLabel,
+    shippingFees: nextShippingFees,
+    total: nextTotal,
+    paidAmount:
+      payload.paidAmount !== undefined
+        ? Math.max(0, Number(payload.paidAmount) || 0)
+        : payload.payment?.status === "Paid"
+          ? nextTotal
+          : payload.payment?.status === "Pending" || payload.payment?.status === "Refunded"
+            ? 0
+            : existing.paidAmount,
+    customer: payload.customer ? { ...existing.customer, ...payload.customer } : existing.customer,
+    delivery: payload.delivery ? { ...existing.delivery, ...payload.delivery } : existing.delivery,
+    payment: payload.payment ? { ...existing.payment, ...payload.payment } : existing.payment,
+    fulfillment: payload.fulfillment
+      ? { ...existing.fulfillment, ...payload.fulfillment }
+      : existing.fulfillment,
+    deliveryStatus:
+      payload.deliveryStatus !== undefined ? payload.deliveryStatus : existing.deliveryStatus,
+    deliveryMethod:
+      payload.deliveryMethod !== undefined ? payload.deliveryMethod : existing.deliveryMethod,
+    notes: payload.notes !== undefined ? payload.notes : existing.notes,
+    tags: payload.tags !== undefined ? payload.tags : existing.tags,
+    lastEditReason:
+      payload.reason !== undefined ? payload.reason : existing.lastEditReason,
+    timeline: existingTimeline.slice(0, 50),
+  };
+
+  ordersStore = ordersStore.map((o) => (o.id === orderId ? updated : o));
+  await setCloudValue(ORDERS_KV_KEY, ordersStore);
+  return { order: updated, orders: ordersStore };
 }
 
 export async function cancelOrdersAsync(orderIds: string[]): Promise<{

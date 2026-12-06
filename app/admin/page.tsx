@@ -12,6 +12,7 @@ import { TopMarketingChannelsCard } from "@/app/admin/components/TopMarketingCha
 import { LiveView } from "@/app/admin/components/LiveView";
 import { SettingsModal } from "@/app/admin/components/SettingsModal";
 import { ProductEditorModal } from "@/app/admin/components/ProductEditorModal";
+import { OrderDetailModal } from "@/app/admin/components/OrderDetailModal";
 import { SetupGuideManager } from "@/app/admin/components/SetupGuideManager";
 import { InquiriesManager } from "@/app/admin/components/InquiriesManager";
 import { ReviewsManager } from "@/app/admin/components/ReviewsManager";
@@ -2779,258 +2780,35 @@ export default function ShopifyAdminDashboard() {
         </div>
       </div>
 
-      {/* 3. Order Details Slide-out Drawer */}
+      {/* 3. Full Shopify-Style Order Detail & Edit Modal */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex justify-end animate-in fade-in duration-150">
-          <div className="w-full max-w-xl bg-white h-full shadow-2xl flex flex-col z-10 animate-in slide-in-from-right duration-200 text-black">
-            {/* Drawer Header */}
-            <div className="p-5 px-6 border-b border-neutral-200 flex items-center justify-between shrink-0 bg-neutral-50">
-              <div className="flex items-center gap-3">
-                <h3 className="text-base font-extrabold text-black">
-                  Order #{selectedOrder.orderNumber}
-                </h3>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  selectedOrder.payment.status === "Paid" ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-800"
-                }`}>
-                  {selectedOrder.payment.status}
-                </span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                  selectedOrder.fulfillment.status === "Fulfilled" ? "bg-neutral-100 text-neutral-800" : "bg-amber-50 text-amber-700 border border-amber-200"
-                }`}>
-                  {selectedOrder.fulfillment.status}
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelectedOrder(null)}
-                className="w-8 h-8 rounded-full bg-neutral-200 hover:bg-neutral-300 flex items-center justify-center text-neutral-600 hover:text-black font-bold cursor-pointer"
-              >
-                ✕
-              </button>
-            </div>
-
-            {/* Drawer Body */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6 text-xs">
-              {/* Customer & Delivery Card */}
-              <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 space-y-3">
-                <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Customer & Delivery Info</h4>
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <span className="text-neutral-500 block">Name</span>
-                    <span className="font-semibold text-black">{selectedOrder.customer.firstName} {selectedOrder.customer.lastName}</span>
-                  </div>
-                  <div>
-                    <span className="text-neutral-500 block">Contact Phone</span>
-                    <span className="font-semibold text-black font-mono">{selectedOrder.customer.phone}</span>
-                  </div>
-                  <div>
-                    <span className="text-neutral-500 block">Email Address</span>
-                    <span className="font-semibold text-black">{selectedOrder.customer.email}</span>
-                  </div>
-                  <div>
-                    <span className="text-neutral-500 block">Payment Method</span>
-                    <span className="font-semibold text-black uppercase">{selectedOrder.payment.method}</span>
-                  </div>
-                </div>
-
-                <div className="pt-2 border-t border-neutral-200">
-                  <span className="text-neutral-500 block">Shipping Address:</span>
-                  <p className="font-medium text-black mt-0.5 leading-relaxed">
-                    {selectedOrder.delivery.address}
-                    {selectedOrder.delivery.apartment ? `, ${selectedOrder.delivery.apartment}` : ""}, <br />
-                    {selectedOrder.delivery.city}, {selectedOrder.delivery.state} – <span className="font-mono font-bold">{selectedOrder.delivery.pinCode}</span>, {selectedOrder.delivery.country}
-                  </p>
-                </div>
-              </div>
-
-              {/* Ordered Items List */}
-              <div className="space-y-3">
-                <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Items Ordered</h4>
-                <div className="divide-y divide-neutral-200 border border-neutral-200 rounded-xl overflow-hidden">
-                  {selectedOrder.items.map((item, idx) => (
-                    <div key={idx} className="p-3.5 flex items-center justify-between bg-white">
-                      <div className="flex items-center gap-3">
-                        <div className="relative w-12 h-12 rounded-lg bg-neutral-100 border border-neutral-200 overflow-hidden shrink-0">
-                          <Image src={item.image} alt={item.title} fill className="object-cover" />
-                        </div>
-                        <div>
-                          <span className="font-bold text-black block">{item.title}</span>
-                          <span className="text-[11px] text-neutral-500">{item.variantName}</span>
-                          <span className="text-[11px] text-neutral-600 block mt-0.5">Qty: {item.quantity} × ₹{item.price}</span>
-                        </div>
-                      </div>
-                      <span className="font-black text-black">
-                        ₹{(item.price * item.quantity).toLocaleString("en-IN")}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Financial Breakdown */}
-              <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 space-y-2">
-                <div className="flex justify-between text-neutral-600">
-                  <span>Subtotal</span>
-                  <span>₹{selectedOrder.subtotal.toLocaleString("en-IN")}</span>
-                </div>
-                {selectedOrder.discount > 0 && (
-                  <div className="flex justify-between text-emerald-700 font-semibold">
-                    <span>Discount {selectedOrder.discountCode ? `(${selectedOrder.discountCode})` : ""}</span>
-                    <span>-₹{selectedOrder.discount.toLocaleString("en-IN")}</span>
-                  </div>
-                )}
-                <div className="flex justify-between text-neutral-600">
-                  <span>Shipping (Express Doorstep)</span>
-                  <span className="text-emerald-700 font-bold">FREE</span>
-                </div>
-                <div className="border-t border-neutral-200 pt-2 flex justify-between font-black text-sm text-black">
-                  <span>Total Amount</span>
-                  <span>₹{selectedOrder.total.toLocaleString("en-IN")}</span>
-                </div>
-              </div>
-
-              {/* Fulfillment Actions */}
-              <div className="space-y-3 pt-2">
-                <div className="flex items-center justify-between">
-                  <h4 className="font-bold text-neutral-900 uppercase text-[10px] tracking-wider">Fulfillment & Operations</h4>
-                  <span className="text-[10px] font-mono text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full border border-purple-200">
-                    Shiprocket Integrated
-                  </span>
-                </div>
-
-                {shiprocketMessage && (
-                  <div className={`p-3 rounded-xl text-xs font-semibold animate-in fade-in ${
-                    shiprocketMessage.startsWith("✓") ? "bg-emerald-50 text-emerald-800 border border-emerald-200" : "bg-red-50 text-red-700 border border-red-200"
-                  }`}>
-                    {shiprocketMessage}
-                  </div>
-                )}
-
-                {isOrderCancelled(selectedOrder) ? (
-                  <div className="p-3.5 bg-red-50 border border-red-200 rounded-xl text-red-800 space-y-1">
-                    <span className="font-bold block">✕ Order Cancelled</span>
-                    <p className="text-[11px]">
-                      This order has been cancelled and excluded from Total Orders and Total Revenue.
-                    </p>
-                  </div>
-                ) : (
-                  <>
-                    {/* 1-Click Shiprocket Push Button */}
-                    <button
-                      type="button"
-                      disabled={isPushingShiprocket}
-                      onClick={() => handlePushToShiprocket(selectedOrder.id)}
-                      className="w-full bg-[#7C3AED] hover:bg-[#6D28D9] text-white font-bold py-3 px-4 rounded-xl shadow-xs transition-all cursor-pointer text-center text-xs flex items-center justify-center gap-2 disabled:opacity-50"
-                    >
-                      <span>🚀</span>
-                      <span>{isPushingShiprocket ? "Connecting to Shiprocket..." : "Push to Shiprocket (Generate AWB & Label)"}</span>
-                    </button>
-
-                    {selectedOrder.fulfillment.status === "Unfulfilled" ? (
-                      <div className="space-y-2">
-                        {!isUpdatingTracking ? (
-                          <button
-                            type="button"
-                            onClick={() => setIsUpdatingTracking(true)}
-                            className="w-full bg-[#008060] hover:bg-[#007054] text-white font-bold py-2.5 rounded-xl shadow-xs transition-colors cursor-pointer text-center text-xs"
-                          >
-                            ✓ Manual Tracking / Mark Fulfilled
-                          </button>
-                        ) : (
-                          <div className="p-4 bg-neutral-100 rounded-xl space-y-3 border border-neutral-300">
-                            <span className="font-bold text-black block">Dispatch Package</span>
-                            <div className="space-y-2">
-                              <select
-                                value={trackingCarrier}
-                                onChange={(e) => setTrackingCarrier(e.target.value)}
-                                className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
-                              >
-                                <option value="BlueDart Express">BlueDart Express</option>
-                                <option value="Delhivery Surface">Delhivery Surface</option>
-                                <option value="DTDC Air">DTDC Air</option>
-                                <option value="Shadowfax">Shadowfax</option>
-                              </select>
-                              <input
-                                type="text"
-                                placeholder="Tracking / AWB Number (e.g. BLD-849102)"
-                                value={trackingNumber}
-                                onChange={(e) => setTrackingNumber(e.target.value)}
-                                className="w-full p-2 text-xs rounded border border-neutral-300 bg-white"
-                              />
-                            </div>
-                            <div className="flex gap-2">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  handleUpdateOrderStatus(selectedOrder.id, {
-                                    fulfillmentStatus: "Fulfilled",
-                                    carrier: trackingCarrier,
-                                    trackingNumber: trackingNumber || `AWB-${Math.floor(100000 + Math.random() * 900000)}`,
-                                  })
-                                }
-                                className="flex-1 bg-black text-white py-2 rounded text-xs font-bold cursor-pointer"
-                              >
-                                Confirm Dispatch
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setIsUpdatingTracking(false)}
-                                className="px-3 py-2 bg-neutral-200 text-neutral-700 rounded text-xs cursor-pointer"
-                              >
-                                Cancel
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <div className="p-3.5 bg-emerald-50 border border-emerald-200 rounded-xl text-emerald-800 space-y-1">
-                        <span className="font-bold block">✓ Package Dispatched</span>
-                        <p className="text-[11px]">
-                          Carrier: {selectedOrder.fulfillment.carrier || "BlueDart Express"} • Tracking: <span className="font-mono font-bold">{selectedOrder.fulfillment.trackingNumber || "BLD-849102"}</span>
-                        </p>
-                      </div>
-                    )}
-
-                    {/* COD Payment Capture button */}
-                    {selectedOrder.payment.status === "Pending" && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleUpdateOrderStatus(selectedOrder.id, {
-                            paymentStatus: "Paid",
-                          })
-                        }
-                        className="w-full bg-black hover:bg-neutral-800 text-white font-bold py-2.5 rounded-xl cursor-pointer text-xs"
-                      >
-                        💵 Mark Cash on Delivery as Paid
-                      </button>
-                    )}
-
-                    {/* Cancel Order button inside drawer */}
-                    <button
-                      type="button"
-                      disabled={isCancellingOrders}
-                      onClick={() => handleCancelOrders([selectedOrder.id])}
-                      className="w-full border border-red-200 bg-red-50 hover:bg-red-100 text-red-700 font-bold py-2.5 rounded-xl cursor-pointer text-xs disabled:opacity-50"
-                    >
-                      {isCancellingOrders ? "Cancelling Order..." : "✕ Cancel Order"}
-                    </button>
-                  </>
-                )}
-
-                {/* Print Packing Slip */}
-                <button
-                  type="button"
-                  onClick={() => window.print()}
-                  className="w-full border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-800 font-semibold py-2.5 rounded-xl cursor-pointer text-xs"
-                >
-                  🖨️ Print Packing Slip / Invoice
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
+        <OrderDetailModal
+          order={selectedOrder}
+          allOrders={orders}
+          catalogProducts={catalogProducts}
+          onClose={() => setSelectedOrder(null)}
+          onSelectOrder={(nextOrder) => setSelectedOrder(nextOrder)}
+          onOrderUpdated={(updatedOrder, updatedOrders) => {
+            setOrders((prev) => {
+              const next = Array.isArray(updatedOrders)
+                ? updatedOrders
+                : prev.map((o) => (o.id === updatedOrder.id ? updatedOrder : o));
+              try {
+                localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(next));
+              } catch {}
+              return next;
+            });
+            setSelectedOrder(updatedOrder);
+            setSaveToast(`Order #${updatedOrder.orderNumber} updated in database.`);
+            setTimeout(() => setSaveToast(null), 3200);
+          }}
+          onPushToShiprocket={handlePushToShiprocket}
+          isPushingShiprocket={isPushingShiprocket}
+          shiprocketMessage={shiprocketMessage}
+          onCancelOrder={(orderId) => handleCancelOrders([orderId])}
+          isCancellingOrder={isCancellingOrders}
+          onUpdateStatus={handleUpdateOrderStatus}
+        />
       )}
     {/* Settings Modal matching Screenshot 1 */}
       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} />

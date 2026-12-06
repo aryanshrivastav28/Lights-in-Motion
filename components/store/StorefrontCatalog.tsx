@@ -1,15 +1,26 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import dynamic from "next/dynamic";
 import Image from "next/image";
 import Link from "next/link";
 import { DetailedProduct } from "@/lib/data/product-catalog";
 import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
 import { useLocalization } from "@/context/LocalizationContext";
 import { Container } from "@/components/ui/Container";
-import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
-import { CustomerReviewsSection } from "@/components/shared/CustomerReviewsSection";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
+
+const ReelsShowcase = dynamic(
+  () => import("@/components/shared/ReelsShowcase").then((m) => m.ReelsShowcase),
+  { ssr: true }
+);
+const CustomerReviewsSection = dynamic(
+  () =>
+    import("@/components/shared/CustomerReviewsSection").then(
+      (m) => m.CustomerReviewsSection
+    ),
+  { ssr: true }
+);
 import {
   fetchSyncedCatalog,
   getBaseUniqueProducts,

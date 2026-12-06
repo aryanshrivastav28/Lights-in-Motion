@@ -177,21 +177,10 @@ export const HoverExpand_001 = ({
   };
 
   return (
-    <motion.div
-      initial={{ opacity: 0, translateY: 20 }}
-      animate={{ opacity: 1, translateY: 0 }}
-      transition={{
-        duration: 0.35,
-        delay: 0.1,
-      }}
+    <div
       className={cn("relative w-full max-w-7xl px-3 sm:px-6 font-sans", className)}
     >
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 0.3 }}
-        className="w-full"
-      >
+      <div className="w-full">
         <div
           role="tablist"
           aria-label="Light in Motion Hardware Modules"
@@ -208,14 +197,13 @@ export const HoverExpand_001 = ({
                 tabIndex={0}
                 aria-selected={isActive}
                 aria-label={image.title || image.alt}
-                layout
                 className={cn(
                   "relative cursor-pointer overflow-hidden rounded-xl sm:rounded-2xl border shrink-0 transform-gpu focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-black focus-visible:ring-offset-2 focus-visible:ring-offset-white flex flex-col justify-between",
                   isActive
-                    ? "border-black/70 shadow-[0_10px_35px_rgba(0,0,0,0.12)] bg-white/90"
-                    : "border-black/10 hover:border-black/30 bg-white/70"
+                    ? "border-black/70 shadow-[0_10px_35px_rgba(0,0,0,0.12)] bg-white/95"
+                    : "border-black/10 hover:border-black/30 bg-white/80"
                 )}
-                initial={{ width: "4.5rem", height: "30rem" }}
+                initial={false}
                 animate={{
                   width: isActive
                     ? isMobile
@@ -238,13 +226,21 @@ export const HoverExpand_001 = ({
               >
                 {/* Full-Cover Edge-to-Edge Product Image or Video */}
                 <div className="relative w-full h-full overflow-hidden bg-neutral-100 flex items-center justify-center">
-                  {showVideo ? (
+                  {showVideo && (isActive || !isMobile) ? (
                     <video
                       src={image.src}
-                      autoPlay
+                      autoPlay={isActive}
+                      preload={isActive ? "metadata" : "none"}
                       loop
                       muted
                       playsInline
+                      className="w-full h-full object-cover object-center pointer-events-none"
+                    />
+                  ) : showVideo && image.fallback ? (
+                    <img
+                      src={image.fallback}
+                      alt={image.alt}
+                      loading="lazy"
                       className="w-full h-full object-cover object-center pointer-events-none"
                     />
                   ) : (
@@ -296,7 +292,7 @@ export const HoverExpand_001 = ({
                         stiffness: 320,
                         damping: 28,
                       }}
-                      className="absolute bottom-0 left-0 right-0 z-20 p-3.5 sm:p-5 bg-white/95 backdrop-blur-md border-t border-black/10 pointer-events-none flex flex-col items-start justify-end shadow-lg"
+                      className="absolute bottom-0 left-0 right-0 z-20 p-3.5 sm:p-5 bg-white/95 md:backdrop-blur-md border-t border-black/10 pointer-events-none flex flex-col items-start justify-end shadow-lg"
                     >
                       <span className="text-[10px] sm:text-xs font-mono text-neutral-600 font-semibold tracking-widest uppercase">
                         {image.code}
@@ -341,8 +337,8 @@ export const HoverExpand_001 = ({
             />
           ))}
         </div>
-      </motion.div>
-    </motion.div>
+      </div>
+    </div>
   );
 };
 

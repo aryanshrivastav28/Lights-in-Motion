@@ -3,6 +3,7 @@ import {
   getOrdersAsync,
   addOrderAsync,
   updateOrderStatusAsync,
+  editOrderAsync,
   cancelOrdersAsync,
   syncOrdersAsync,
   clearAllOrdersAsync,
@@ -278,6 +279,38 @@ export async function PATCH(req: NextRequest) {
 
     if (!orderId) {
       return NextResponse.json({ success: false, error: "orderId is required" }, { status: 400 });
+    }
+
+    if (action === "editOrder" || action === "addComment" || action === "restock" || action === "return") {
+      const result = await editOrderAsync(orderId, {
+        items: body.items,
+        discount: body.discount,
+        discountCode: body.discountCode,
+        shipping: body.shipping,
+        shippingLabel: body.shippingLabel,
+        shippingFees: body.shippingFees,
+        paidAmount: body.paidAmount,
+        customer: body.customer,
+        delivery: body.delivery,
+        payment: body.payment,
+        fulfillment: body.fulfillment,
+        deliveryStatus: body.deliveryStatus,
+        deliveryMethod: body.deliveryMethod,
+        notes: body.notes,
+        tags: body.tags,
+        reason: body.reason,
+        timelineEvent: body.timelineEvent,
+      });
+
+      if (!result) {
+        return NextResponse.json({ success: false, error: "Order not found" }, { status: 404 });
+      }
+
+      return NextResponse.json({
+        success: true,
+        order: result.order,
+        orders: result.orders,
+      });
     }
 
     const updated = await updateOrderStatusAsync(orderId, {

@@ -2,6 +2,9 @@
 const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
+  experimental: {
+    optimizePackageImports: ["framer-motion"],
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },
@@ -121,6 +124,15 @@ const nextConfig = {
       },
       {
         source: '/reels/:path*',
+        headers: [
+          {
+            key: 'Cache-Control',
+            value: 'public, max-age=86400, stale-while-revalidate=604800',
+          },
+        ],
+      },
+      {
+        source: '/reviews/:path*',
         headers: [
           {
             key: 'Cache-Control',

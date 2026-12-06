@@ -1272,11 +1272,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                               className="relative w-20 h-20 sm:w-24 sm:h-24 rounded-xl overflow-hidden bg-neutral-100 border border-black/10 cursor-pointer group shadow-2xs hover:border-black/30 transition-colors"
                             >
                               {m.type === "video" ? (
-                                <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
-                                  <video src={m.url} className="w-full h-full object-cover opacity-80" muted />
-                                  <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                                    <span className="w-7 h-7 rounded-full bg-white/90 text-black flex items-center justify-center text-[10px] shadow-sm">▶</span>
-                                  </div>
+                                <div className="w-full h-full relative bg-gradient-to-br from-neutral-800 via-neutral-900 to-black flex flex-col items-center justify-center gap-1 group-hover:from-neutral-700 transition-colors">
+                                  <span className="w-7 h-7 rounded-full bg-white/95 text-black flex items-center justify-center text-[10px] shadow-sm pl-0.5">▶</span>
+                                  <span className="text-[8px] font-mono uppercase tracking-widest text-white/75">Video</span>
                                 </div>
                               ) : (
                                 <img

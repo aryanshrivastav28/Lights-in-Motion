@@ -126,19 +126,13 @@ export const CustomerReviewsSection: React.FC<{
                           className="relative w-16 h-16 rounded-xl overflow-hidden border border-black/10 bg-neutral-100 hover:border-black/40 transition-colors cursor-pointer"
                         >
                           {m.type === "video" ? (
-                            <div className="w-full h-full relative bg-neutral-900 flex items-center justify-center">
-                              <video
-                                src={m.url.startsWith("data:") ? m.url : `${m.url}#t=0.1`}
-                                preload="metadata"
-                                className="w-full h-full object-cover opacity-85"
-                                muted
-                                playsInline
-                              />
-                              <div className="absolute inset-0 bg-black/30 flex items-center justify-center">
-                                <span className="w-6 h-6 rounded-full bg-white/95 text-black flex items-center justify-center text-[10px] shadow">
-                                  ▶
-                                </span>
-                              </div>
+                            <div className="w-full h-full relative bg-gradient-to-br from-neutral-800 via-neutral-900 to-black flex flex-col items-center justify-center gap-1 group-hover:from-neutral-700 transition-colors">
+                              <span className="w-7 h-7 rounded-full bg-white/95 text-black flex items-center justify-center text-[10px] shadow pl-0.5">
+                                ▶
+                              </span>
+                              <span className="text-[8px] font-mono uppercase tracking-widest text-white/75">
+                                Video
+                              </span>
                             </div>
                           ) : (
                             <img

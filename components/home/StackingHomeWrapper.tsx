@@ -1,15 +1,29 @@
 "use client";
 
 import React, { useRef } from "react";
+import dynamic from "next/dynamic";
 import { motion, useScroll, useTransform } from "framer-motion";
 import { HeroSection } from "@/components/home/hero/HeroSection";
 import { HoverExpandGallery } from "@/components/home/HoverExpandGallery";
-import { PlatformMarquee } from "@/components/home/PlatformMarquee";
 import { ProductCollectionGrid } from "@/components/home/ProductCollectionGrid";
-import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
-import { CustomerReviewsSection } from "@/components/shared/CustomerReviewsSection";
 import { DetailedProduct } from "@/lib/data/product-catalog";
 import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
+
+const ReelsShowcase = dynamic(
+  () => import("@/components/shared/ReelsShowcase").then((m) => m.ReelsShowcase),
+  { ssr: true }
+);
+const CustomerReviewsSection = dynamic(
+  () =>
+    import("@/components/shared/CustomerReviewsSection").then(
+      (m) => m.CustomerReviewsSection
+    ),
+  { ssr: true }
+);
+const PlatformMarquee = dynamic(
+  () => import("@/components/home/PlatformMarquee").then((m) => m.PlatformMarquee),
+  { ssr: true }
+);
 
 export const StackingHomeWrapper: React.FC<{
   initialProducts?: DetailedProduct[];

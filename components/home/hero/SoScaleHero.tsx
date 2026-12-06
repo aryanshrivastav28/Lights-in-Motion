@@ -8,7 +8,8 @@ export interface SoScaleHeroProps {
 }
 
 export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => {
-  const [isRevealed, setIsRevealed] = useState<boolean>(false);
+  // Render complete logo immediately on SSR/first-paint so mobile cold loads show instant LCP
+  const [isRevealed, setIsRevealed] = useState<boolean>(true);
   const [hasEntered, setHasEntered] = useState<boolean>(false);
 
   // Fallback MotionValue in case scrollYProgress is not passed
@@ -16,23 +17,17 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
   const activeProgress = scrollYProgress || fallbackMotionValue;
 
   useEffect(() => {
-    // Fast initial page entrance (zero 2.5s artificial wait)
-    const timer = setTimeout(() => {
-      setIsRevealed(true);
-      setHasEntered(true);
-    }, 120);
-
-    return () => clearTimeout(timer);
+    setHasEntered(true);
   }, []);
 
   // Listen to scroll progress to reverse animation on scroll down, and forward on scroll up
   useMotionValueEvent(activeProgress, "change", (latest) => {
-    if (!hasEntered) return;
+    if (!hasEntered || !scrollYProgress) return;
     
     if (latest > 0.12 && isRevealed) {
-      setIsRevealed(false); // Reverses: 'IGHTINMOTION' folds back, 'L' slides back to center
+      setIsRevealed(false); // Reverses: 'IGHTINMOTION' folds back
     } else if (latest <= 0.12 && !isRevealed) {
-      setIsRevealed(true); // Forwards: 'L' shifts left, 'IGHTINMOTION' unfolds
+      setIsRevealed(true); // Forwards: 'IGHTINMOTION' unfolds
     }
   });
 
@@ -41,42 +36,35 @@ export const SoScaleHero: React.FC<SoScaleHeroProps> = ({ scrollYProgress }) => 
       {/* Main Logo Container */}
       <div className="relative z-10 flex items-center justify-center w-full px-2 sm:px-4 text-center">
         <div className="inline-flex items-center justify-center max-w-full py-2 sm:py-3">
-          {/* Animated Letter 'L' */}
-          <motion.span
-            layout
-            transition={{
-              type: "spring",
-              stiffness: 55,
-              damping: 16,
-              mass: 1.5,
-            }}
-            className="text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black shrink-0 font-sans transform-gpu antialiased"
+          {/* Letter 'L' */}
+          <span
+            className="text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black shrink-0 font-sans antialiased"
           >
             L
-          </motion.span>
+          </span>
 
-          {/* Unfolding Remaining Letters 'IGHTINMOTION' */}
+          {/* Remaining Letters 'IGHTINMOTION' (visible immediately at t=0; animates only on desktop scroll) */}
           <motion.div
-            initial={{ width: 0, opacity: 0 }}
+            initial={false}
             animate={{
               width: isRevealed ? "auto" : 0,
               opacity: isRevealed ? 1 : 0,
             }}
             transition={{
-              duration: isRevealed ? 0.65 : 0.45,
+              duration: isRevealed ? 0.45 : 0.35,
               ease: [0.16, 1, 0.3, 1],
-              opacity: { duration: isRevealed ? 0.5 : 0.35 },
+              opacity: { duration: isRevealed ? 0.35 : 0.25 },
             }}
             className="overflow-hidden flex items-center whitespace-nowrap shrink-0 py-2 sm:py-3"
           >
             <motion.span
-              initial={{ x: -24, opacity: 0 }}
+              initial={false}
               animate={{
-                x: isRevealed ? 0 : -24,
+                x: isRevealed ? 0 : -20,
                 opacity: isRevealed ? 1 : 0,
               }}
               transition={{
-                duration: isRevealed ? 0.6 : 0.4,
+                duration: isRevealed ? 0.4 : 0.3,
                 ease: [0.16, 1, 0.3, 1],
               }}
               className="text-[7.6vw] sm:text-8xl md:text-9xl lg:text-[11.5vw] font-black tracking-tighter leading-none text-black font-sans transform-gpu antialiased"
