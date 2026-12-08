@@ -4,6 +4,8 @@ const nextConfig = {
   poweredByHeader: false,
   experimental: {
     optimizePackageImports: ["framer-motion"],
+    cpus: 2,
+    memoryBasedWorkersCount: true,
   },
   eslint: {
     ignoreDuringBuilds: true,

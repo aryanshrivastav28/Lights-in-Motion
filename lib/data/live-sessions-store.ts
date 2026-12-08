@@ -1,5 +1,6 @@
 import { Pool } from "pg";
 import { resolveWorkingPool } from "./cloud-store";
+import { resolveGeoCoords } from "./geo-coords";
 
 export type TrafficType = "organic" | "direct" | "paid" | "unknown";
 
@@ -11,10 +12,31 @@ export interface LiveSessionPing {
   city?: string;
   region?: string;
   country?: string;
+  lat?: number;
+  lng?: number;
   inCart?: boolean;
   inCheckout?: boolean;
   isMobile?: boolean;
   isNewView?: boolean;
+}
+
+export interface LiveMapMarker {
+  sessionId: string;
+  path: string;
+  channel: string;
+  trafficType: TrafficType;
+  location: string;
+  city: string;
+  region: string;
+  country: string;
+  lat: number;
+  lng: number;
+  isLiveNow: boolean;
+  inCart: boolean;
+  inCheckout: boolean;
+  pageViews: number;
+  isMobile: boolean;
+  lastSeen: string;
 }
 
 export interface LiveSessionStats {
@@ -35,16 +57,27 @@ export interface LiveSessionStats {
     trafficType: TrafficType;
     sessions: number;
   }>;
-  topLocations: Array<{ name: string; count: number }>;
+  topLocations: Array<{
+    name: string;
+    count: number;
+    lat?: number;
+    lng?: number;
+  }>;
   recentVisits: Array<{
     sessionId: string;
     path: string;
     channel: string;
     location: string;
+    lat?: number;
+    lng?: number;
     lastSeen: string;
     pageViews: number;
     isMobile: boolean;
+    inCart?: boolean;
+    inCheckout?: boolean;
+    isLiveNow?: boolean;
   }>;
+  liveMarkers: LiveMapMarker[];
 }
 
 interface MemorySessionRow {
@@ -57,6 +90,8 @@ interface MemorySessionRow {
   city: string;
   region: string;
   country: string;
+  lat: number | null;
+  lng: number | null;
   inCart: boolean;
   inCheckout: boolean;
   pageViews: number;
@@ -85,11 +120,18 @@ async function ensureSessionsTable(pool: Pool): Promise<void> {
       city TEXT,
       region TEXT,
       country TEXT,
+      lat DOUBLE PRECISION,
+      lng DOUBLE PRECISION,
       in_cart BOOLEAN NOT NULL DEFAULT FALSE,
       in_checkout BOOLEAN NOT NULL DEFAULT FALSE,
       page_views INTEGER NOT NULL DEFAULT 1,
       is_mobile BOOLEAN NOT NULL DEFAULT FALSE
     );
+  `);
+  await pool.query(`
+    ALTER TABLE lim_live_sessions
+    ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
   `);
   await pool.query(`
     CREATE INDEX IF NOT EXISTS lim_live_sessions_last_seen_idx
@@ -117,6 +159,15 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
   const city = (ping.city || "").trim().slice(0, 80);
   const region = (ping.region || "").trim().slice(0, 80);
   const country = (ping.country || "").trim().slice(0, 80);
+  const resolvedGeo = resolveGeoCoords({
+    lat: ping.lat,
+    lng: ping.lng,
+    city,
+    region,
+    country,
+  });
+  const lat = resolvedGeo ? resolvedGeo.lat : null;
+  const lng = resolvedGeo ? resolvedGeo.lng : null;
   const inCart = Boolean(ping.inCart);
   const inCheckout = Boolean(ping.inCheckout);
   const isMobile = Boolean(ping.isMobile);
@@ -133,6 +184,8 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
       city: city || existing.city,
       region: region || existing.region,
       country: country || existing.country,
+      lat: lat ?? existing.lat,
+      lng: lng ?? existing.lng,
       inCart,
       inCheckout,
       isMobile,
@@ -149,6 +202,8 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
       city,
       region,
       country,
+      lat,
+      lng,
       inCart,
       inCheckout,
       isMobile,
@@ -167,9 +222,9 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
       `
       INSERT INTO lim_live_sessions (
         session_id, first_seen, last_seen, channel, traffic_type, path,
-        city, region, country, in_cart, in_checkout, page_views, is_mobile
+        city, region, country, lat, lng, in_cart, in_checkout, page_views, is_mobile
       )
-      VALUES ($1, NOW(), NOW(), $2, $3, $4, $5, $6, $7, $8, $9, 1, $10)
+      VALUES ($1, NOW(), NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)
       ON CONFLICT (session_id)
       DO UPDATE SET
         last_seen = NOW(),
@@ -177,10 +232,12 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
         city = COALESCE(NULLIF(EXCLUDED.city, ''), lim_live_sessions.city),
         region = COALESCE(NULLIF(EXCLUDED.region, ''), lim_live_sessions.region),
         country = COALESCE(NULLIF(EXCLUDED.country, ''), lim_live_sessions.country),
+        lat = COALESCE(EXCLUDED.lat, lim_live_sessions.lat),
+        lng = COALESCE(EXCLUDED.lng, lim_live_sessions.lng),
         in_cart = EXCLUDED.in_cart,
         in_checkout = EXCLUDED.in_checkout,
         is_mobile = EXCLUDED.is_mobile,
-        page_views = lim_live_sessions.page_views + $11;
+        page_views = lim_live_sessions.page_views + $13;
       `,
       [
         sid,
@@ -190,6 +247,8 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
         city || null,
         region || null,
         country || null,
+        lat,
+        lng,
         inCart,
         inCheckout,
         isMobile,
@@ -210,7 +269,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
     try {
       await ensureSessionsTable(pool);
 
-      const [totalsRes, trafficRes, channelRes, locRes, recentRes] = await Promise.all([
+      const [totalsRes, trafficRes, channelRes, locRes, recentRes, markersRes] = await Promise.all([
         pool.query(`
           SELECT
             COUNT(*)::int AS total_sessions,
@@ -235,6 +294,11 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
         pool.query(`
           SELECT
             COALESCE(NULLIF(CONCAT_WS(', ', NULLIF(city, ''), NULLIF(region, ''), NULLIF(country, '')), ''), 'Unknown location') AS loc_name,
+            MAX(city) AS city,
+            MAX(region) AS region,
+            MAX(country) AS country,
+            AVG(lat) AS lat,
+            AVG(lng) AS lng,
             COUNT(*)::int AS cnt
           FROM lim_live_sessions
           GROUP BY loc_name
@@ -242,10 +306,23 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           LIMIT 8;
         `),
         pool.query(`
-          SELECT session_id, path, channel, city, region, country, last_seen, page_views, is_mobile
+          SELECT
+            session_id, path, channel, traffic_type, city, region, country, lat, lng,
+            last_seen, page_views, is_mobile, in_cart, in_checkout,
+            (last_seen >= NOW() - INTERVAL '3 minutes') AS is_live_now
           FROM lim_live_sessions
           ORDER BY last_seen DESC
-          LIMIT 12;
+          LIMIT 16;
+        `),
+        pool.query(`
+          SELECT
+            session_id, path, channel, traffic_type, city, region, country, lat, lng,
+            last_seen, page_views, is_mobile, in_cart, in_checkout,
+            (last_seen >= NOW() - INTERVAL '3 minutes') AS is_live_now
+          FROM lim_live_sessions
+          WHERE last_seen >= NOW() - INTERVAL '24 hours'
+          ORDER BY last_seen DESC
+          LIMIT 60;
         `),
       ]);
 
@@ -257,6 +334,42 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           byTrafficType[key] = Number(r.cnt) || 0;
         }
       }
+
+      const toLiveMarker = (r: Record<string, unknown>): LiveMapMarker | null => {
+        const city = String(r.city || "");
+        const region = String(r.region || "");
+        const country = String(r.country || "");
+        const coords = resolveGeoCoords({
+          lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
+          lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
+          city,
+          region,
+          country,
+        });
+        if (!coords) return null;
+        return {
+          sessionId: String(r.session_id),
+          path: String(r.path || "/"),
+          channel: String(r.channel || "direct"),
+          trafficType: (r.traffic_type as TrafficType) || "direct",
+          location: [city, region, country].filter(Boolean).join(", ") || "Direct visitor",
+          city,
+          region,
+          country,
+          lat: coords.lat,
+          lng: coords.lng,
+          isLiveNow: Boolean(r.is_live_now),
+          inCart: Boolean(r.in_cart),
+          inCheckout: Boolean(r.in_checkout),
+          pageViews: Number(r.page_views) || 1,
+          isMobile: Boolean(r.is_mobile),
+          lastSeen: new Date(String(r.last_seen)).toISOString(),
+        };
+      };
+
+      const liveMarkers = markersRes.rows
+        .map((r) => toLiveMarker(r))
+        .filter((m): m is LiveMapMarker => m !== null);
 
       return {
         totalTrackedSessions: Number(t.total_sessions) || 0,
@@ -271,20 +384,46 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           trafficType: (r.traffic_type as TrafficType) || "direct",
           sessions: Number(r.cnt) || 0,
         })),
-        topLocations: locRes.rows.map((r) => ({
-          name: String(r.loc_name),
-          count: Number(r.cnt) || 0,
-        })),
-        recentVisits: recentRes.rows.map((r) => ({
-          sessionId: String(r.session_id),
-          path: String(r.path || "/"),
-          channel: String(r.channel || "direct"),
-          location:
-            [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
-          lastSeen: new Date(r.last_seen).toISOString(),
-          pageViews: Number(r.page_views) || 1,
-          isMobile: Boolean(r.is_mobile),
-        })),
+        topLocations: locRes.rows.map((r) => {
+          const geo = resolveGeoCoords({
+            lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
+            lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
+            city: r.city ? String(r.city) : null,
+            region: r.region ? String(r.region) : null,
+            country: r.country ? String(r.country) : null,
+          });
+          return {
+            name: String(r.loc_name),
+            count: Number(r.cnt) || 0,
+            lat: geo?.lat,
+            lng: geo?.lng,
+          };
+        }),
+        recentVisits: recentRes.rows.map((r) => {
+          const geo = resolveGeoCoords({
+            lat: r.lat !== null && r.lat !== undefined ? Number(r.lat) : null,
+            lng: r.lng !== null && r.lng !== undefined ? Number(r.lng) : null,
+            city: r.city ? String(r.city) : null,
+            region: r.region ? String(r.region) : null,
+            country: r.country ? String(r.country) : null,
+          });
+          return {
+            sessionId: String(r.session_id),
+            path: String(r.path || "/"),
+            channel: String(r.channel || "direct"),
+            location:
+              [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
+            lat: geo?.lat,
+            lng: geo?.lng,
+            lastSeen: new Date(r.last_seen).toISOString(),
+            pageViews: Number(r.page_views) || 1,
+            isMobile: Boolean(r.is_mobile),
+            inCart: Boolean(r.in_cart),
+            inCheckout: Boolean(r.in_checkout),
+            isLiveNow: Boolean(r.is_live_now),
+          };
+        }),
+        liveMarkers,
       };
     } catch (err) {
       console.error("[LIVE SESSIONS QUERY ERROR]", err);
@@ -297,7 +436,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
   const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
   const byTrafficType = { organic: 0, direct: 0, paid: 0, unknown: 0 };
   const channelMap = new Map<string, { channel: string; trafficType: TrafficType; sessions: number }>();
-  const locMap = new Map<string, number>();
+  const locMap = new Map<string, { count: number; lat?: number; lng?: number }>();
 
   let totalPageViews = 0;
   let activeVisitorsNow = 0;
@@ -319,8 +458,51 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
     prev.sessions += 1;
     channelMap.set(ck, prev);
     const loc = [r.city, r.region, r.country].filter(Boolean).join(", ") || "Unknown location";
-    locMap.set(loc, (locMap.get(loc) || 0) + 1);
+    const geo = resolveGeoCoords({
+      lat: r.lat,
+      lng: r.lng,
+      city: r.city,
+      region: r.region,
+      country: r.country,
+    });
+    const prevLoc = locMap.get(loc) || { count: 0, lat: geo?.lat, lng: geo?.lng };
+    prevLoc.count += 1;
+    locMap.set(loc, prevLoc);
   }
+
+  const liveMarkers: LiveMapMarker[] = [...rows]
+    .filter((r) => r.lastSeen >= oneDayAgo)
+    .sort((a, b) => b.lastSeen - a.lastSeen)
+    .slice(0, 60)
+    .map((r) => {
+      const geo = resolveGeoCoords({
+        lat: r.lat,
+        lng: r.lng,
+        city: r.city,
+        region: r.region,
+        country: r.country,
+      });
+      if (!geo) return null;
+      return {
+        sessionId: r.sessionId,
+        path: r.path,
+        channel: r.channel,
+        trafficType: r.trafficType,
+        location: [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
+        city: r.city,
+        region: r.region,
+        country: r.country,
+        lat: geo.lat,
+        lng: geo.lng,
+        isLiveNow: r.lastSeen >= threeMinAgo,
+        inCart: r.inCart,
+        inCheckout: r.inCheckout,
+        pageViews: r.pageViews,
+        isMobile: r.isMobile,
+        lastSeen: new Date(r.lastSeen).toISOString(),
+      };
+    })
+    .filter((m): m is LiveMapMarker => m !== null);
 
   return {
     totalTrackedSessions: rows.length,
@@ -332,20 +514,35 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
     byTrafficType,
     byChannel: Array.from(channelMap.values()).sort((a, b) => b.sessions - a.sessions),
     topLocations: Array.from(locMap.entries())
-      .map(([name, count]) => ({ name, count }))
+      .map(([name, info]) => ({ name, count: info.count, lat: info.lat, lng: info.lng }))
       .sort((a, b) => b.count - a.count)
       .slice(0, 8),
     recentVisits: [...rows]
       .sort((a, b) => b.lastSeen - a.lastSeen)
-      .slice(0, 12)
-      .map((r) => ({
-        sessionId: r.sessionId,
-        path: r.path,
-        channel: r.channel,
-        location: [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
-        lastSeen: new Date(r.lastSeen).toISOString(),
-        pageViews: r.pageViews,
-        isMobile: r.isMobile,
-      })),
+      .slice(0, 16)
+      .map((r) => {
+        const geo = resolveGeoCoords({
+          lat: r.lat,
+          lng: r.lng,
+          city: r.city,
+          region: r.region,
+          country: r.country,
+        });
+        return {
+          sessionId: r.sessionId,
+          path: r.path,
+          channel: r.channel,
+          location: [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
+          lat: geo?.lat,
+          lng: geo?.lng,
+          lastSeen: new Date(r.lastSeen).toISOString(),
+          pageViews: r.pageViews,
+          isMobile: r.isMobile,
+          inCart: r.inCart,
+          inCheckout: r.inCheckout,
+          isLiveNow: r.lastSeen >= threeMinAgo,
+        };
+      }),
+    liveMarkers,
   };
 }

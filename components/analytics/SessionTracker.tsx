@@ -117,6 +117,7 @@ export function SessionTracker() {
   const { cartCount } = useCart();
   const lastTrackedPathRef = useRef<string | null>(null);
   const inCartRef = useRef<boolean>(false);
+  const prevInCartRef = useRef<boolean>(cartCount > 0);
   inCartRef.current = cartCount > 0;
 
   useEffect(() => {
@@ -149,19 +150,54 @@ export function SessionTracker() {
     lastTrackedPathRef.current = pathname;
     const initialTimer = setTimeout(() => {
       sendPing(isNewView);
-    }, 1500);
+    }, 800);
 
+    // Heartbeat every 40s while tab is active so Live View stays real-time inside the 3-minute window
     const interval = setInterval(() => {
       if (document.visibilityState === "visible") {
         sendPing(false);
       }
-    }, 180000);
+    }, 40_000);
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        sendPing(false);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
 
     return () => {
       clearTimeout(initialTimer);
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
     };
   }, [pathname]);
+
+  // Immediately report active-cart status transitions to Live View
+  useEffect(() => {
+    if (isAdminPathname(pathname)) return;
+    const hasCart = cartCount > 0;
+    if (hasCart === prevInCartRef.current) return;
+    prevInCartRef.current = hasCart;
+    try {
+      const sessionId = getOrCreateSessionId();
+      const { channel, trafficType } = detectAttribution();
+      fetch("/api/analytics/session", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          sessionId,
+          channel,
+          trafficType,
+          path: pathname,
+          inCart: hasCart,
+          inCheckout: pathname.startsWith("/checkout"),
+          isNewView: false,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {}
+  }, [cartCount, pathname]);
 
   return null;
 }

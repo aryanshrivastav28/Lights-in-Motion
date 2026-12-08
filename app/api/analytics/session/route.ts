@@ -57,6 +57,12 @@ export async function POST(req: NextRequest) {
     const city = decodeHeaderValue(req.headers.get("x-vercel-ip-city"));
     const region = decodeHeaderValue(req.headers.get("x-vercel-ip-country-region"));
     const country = decodeHeaderValue(req.headers.get("x-vercel-ip-country"));
+    const rawLat = req.headers.get("x-vercel-ip-latitude");
+    const rawLng = req.headers.get("x-vercel-ip-longitude");
+    const parsedLat = rawLat ? Number(rawLat) : NaN;
+    const parsedLng = rawLng ? Number(rawLng) : NaN;
+    const lat = Number.isFinite(parsedLat) ? parsedLat : undefined;
+    const lng = Number.isFinite(parsedLng) ? parsedLng : undefined;
     const isMobile = /mobile|android|iphone|ipad/i.test(ua);
 
     const trafficType: TrafficType =
@@ -75,6 +81,8 @@ export async function POST(req: NextRequest) {
       city,
       region,
       country,
+      lat,
+      lng,
       inCart: Boolean(body.inCart),
       inCheckout: Boolean(body.inCheckout),
       isMobile,
