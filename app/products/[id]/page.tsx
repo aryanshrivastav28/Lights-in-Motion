@@ -4,6 +4,7 @@ import { PRODUCT_CATALOG } from "@/lib/data/product-catalog";
 import { getAllMergedProducts, getMergedProduct, resolveCanonicalId } from "@/lib/data/custom-catalog-store";
 import { getProductReviewsAsync } from "@/lib/data/reviews-store";
 import { ProductDetailView } from "@/components/product/ProductDetailView";
+import { buildProductJsonLd, buildProductMetadata } from "@/lib/seo/metadata";
 import type { Metadata } from "next";
 
 export const revalidate = 3600;
@@ -36,10 +37,7 @@ export async function generateMetadata({ params }: ProductPageProps): Promise<Me
     PRODUCT_CATALOG[id.toLowerCase()] ||
     PRODUCT_CATALOG["cloudlights"];
 
-  return {
-    title: `${product.title} | LIGHTINMOTION`,
-    description: product.shortDescription,
-  };
+  return buildProductMetadata(product);
 }
 
 export default async function ProductPage({ params }: ProductPageProps) {
@@ -66,11 +64,19 @@ export default async function ProductPage({ params }: ProductPageProps) {
     .filter((p) => resolveCanonicalId(p.id) !== resolveCanonicalId(product.id))
     .slice(0, 4);
 
+  const productJsonLd = buildProductJsonLd(product, initialReviews);
+
   return (
-    <ProductDetailView
-      product={product}
-      initialReviews={initialReviews}
-      initialRelatedProducts={initialRelatedProducts}
-    />
+    <>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(productJsonLd) }}
+      />
+      <ProductDetailView
+        product={product}
+        initialReviews={initialReviews}
+        initialRelatedProducts={initialRelatedProducts}
+      />
+    </>
   );
 }
