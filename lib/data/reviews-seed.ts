@@ -4,6 +4,9 @@ export interface ExtendedReviewItem extends ReviewItem {
   productId?: string;
   productName?: string;
   location?: string;
+  createdAt?: string;
+  customerEmail?: string;
+  source?: "customer" | "admin" | "seed";
 }
 
 export const SEED_REVIEWS_BY_PRODUCT: Record<string, ExtendedReviewItem[]> = {

@@ -1,6 +1,8 @@
 import { ReviewItem } from "./product-catalog";
 import { getCloudValue, setCloudValue } from "./cloud-store";
 import { SEED_REVIEWS_BY_PRODUCT, type ExtendedReviewItem } from "./reviews-seed";
+import { resolveCanonicalId } from "./custom-catalog-store";
+import { sortReviewsNewestFirst } from "@/lib/utils/review-sort";
 
 export { SEED_REVIEWS_BY_PRODUCT, type ExtendedReviewItem };
 
@@ -36,10 +38,14 @@ function mergeSeedWithRemote(
   ]);
 
   for (const key of allKeys) {
+    const canonKey = key === "store" ? "store" : resolveCanonicalId(key);
     const byId = new Map<string, ExtendedReviewItem>();
+    for (const existing of merged[canonKey] || []) {
+      byId.set(existing.id, existing);
+    }
     for (const r of remote?.[key] || []) {
       if (!r?.id || deletedSet.has(r.id)) continue;
-      byId.set(r.id, { ...r, productId: r.productId || key });
+      byId.set(r.id, { ...r, productId: r.productId ? resolveCanonicalId(r.productId) : canonKey });
     }
     for (const seed of SEED_REVIEWS_BY_PRODUCT[key] || []) {
       // Only include seed if not overridden anywhere in remote (even if moved to another product) and not deleted
@@ -47,7 +53,7 @@ function mergeSeedWithRemote(
         byId.set(seed.id, seed);
       }
     }
-    merged[key] = Array.from(byId.values());
+    merged[canonKey] = sortReviewsNewestFirst(Array.from(byId.values()));
   }
   return merged;
 }
@@ -71,36 +77,45 @@ export async function getAllCombinedReviewsAsync(): Promise<ExtendedReviewItem[]
       combined.push({ ...rev, productId: rev.productId || pid });
     }
   }
-  return combined;
+  return sortReviewsNewestFirst(combined);
 }
 
 export async function getProductReviewsAsync(productId: string): Promise<ExtendedReviewItem[]> {
   if (productId === "all") {
     return getAllCombinedReviewsAsync();
   }
+  const canonId = productId === "store" ? "store" : resolveCanonicalId(productId);
   const map = await getAllReviewsMapAsync();
-  const specific = map[productId] || [];
-  const storeReviews = productId === "store" ? [] : map["store"] || [];
-  return [...specific, ...storeReviews];
+  const specific = map[canonId] || [];
+  const storeReviews = canonId === "store" ? [] : map["store"] || [];
+  return sortReviewsNewestFirst([...specific, ...storeReviews]);
 }
 
 export async function addProductReviewAsync(
   productId: string,
   review: ExtendedReviewItem
 ): Promise<ExtendedReviewItem[]> {
+  const canonId = productId === "store" ? "store" : resolveCanonicalId(productId);
   const [remote, deletedIds] = await Promise.all([
     getCloudValue<Record<string, ExtendedReviewItem[]>>(REVIEWS_KV_KEY, {}),
     getDeletedReviewIdsAsync(),
   ]);
   const next = { ...(remote && typeof remote === "object" ? remote : {}) };
-  const entry: ExtendedReviewItem = { ...review, productId };
-  next[productId] = [entry, ...(next[productId] || []).filter((r) => r.id !== entry.id)];
+  const entry: ExtendedReviewItem = {
+    ...review,
+    productId: canonId,
+    createdAt: review.createdAt || new Date().toISOString(),
+  };
+  next[canonId] = sortReviewsNewestFirst([
+    entry,
+    ...(next[canonId] || []).filter((r) => r.id !== entry.id),
+  ]);
 
   await setCloudValue(REVIEWS_KV_KEY, next);
   if (deletedIds.includes(entry.id)) {
     await setDeletedReviewIdsAsync(deletedIds.filter((id) => id !== entry.id));
   }
-  return getProductReviewsAsync(productId);
+  return getProductReviewsAsync(canonId);
 }
 
 export async function updateProductReviewAsync(params: {

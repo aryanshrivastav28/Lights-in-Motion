@@ -8,6 +8,7 @@ import {
   isVideoFile,
   uploadProductMediaFile,
 } from "@/lib/utils/catalog-sync";
+import { sortReviewsNewestFirst } from "@/lib/utils/review-sort";
 
 interface ReviewsManagerProps {
   products: DetailedProduct[];
@@ -30,6 +31,7 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
   const [searchQuery, setSearchQuery] = useState("");
   const [productFilter, setProductFilter] = useState<string>("all");
   const [mediaFilter, setMediaFilter] = useState<"all" | "with-media" | "text-only">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "customer">("all");
   const [statusBanner, setStatusBanner] = useState<{
     type: "success" | "error";
     text: string;
@@ -90,8 +92,9 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
       const res = await fetch("/api/reviews", { cache: "no-store" });
       const data = await res.json();
       if (data?.success && Array.isArray(data.allReviews)) {
-        setReviews(data.allReviews);
-        onCountChange?.(data.allReviews.length);
+        const sorted = sortReviewsNewestFirst(data.allReviews as ExtendedReviewItem[]);
+        setReviews(sorted);
+        onCountChange?.(sorted.length);
       }
     } catch {
       setStatusBanner({ type: "error", text: "Failed to load reviews from cloud database." });
@@ -104,11 +107,17 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
     loadReviews();
   }, [loadReviews]);
 
+  const isCustomerUploaded = useCallback(
+    (r: ExtendedReviewItem) => r.source === "customer" || String(r.id || "").startsWith("rev-"),
+    []
+  );
+
   const filteredReviews = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return reviews.filter((r) => {
+    return sortReviewsNewestFirst(reviews).filter((r) => {
       const pid = r.productId || "store";
       if (productFilter !== "all" && pid !== productFilter) return false;
+      if (sourceFilter === "customer" && !isCustomerUploaded(r)) return false;
       const hasMedia = Array.isArray(r.media) && r.media.length > 0;
       if (mediaFilter === "with-media" && !hasMedia) return false;
       if (mediaFilter === "text-only" && hasMedia) return false;
@@ -118,10 +127,11 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
         (r.title || "").toLowerCase().includes(q) ||
         r.comment.toLowerCase().includes(q) ||
         (r.location || "").toLowerCase().includes(q) ||
+        (r.customerEmail || "").toLowerCase().includes(q) ||
         (productNameMap[pid] || pid).toLowerCase().includes(q)
       );
     });
-  }, [reviews, productFilter, mediaFilter, searchQuery, productNameMap]);
+  }, [reviews, productFilter, mediaFilter, sourceFilter, searchQuery, productNameMap, isCustomerUploaded]);
 
   const stats = useMemo(() => {
     const total = reviews.length;
@@ -403,14 +413,26 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
             Edit existing uploaded reviews, attach customer photos &amp; videos, or manually add new verified reviews.
           </p>
         </div>
-        <button
-          type="button"
-          onClick={openAddModal}
-          className="px-4 py-2 rounded-lg bg-[#1a1a1a] hover:bg-[#303030] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer shrink-0 flex items-center gap-1.5"
-        >
-          <span>+</span>
-          <span>Add Review</span>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setLoading(true);
+              loadReviews();
+            }}
+            className="px-3.5 py-2 rounded-lg bg-white hover:bg-[#f5f5f5] border border-[#d4d4d4] text-[#303030] text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            onClick={openAddModal}
+            className="px-4 py-2 rounded-lg bg-[#1a1a1a] hover:bg-[#303030] text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer flex items-center gap-1.5"
+          >
+            <span>+</span>
+            <span>Add Review</span>
+          </button>
+        </div>
       </div>
 
       {/* Status Toast */}
@@ -490,6 +512,14 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
           <option value="with-media">With Photos / Videos</option>
           <option value="text-only">Text Only</option>
         </select>
+        <select
+          value={sourceFilter}
+          onChange={(e) => setSourceFilter(e.target.value as "all" | "customer")}
+          className="px-3 py-1.5 text-xs rounded-lg border border-[#d4d4d4] bg-white text-[#1a1a1a] font-medium cursor-pointer"
+        >
+          <option value="all">All Sources</option>
+          <option value="customer">Customer Uploaded Only</option>
+        </select>
       </div>
 
       {/* Reviews List */}
@@ -531,6 +561,16 @@ export const ReviewsManager: React.FC<ReviewsManagerProps> = ({
                       <span className="text-[11px] px-2 py-0.5 rounded bg-[#f1f1f1] border border-[#e3e3e3] text-[#404040] font-medium">
                         {prodLabel}
                       </span>
+                      {isCustomerUploaded(rev) && (
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-sky-50 text-sky-700 border border-sky-200">
+                          Customer Upload
+                        </span>
+                      )}
+                      {rev.customerEmail && (
+                        <span className="text-[11px] text-[#616161] font-mono">
+                          {rev.customerEmail}
+                        </span>
+                      )}
                       <span className="text-[11px] text-[#737373]">{rev.date}</span>
                     </div>
 

@@ -86,6 +86,11 @@ export async function POST(request: NextRequest) {
         ? `${formattedDate} • ${location}`
         : formattedDate;
 
+    const createdAt =
+      review.createdAt && !Number.isNaN(Date.parse(String(review.createdAt)))
+        ? new Date(String(review.createdAt)).toISOString()
+        : new Date().toISOString();
+
     const newReview: ExtendedReviewItem = {
       id: review.id || `rev-${Date.now()}`,
       productId,
@@ -94,6 +99,12 @@ export async function POST(request: NextRequest) {
       author: String(review.author).trim(),
       rating: Math.min(5, Math.max(1, Number(review.rating) || 5)),
       date: dateWithLocation,
+      createdAt,
+      customerEmail: review.email ? String(review.email).trim() : review.customerEmail ? String(review.customerEmail).trim() : undefined,
+      source:
+        review.source === "admin" || review.source === "seed" || review.source === "customer"
+          ? review.source
+          : "customer",
       title: (review.title || "").trim(),
       comment: String(review.comment).trim(),
       verified: typeof review.verified === "boolean" ? review.verified : true,

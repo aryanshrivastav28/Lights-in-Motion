@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useMemo } from "react";
 import Link from "next/link";
 import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
 import { SEED_REVIEWS_BY_PRODUCT } from "@/lib/data/reviews-seed";
+import { sortReviewsNewestFirst } from "@/lib/utils/review-sort";
 import { Container } from "@/components/ui/Container";
 
 const INITIAL_ALL_REVIEWS: ExtendedReviewItem[] = [
@@ -25,8 +26,32 @@ export const CustomerReviewsSection: React.FC<{
   reviews?: ExtendedReviewItem[];
   className?: string;
 }> = ({ reviews, className = "" }) => {
-  const displayReviews =
-    reviews && reviews.length > 0 ? reviews : INITIAL_ALL_REVIEWS;
+  const [liveReviews, setLiveReviews] = useState<ExtendedReviewItem[] | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetch("/api/reviews", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.success && Array.isArray(data.allReviews) && data.allReviews.length > 0) {
+          setLiveReviews(sortReviewsNewestFirst(data.allReviews));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const displayReviews = useMemo(() => {
+    const base =
+      liveReviews && liveReviews.length > 0
+        ? liveReviews
+        : reviews && reviews.length > 0
+          ? reviews
+          : INITIAL_ALL_REVIEWS;
+    return sortReviewsNewestFirst(base);
+  }, [liveReviews, reviews]);
 
   const [lightboxMedia, setLightboxMedia] = useState<{
     type: "image" | "video";

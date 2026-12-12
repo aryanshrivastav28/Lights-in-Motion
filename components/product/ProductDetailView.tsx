@@ -24,6 +24,7 @@ import {
   subscribeCatalogUpdates,
   uploadProductMediaFile,
 } from "@/lib/utils/catalog-sync";
+import { sortReviewsNewestFirst } from "@/lib/utils/review-sort";
 
 interface ProductDetailViewProps {
   product: DetailedProduct;
@@ -151,8 +152,10 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   // Cart action feedback
   const [addedToCartToast, setAddedToCartToast] = useState<boolean>(false);
 
-  // Real Reviews state with SSR initialReviews + server API & localStorage sync
-  const [reviews, setReviews] = useState<ReviewItem[]>(initialReviews);
+  // Real Reviews state with SSR initialReviews (sorted newest-first) + server API & localStorage sync
+  const [reviews, setReviews] = useState<ReviewItem[]>(() =>
+    sortReviewsNewestFirst(initialReviews)
+  );
   const [writeReviewOpen, setWriteReviewOpen] = useState<boolean>(false);
   const [reviewSubmittedToast, setReviewSubmittedToast] = useState<boolean>(false);
   const [isSubmittingReview, setIsSubmittingReview] = useState<boolean>(false);
@@ -180,33 +183,30 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   // Helpful votes state
   const [votedReviews, setVotedReviews] = useState<Record<string, boolean>>({});
 
-  // Load real persisted reviews from localStorage & server API
+  // Load real persisted reviews from server API (sorted newest-first) with localStorage fallback
   useEffect(() => {
     const storageKey = `lim_reviews_${product.id}`;
-    let localSaved: ReviewItem[] = [];
     try {
       const saved = localStorage.getItem(storageKey);
       if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed)) {
-          localSaved = parsed;
-          setReviews(parsed);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setReviews(sortReviewsNewestFirst(parsed));
         }
       }
     } catch {}
 
-    // Sync with persistent server endpoint
-    fetch(`/api/reviews?productId=${encodeURIComponent(product.id)}`)
+    // Sync with persistent server endpoint (authoritative source of truth)
+    fetch(`/api/reviews?productId=${encodeURIComponent(product.id)}`, {
+      cache: "no-store",
+    })
       .then((res) => res.json())
       .then((data) => {
         if (data.success && Array.isArray(data.reviews)) {
-          const map = new Map<string, ReviewItem>();
-          localSaved.forEach((r) => map.set(r.id, r));
-          data.reviews.forEach((r: ReviewItem) => map.set(r.id, r));
-          const merged = Array.from(map.values());
-          setReviews(merged);
+          const sorted = sortReviewsNewestFirst(data.reviews as ReviewItem[]);
+          setReviews(sorted);
           try {
-            localStorage.setItem(storageKey, JSON.stringify(merged));
+            localStorage.setItem(storageKey, JSON.stringify(sorted));
           } catch {}
         }
       })
@@ -322,6 +322,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
     setFormError("");
     setIsSubmittingReview(true);
 
+    const createdAt = new Date().toISOString();
     const newReview: ReviewItem = {
       id: `rev-${Date.now()}`,
       author: formAuthor.trim(),
@@ -338,40 +339,54 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       media: formMedia,
     };
 
-    const updated = [newReview, ...reviews];
-    setReviews(updated);
-
-    // Persist to localStorage
     try {
-      const storageKey = `lim_reviews_${product.id}`;
-      localStorage.setItem(storageKey, JSON.stringify(updated));
-    } catch {}
-
-    // Persist to Server API
-    try {
-      await fetch("/api/reviews", {
+      const res = await fetch("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           productId: product.id,
-          review: newReview,
+          review: {
+            ...newReview,
+            productName: currentProduct.title,
+            createdAt,
+            email: formEmail.trim() || undefined,
+            source: "customer",
+          },
         }),
       });
-    } catch (err) {
-      console.warn("Could not sync review to server:", err);
-    }
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.success) {
+        throw new Error(data?.error || "Could not save your review. Please try again.");
+      }
 
-    // Reset form and show success toast
-    setFormAuthor("");
-    setFormEmail("");
-    setFormTitle("");
-    setFormComment("");
-    setFormMedia([]);
-    setFormRating(5);
-    setWriteReviewOpen(false);
-    setIsSubmittingReview(false);
-    setReviewSubmittedToast(true);
-    setTimeout(() => setReviewSubmittedToast(false), 5000);
+      const nextReviews = sortReviewsNewestFirst(
+        Array.isArray(data.reviews) && data.reviews.length > 0
+          ? (data.reviews as ReviewItem[])
+          : [data.review || newReview, ...reviews]
+      );
+      setReviews(nextReviews);
+
+      try {
+        localStorage.setItem(`lim_reviews_${product.id}`, JSON.stringify(nextReviews));
+      } catch {}
+
+      // Reset form and show success toast only after confirmed persistence
+      setFormAuthor("");
+      setFormEmail("");
+      setFormTitle("");
+      setFormComment("");
+      setFormMedia([]);
+      setFormRating(5);
+      setWriteReviewOpen(false);
+      setReviewSubmittedToast(true);
+      setTimeout(() => setReviewSubmittedToast(false), 5000);
+    } catch (err) {
+      setFormError(
+        (err as Error).message || "Failed to save review to server. Please try again."
+      );
+    } finally {
+      setIsSubmittingReview(false);
+    }
   };
 
   // Handle Helpful Upvote
@@ -383,6 +398,15 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       )
     );
     setVotedReviews((prev) => ({ ...prev, [reviewId]: true }));
+    fetch("/api/reviews", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        productId: product.id,
+        action: "helpful",
+        reviewId,
+      }),
+    }).catch(() => {});
   };
 
   // Calculate Average Rating strictly from real customer reviews
