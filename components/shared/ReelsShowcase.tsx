@@ -8,6 +8,7 @@ import {
   resolveClientCanonicalId,
   subscribeCatalogUpdates,
 } from "@/lib/utils/catalog-sync";
+import { toFreeCdnAssetUrl, toLocalAssetFallback } from "@/lib/utils/free-cdn";
 
 import { DetailedProduct } from "@/lib/data/product-catalog";
 
@@ -211,7 +212,7 @@ function getReelPosterUrl(reel?: ReelItem): string | undefined {
   if (!reel?.src) return reel?.productImage;
   const match = reel.src.match(/\/reels\/(instagram-reel-\d+)\.mp4/i);
   if (match?.[1]) {
-    return `/reels/posters/${match[1]}.jpg`;
+    return toFreeCdnAssetUrl(`/reels/posters/${match[1]}.jpg`);
   }
   return reel.productImage || undefined;
 }
@@ -657,13 +658,20 @@ export const ReelsShowcase: React.FC<{
                           cardVideoRefs.current.delete(index);
                         }
                       }}
-                      src={reel.src}
+                      src={toFreeCdnAssetUrl(reel.src)}
                       poster={posterUrl}
-                      preload={isVisibleCard ? "auto" : "none"}
+                      preload={isVisibleCard ? "metadata" : "none"}
                       autoPlay={isVisibleCard && sectionVisible && activeReelIndex === null}
                       muted
                       loop
                       playsInline
+                      onError={(e) => {
+                        const fallback = toLocalAssetFallback(e.currentTarget.currentSrc || e.currentTarget.src);
+                        if (fallback && fallback !== e.currentTarget.src && !e.currentTarget.dataset.fallbackApplied) {
+                          e.currentTarget.dataset.fallbackApplied = "1";
+                          e.currentTarget.src = fallback;
+                        }
+                      }}
                       onLoadedData={(e) => {
                         setReadyCardVideos((prev) => (prev[index] ? prev : { ...prev, [index]: true }));
                         if (isVisibleCard && sectionVisible && activeReelIndex === null && e.currentTarget.paused) {
@@ -764,7 +772,7 @@ export const ReelsShowcase: React.FC<{
             <video
               ref={modalVideoRef}
               key={activeReel.src}
-              src={activeReel.src}
+              src={toFreeCdnAssetUrl(activeReel.src)}
               poster={getReelPosterUrl(activeReel)}
               preload="auto"
               autoPlay
@@ -784,7 +792,14 @@ export const ReelsShowcase: React.FC<{
                 setVideoError(false);
                 setIsPlaying(true);
               }}
-              onError={() => {
+              onError={(e) => {
+                const fallback = toLocalAssetFallback(e.currentTarget.currentSrc || e.currentTarget.src);
+                if (fallback && fallback !== e.currentTarget.src && !e.currentTarget.dataset.fallbackApplied) {
+                  e.currentTarget.dataset.fallbackApplied = "1";
+                  e.currentTarget.src = fallback;
+                  e.currentTarget.play().catch(() => {});
+                  return;
+                }
                 setIsBuffering(false);
                 setVideoError(true);
                 setIsPlaying(false);

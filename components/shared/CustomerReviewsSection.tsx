@@ -5,6 +5,7 @@ import Link from "next/link";
 import type { ExtendedReviewItem } from "@/lib/data/reviews-seed";
 import { SEED_REVIEWS_BY_PRODUCT } from "@/lib/data/reviews-seed";
 import { sortReviewsNewestFirst } from "@/lib/utils/review-sort";
+import { toFreeCdnAssetUrl, toLocalAssetFallback } from "@/lib/utils/free-cdn";
 import { Container } from "@/components/ui/Container";
 
 const INITIAL_ALL_REVIEWS: ExtendedReviewItem[] = [
@@ -217,11 +218,18 @@ export const CustomerReviewsSection: React.FC<{
           </button>
           {lightboxMedia.type === "video" ? (
             <video
-              src={lightboxMedia.url}
+              src={toFreeCdnAssetUrl(lightboxMedia.url)}
               preload="auto"
               controls
               autoPlay
               playsInline
+              onError={(e) => {
+                const fallback = toLocalAssetFallback(e.currentTarget.currentSrc || e.currentTarget.src);
+                if (fallback && fallback !== e.currentTarget.src && !e.currentTarget.dataset.fallbackApplied) {
+                  e.currentTarget.dataset.fallbackApplied = "1";
+                  e.currentTarget.src = fallback;
+                }
+              }}
               onCanPlay={(e) => {
                 const vid = e.currentTarget;
                 if (vid.paused) {

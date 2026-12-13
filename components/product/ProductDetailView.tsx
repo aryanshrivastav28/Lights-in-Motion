@@ -25,6 +25,7 @@ import {
   uploadProductMediaFile,
 } from "@/lib/utils/catalog-sync";
 import { sortReviewsNewestFirst } from "@/lib/utils/review-sort";
+import { toFreeCdnAssetUrl, toLocalAssetFallback } from "@/lib/utils/free-cdn";
 
 interface ProductDetailViewProps {
   product: DetailedProduct;
@@ -1446,11 +1447,18 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             {activeMediaModal.type === "video" ? (
               <video
                 key={activeMediaModal.url}
-                src={activeMediaModal.url}
+                src={toFreeCdnAssetUrl(activeMediaModal.url)}
                 preload="auto"
                 controls
                 autoPlay
                 playsInline
+                onError={(e) => {
+                  const fallback = toLocalAssetFallback(e.currentTarget.currentSrc || e.currentTarget.src);
+                  if (fallback && fallback !== e.currentTarget.src && !e.currentTarget.dataset.fallbackApplied) {
+                    e.currentTarget.dataset.fallbackApplied = "1";
+                    e.currentTarget.src = fallback;
+                  }
+                }}
                 onCanPlay={(e) => {
                   const vid = e.currentTarget;
                   if (vid.paused) {
