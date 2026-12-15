@@ -139,6 +139,22 @@ const DEFAULT_METADATA: Record<string, Partial<ReelData>> = {
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DVX5tQWD2bK/",
   },
+  "instagram-reel-16.mp4": {
+    title: "LightinMotion TV Screen Sync Ambient Showcase",
+    badge: "TRENDING",
+    productTitle: "LightinMotion TV Backlight",
+    productSlug: "tv-backlight",
+    productImage: "/products/tv-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/Dg2bmyHyXhq/",
+  },
+  "instagram-reel-17.mp4": {
+    title: "PC Display Sync Vibe by M Visuals",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/Dg438_HosPO/",
+  },
 };
 
 export async function GET() {

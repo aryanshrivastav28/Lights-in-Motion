@@ -191,6 +191,28 @@ const INITIAL_REELS: ReelItem[] = [
     productImage: "/products/monitor-backlight/main.png",
     instagramUrl: "https://www.instagram.com/reel/DVX5tQWD2bK/",
   },
+  {
+    id: "instagram-reel-16",
+    filename: "instagram-reel-16.mp4",
+    src: "/reels/instagram-reel-16.mp4",
+    title: "LightinMotion TV Screen Sync Ambient Showcase",
+    badge: "TRENDING",
+    productTitle: "LightinMotion TV Backlight",
+    productSlug: "tv-backlight",
+    productImage: "/products/tv-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/Dg2bmyHyXhq/",
+  },
+  {
+    id: "instagram-reel-17",
+    filename: "instagram-reel-17.mp4",
+    src: "/reels/instagram-reel-17.mp4",
+    title: "PC Display Sync Vibe by M Visuals",
+    badge: "NEW",
+    productTitle: "LightinMotion Monitor Backlight",
+    productSlug: "monitor-backlight",
+    productImage: "/products/monitor-backlight/main.png",
+    instagramUrl: "https://www.instagram.com/reel/Dg438_HosPO/",
+  },
 ];
 
 function applyProductsToReels(list: ReelItem[], products?: DetailedProduct[]): ReelItem[] {
@@ -642,6 +664,13 @@ export const ReelsShowcase: React.FC<{
                       alt={reel.title}
                       loading={index < 3 ? "eager" : "lazy"}
                       decoding="async"
+                      onError={(e) => {
+                        const fallback = toLocalAssetFallback(e.currentTarget.currentSrc || e.currentTarget.src);
+                        if (fallback && fallback !== e.currentTarget.src && !e.currentTarget.dataset.fallbackApplied) {
+                          e.currentTarget.dataset.fallbackApplied = "1";
+                          e.currentTarget.src = fallback;
+                        }
+                      }}
                       className="absolute inset-0 w-full h-full object-cover transition-transform duration-500 md:group-hover:scale-105"
                     />
                   )}
