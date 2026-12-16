@@ -205,7 +205,7 @@ class VelocityClient {
         cod_collectible: norm.isPrepaid ? 0 : norm.effectiveTotal,
         shipping_charges: Math.max(0, Number(order.shipping || 0)),
         total_discount: Math.max(0, Number(order.discount || 0)),
-        length: 25,
+        length: 19,
         breadth: 15,
         height: 5,
         weight: 0.5,

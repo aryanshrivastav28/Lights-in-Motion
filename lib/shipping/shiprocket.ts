@@ -296,7 +296,7 @@ class ShiprocketClient {
       shipping_charges: Math.max(0, Number(order.shipping || 0)),
       total_discount: Math.max(0, Number(order.discount || 0)),
       sub_total: Math.max(1, Number(order.subtotal || itemsSubtotal || order.total || 1)),
-      length: 25,
+      length: 19,
       breadth: 15,
       height: 5,
       weight: 0.5,
