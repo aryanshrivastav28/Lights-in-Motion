@@ -20,6 +20,9 @@ interface OrderDetailModalProps {
   onPushToShiprocket: (orderId: string) => Promise<void>;
   isPushingShiprocket: boolean;
   shiprocketMessage: string | null;
+  onPushToVelocity?: (orderId: string) => Promise<void>;
+  isPushingVelocity?: boolean;
+  velocityMessage?: string | null;
   onCancelOrder: (orderId: string) => Promise<void>;
   onDeleteOrder?: (orderId: string) => Promise<void>;
   isCancellingOrder: boolean;
@@ -66,6 +69,9 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   onPushToShiprocket,
   isPushingShiprocket,
   shiprocketMessage,
+  onPushToVelocity,
+  isPushingVelocity = false,
+  velocityMessage,
   onCancelOrder,
   onDeleteOrder,
   isCancellingOrder,
@@ -328,12 +334,23 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
       const data = await res.json();
       if (data?.success && data.order) {
         onOrderUpdated(data.order, data.orders);
-        if (data.shiprocketSync?.attempted) {
-          showToast(
-            data.shiprocketSync.synced
-              ? `${successMsg || "Order updated"} • Synced with Shiprocket`
-              : `${successMsg || "Order updated"} (Shiprocket: ${data.shiprocketSync.error || "check Shiprocket dashboard"})`
-          );
+        if (data.shiprocketSync?.attempted || data.velocitySync?.attempted) {
+          const syncNotes: string[] = [];
+          if (data.shiprocketSync?.attempted) {
+            syncNotes.push(
+              data.shiprocketSync.synced
+                ? "Synced with Shiprocket"
+                : `Shiprocket: ${data.shiprocketSync.error || "check Shiprocket dashboard"}`
+            );
+          }
+          if (data.velocitySync?.attempted) {
+            syncNotes.push(
+              data.velocitySync.synced
+                ? "Synced with Velocity"
+                : `Velocity: ${data.velocitySync.error || "check Velocity dashboard"}`
+            );
+          }
+          showToast(`${successMsg || "Order updated"} • ${syncNotes.join(" • ")}`);
         } else if (successMsg) {
           showToast(successMsg);
         }
@@ -800,6 +817,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                           await persistOrderEdit(
                             {
                               shipping: order.shipping,
+                              syncTarget: "shiprocket",
                             },
                             "Shiprocket sync complete"
                           );
@@ -807,6 +825,37 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer disabled:opacity-50"
                       >
                         🔄 Sync order changes to Shiprocket
+                      </button>
+                    )}
+                    {!isCancelled && !order.velocityOrderId && onPushToVelocity && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoreActionsOpen(false);
+                          onPushToVelocity(order.id);
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer"
+                      >
+                        ⚡ Push to Velocity
+                      </button>
+                    )}
+                    {!isCancelled && Boolean(order.velocityOrderId) && (
+                      <button
+                        type="button"
+                        disabled={isSaving}
+                        onClick={async () => {
+                          setMoreActionsOpen(false);
+                          await persistOrderEdit(
+                            {
+                              shipping: order.shipping,
+                              syncTarget: "velocity",
+                            },
+                            "Velocity sync complete"
+                          );
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer disabled:opacity-50"
+                      >
+                        🔄 Sync order changes to Velocity
                       </button>
                     )}
                     {!isCancelled && (
@@ -1134,7 +1183,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                       ))}
                     </div>
 
-                    {/* Quick Shiprocket push bar when not pushed yet */}
+                    {/* Quick Shiprocket & Velocity push bars when not pushed yet */}
                     {!isCancelled && !order.shiprocketOrderId && (
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                         <span className="text-[11px] text-neutral-500">
@@ -1153,6 +1202,32 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                     {shiprocketMessage && (
                       <div className="p-2.5 rounded-lg bg-neutral-100 border border-neutral-200 text-[11px] font-medium text-neutral-800">
                         {shiprocketMessage}
+                      </div>
+                    )}
+                    {!isCancelled && !order.velocityOrderId && onPushToVelocity && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-neutral-500">
+                          Ready for courier dispatch via Velocity Shipping
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isPushingVelocity}
+                          onClick={() => onPushToVelocity(order.id)}
+                          className="px-3 py-1.5 rounded-lg bg-[#0f62fe] hover:bg-[#0043ce] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {isPushingVelocity ? "Creating..." : "⚡ Push to Velocity"}
+                        </button>
+                      </div>
+                    )}
+                    {order.velocityOrderId && (
+                      <div className="text-[11px] text-neutral-600 font-medium pt-0.5">
+                        ✓ Velocity Order: <span className="font-mono">{order.velocityOrderId}</span>
+                        {order.velocityShipmentId ? ` • Shipment: ${order.velocityShipmentId}` : ""}
+                      </div>
+                    )}
+                    {velocityMessage && (
+                      <div className="p-2.5 rounded-lg bg-blue-50 border border-blue-200 text-[11px] font-medium text-blue-900">
+                        {velocityMessage}
                       </div>
                     )}
                   </div>

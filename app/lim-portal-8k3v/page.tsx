@@ -224,6 +224,8 @@ export default function ShopifyAdminDashboard() {
   const [trackingNumber, setTrackingNumber] = useState("");
   const [isPushingShiprocket, setIsPushingShiprocket] = useState(false);
   const [shiprocketMessage, setShiprocketMessage] = useState<string | null>(null);
+  const [isPushingVelocity, setIsPushingVelocity] = useState(false);
+  const [velocityMessage, setVelocityMessage] = useState<string | null>(null);
 
   // Discounts Management State
   const [discounts, setDiscounts] = useState<any[]>([]);
@@ -619,6 +621,41 @@ export default function ShopifyAdminDashboard() {
     }
   };
 
+  // Push Order Directly to Velocity Shipping API
+  const handlePushToVelocity = async (orderId: string) => {
+    setIsPushingVelocity(true);
+    setVelocityMessage(null);
+    try {
+      const res = await fetch("/api/velocity/create-order", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ orderId }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setVelocityMessage(
+          `✓ Successfully pushed to Velocity! Order ID: ${data.velocity?.orderId || data.velocity?.shipmentId}`
+        );
+        if (data.order) {
+          setOrders((prev) => {
+            const updated = prev.map((o) => (o.id === orderId ? data.order : o));
+            try {
+              localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+          setSelectedOrder(data.order);
+        }
+      } else {
+        setVelocityMessage(`⚠️ ${data.error || "Failed to create Velocity order."}`);
+      }
+    } catch {
+      setVelocityMessage("⚠️ Network error communicating with Velocity API.");
+    } finally {
+      setIsPushingVelocity(false);
+    }
+  };
+
   // Cancel selected order(s) and exclude them from Total Orders & Total Revenue
   const handleCancelOrders = async (targetIds: string[]) => {
     const cleanIds = Array.from(new Set(targetIds)).filter(Boolean);
@@ -699,7 +736,7 @@ export default function ShopifyAdminDashboard() {
     }
   };
 
-  // Sync live Shiprocket status for active orders pushed to Shiprocket
+  // Sync live Shiprocket & Velocity status for active orders
   const handleSyncShiprocketStatus = async () => {
     setIsSyncingShiprocket(true);
     setMoreActionsOpen(false);
@@ -707,16 +744,16 @@ export default function ShopifyAdminDashboard() {
       const res = await fetch("/api/order", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "syncShiprocket" }),
+        body: JSON.stringify({ action: "syncLogistics" }),
       });
       const data = await res.json();
       if (data?.success && Array.isArray(data.orders)) {
         setOrders(data.orders);
-        setSaveToast("Synced live shipping status from Shiprocket.");
+        setSaveToast("Synced live shipping status from Shiprocket & Velocity.");
         setTimeout(() => setSaveToast(null), 3000);
       }
     } catch {
-      alert("Failed to sync Shiprocket status.");
+      alert("Failed to sync shipping status.");
     } finally {
       setIsSyncingShiprocket(false);
     }
@@ -1630,8 +1667,8 @@ export default function ShopifyAdminDashboard() {
                           className="w-full text-left px-3.5 py-2 text-[#303030] hover:bg-[#f5f5f5] transition-colors cursor-pointer disabled:opacity-50"
                         >
                           {isSyncingShiprocket
-                            ? "Syncing Shiprocket..."
-                            : "Sync live Shiprocket status"}
+                            ? "Syncing logistics..."
+                            : "Sync Shiprocket & Velocity status"}
                         </button>
                         <button
                           type="button"
@@ -2851,8 +2888,16 @@ export default function ShopifyAdminDashboard() {
           order={selectedOrder}
           allOrders={orders}
           catalogProducts={catalogProducts}
-          onClose={() => setSelectedOrder(null)}
-          onSelectOrder={(nextOrder) => setSelectedOrder(nextOrder)}
+          onClose={() => {
+            setSelectedOrder(null);
+            setShiprocketMessage(null);
+            setVelocityMessage(null);
+          }}
+          onSelectOrder={(nextOrder) => {
+            setSelectedOrder(nextOrder);
+            setShiprocketMessage(null);
+            setVelocityMessage(null);
+          }}
           onOrderUpdated={(updatedOrder, updatedOrders) => {
             setOrders((prev) => {
               const next = Array.isArray(updatedOrders)
@@ -2870,6 +2915,9 @@ export default function ShopifyAdminDashboard() {
           onPushToShiprocket={handlePushToShiprocket}
           isPushingShiprocket={isPushingShiprocket}
           shiprocketMessage={shiprocketMessage}
+          onPushToVelocity={handlePushToVelocity}
+          isPushingVelocity={isPushingVelocity}
+          velocityMessage={velocityMessage}
           onCancelOrder={(orderId) => handleCancelOrders([orderId])}
           onDeleteOrder={(orderId) => handleDeleteOrders([orderId])}
           isCancellingOrder={isCancellingOrders}

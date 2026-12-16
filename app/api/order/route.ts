@@ -13,6 +13,8 @@ import {
 import { incrementDiscountUsageAsync } from "@/lib/data/discounts-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
 import { syncOrdersWithShiprocket } from "@/lib/shipping/shiprocket-sync";
+import { velocity } from "@/lib/shipping/velocity";
+import { syncOrdersWithVelocity } from "@/lib/shipping/velocity-sync";
 import {
   buildOrderConfirmationEmailData,
   buildOrderShippingEmailData,
@@ -32,9 +34,21 @@ export async function GET(req: NextRequest) {
     let orders: StoreOrder[];
     let syncedCount = 0;
 
-    if (syncRequested && shiprocket.isConfigured()) {
+    if (syncRequested && (shiprocket.isConfigured() || velocity.isConfigured())) {
       const syncOutcome = await Promise.race([
-        syncOrdersWithShiprocket({ force: forceSync, sendEmails: true }),
+        (async () => {
+          const [srRes, velRes] = await Promise.all([
+            shiprocket.isConfigured()
+              ? syncOrdersWithShiprocket({ force: forceSync, sendEmails: true })
+              : Promise.resolve({ updatedCount: 0, orders: null as StoreOrder[] | null }),
+            velocity.isConfigured()
+              ? syncOrdersWithVelocity({ force: forceSync, sendEmails: true })
+              : Promise.resolve({ updatedCount: 0, orders: null as StoreOrder[] | null }),
+          ]);
+          const combinedCount = (srRes.updatedCount || 0) + (velRes.updatedCount || 0);
+          const fresh = await getOrdersAsync();
+          return { updatedCount: combinedCount, orders: fresh };
+        })(),
         new Promise<{ updatedCount: number; orders: StoreOrder[] | null }>((resolve) =>
           setTimeout(() => resolve({ updatedCount: 0, orders: null }), 4500)
         ),
@@ -66,6 +80,7 @@ export async function GET(req: NextRequest) {
         count: orders.length,
         syncedCount,
         shiprocketConfigured: shiprocket.isConfigured(),
+        velocityConfigured: velocity.isConfigured(),
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
@@ -146,48 +161,42 @@ export async function POST(req: NextRequest) {
       await incrementDiscountUsageAsync(discountCode);
     }
 
+    const carrierPayload = {
+      orderId,
+      orderDate: newOrder.createdAt,
+      customer: newOrder.customer,
+      delivery: newOrder.delivery,
+      items: newOrder.items,
+      paymentMethod: newOrder.payment.method,
+      paymentStatus: newOrder.payment.status,
+      subtotal: newOrder.subtotal,
+      discount: newOrder.discount,
+      shipping: newOrder.shipping,
+      total: newOrder.total,
+    };
+
     const shiprocketTask = async () => {
       try {
-        const res = await shiprocket.createOrder({
-          orderId,
-          orderDate: newOrder.createdAt,
-          customer: newOrder.customer,
-          delivery: newOrder.delivery,
-          items: newOrder.items,
-          paymentMethod: newOrder.payment.method,
-          paymentStatus: newOrder.payment.status,
-          subtotal: newOrder.subtotal,
-          discount: newOrder.discount,
-          shipping: newOrder.shipping,
-          total: newOrder.total,
-        });
-
-        if (res.success && (res.shipmentId || res.orderId)) {
-          const hasAwb = Boolean(res.awbCode);
-          const updated = await updateOrderStatusAsync(orderId, {
-            shiprocketOrderId: res.orderId,
-            shiprocketShipmentId: res.shipmentId,
-            fulfillment: {
-              status: hasAwb ? "In Transit" : "Unfulfilled",
-              trackingNumber: res.awbCode || undefined,
-              carrier: hasAwb ? "Shiprocket Logistics" : undefined,
-              fulfilledAt: hasAwb ? new Date().toISOString() : undefined,
-            },
-            deliveryStatus: hasAwb ? "In transit" : undefined,
-            notes: `Published instantly to Shiprocket (Order ID: ${res.orderId}, Shipment ID: ${res.shipmentId})`,
-          });
-          return { ...res, updatedOrder: updated };
-        }
-
-        if (res.error) {
-          await updateOrderStatusAsync(orderId, {
-            notes: `Shiprocket auto-publish notice: ${res.error}`,
-          });
-        }
-        return res;
+        return await shiprocket.createOrder(carrierPayload);
       } catch (e: any) {
         console.warn(`[SHIPROCKET AUTO-SYNC ERROR] [${orderId}]`, e);
-        return { success: false, error: e?.message || "Shiprocket trigger error" };
+        return { success: false, error: e?.message || "Shiprocket trigger error" } as Awaited<
+          ReturnType<typeof shiprocket.createOrder>
+        >;
+      }
+    };
+
+    const velocityTask = async () => {
+      if (!velocity.isConfigured()) {
+        return { success: false, skipped: true as const };
+      }
+      try {
+        return await velocity.createOrder(carrierPayload);
+      } catch (e: any) {
+        console.warn(`[VELOCITY AUTO-SYNC ERROR] [${orderId}]`, e);
+        return { success: false, error: e?.message || "Velocity trigger error" } as Awaited<
+          ReturnType<typeof velocity.createOrder>
+        >;
       }
     };
 
@@ -208,8 +217,87 @@ export async function POST(req: NextRequest) {
       }
     };
 
-    const [srOutcome, emailSummary] = await Promise.all([shiprocketTask(), emailTask()]);
-    let latestOrder = ("updatedOrder" in srOutcome && srOutcome.updatedOrder) || newOrder;
+    const [srOutcome, velOutcome, emailSummary] = await Promise.all([
+      shiprocketTask(),
+      velocityTask(),
+      emailTask(),
+    ]);
+
+    const srHasAwb = Boolean(srOutcome.success && srOutcome.awbCode);
+    const velSuccess = Boolean(velOutcome.success && !("skipped" in velOutcome));
+    const velData = velSuccess ? (velOutcome as Awaited<ReturnType<typeof velocity.createOrder>>) : null;
+    const velHasAwb = Boolean(velData?.awbCode);
+
+    const statusNotices = [
+      srOutcome.success && (srOutcome.shipmentId || srOutcome.orderId)
+        ? `Published instantly to Shiprocket (Order ID: ${srOutcome.orderId}, Shipment ID: ${srOutcome.shipmentId})`
+        : srOutcome.error
+          ? `Shiprocket auto-publish notice: ${srOutcome.error}`
+          : null,
+      velData && (velData.shipmentId || velData.orderId)
+        ? `Velocity Shipping (Order ID: ${velData.orderId || "-"}, Shipment ID: ${velData.shipmentId || "-"})`
+        : !("skipped" in velOutcome) && velOutcome.error
+          ? `Velocity auto-publish notice: ${velOutcome.error}`
+          : null,
+    ].filter(Boolean);
+
+    const activeAwb = srOutcome.awbCode || velData?.awbCode;
+    const activeCarrier = srHasAwb
+      ? "Shiprocket Logistics"
+      : velHasAwb
+        ? "Velocity Shipping"
+        : undefined;
+
+    let latestOrder =
+      (await updateOrderStatusAsync(orderId, {
+        ...(srOutcome.success && (srOutcome.shipmentId || srOutcome.orderId)
+          ? {
+              shiprocketOrderId: srOutcome.orderId,
+              shiprocketShipmentId: srOutcome.shipmentId,
+            }
+          : {}),
+        ...(velData && (velData.shipmentId || velData.orderId)
+          ? {
+              velocityOrderId: velData.orderId,
+              velocityShipmentId: velData.shipmentId,
+              velocityAwbCode: velData.awbCode,
+              velocityWarehouseId: velData.warehouseId,
+            }
+          : {}),
+        ...(activeAwb
+          ? {
+              fulfillment: {
+                status: "In Transit" as const,
+                trackingNumber: activeAwb,
+                carrier: activeCarrier,
+                fulfilledAt: new Date().toISOString(),
+              },
+              deliveryStatus: "In transit" as const,
+            }
+          : {}),
+        ...(statusNotices.length > 0 ? { notes: statusNotices.join(" | ") } : {}),
+      })) || newOrder;
+
+    if (velData && (velData.shipmentId || velData.orderId)) {
+      const loggedVel = await editOrderAsync(orderId, {
+        timelineEvent: {
+          message: `Published to Velocity Shipping (Order ID: ${velData.orderId || "-"}, Shipment ID: ${velData.shipmentId || "-"})`,
+          detail: velData.awbCode ? `AWB: ${velData.awbCode}` : undefined,
+          author: "Velocity Sync",
+          type: "fulfillment",
+        },
+      }).catch(() => null);
+      if (loggedVel?.order) latestOrder = loggedVel.order;
+    } else if (!("skipped" in velOutcome) && velOutcome.error) {
+      const loggedVelErr = await editOrderAsync(orderId, {
+        timelineEvent: {
+          message: `Velocity auto-publish notice: ${velOutcome.error}`,
+          author: "Velocity Sync",
+          type: "fulfillment",
+        },
+      }).catch(() => null);
+      if (loggedVelErr?.order) latestOrder = loggedVelErr.order;
+    }
 
     if (newOrder.customer?.email && newOrder.customer.email.includes("@")) {
       const custName = `${newOrder.customer.firstName} ${newOrder.customer.lastName || ""}`.trim();
@@ -245,6 +333,14 @@ export async function POST(req: NextRequest) {
       shiprocketShipmentId:
         srOutcome && "shipmentId" in srOutcome ? srOutcome.shipmentId : undefined,
       shiprocketError: srOutcome?.success ? undefined : srOutcome?.error,
+      velocityPublished: Boolean(velOutcome?.success),
+      velocityOrderId: velOutcome && "orderId" in velOutcome ? velOutcome.orderId : undefined,
+      velocityShipmentId:
+        velOutcome && "shipmentId" in velOutcome ? velOutcome.shipmentId : undefined,
+      velocityError:
+        velOutcome && !velOutcome.success && "error" in velOutcome
+          ? velOutcome.error
+          : undefined,
       customerEmailSent: emailSummary.customerEmailSent,
       adminEmailSent: emailSummary.adminEmailSent,
       message: "Order placed successfully! Order logged in Admin portal.",
@@ -289,13 +385,23 @@ export async function PATCH(req: NextRequest) {
 
       const { cancelledOrders, orders } = await cancelOrdersAsync(targetIds);
 
-      // Best-effort cancellation on Shiprocket for orders pushed there
+      // Best-effort cancellation on Shiprocket & Velocity for orders pushed there
       const srIds = cancelledOrders
         .map((o) => o.shiprocketOrderId)
         .filter((id): id is number => typeof id === "number" && id > 0);
-      if (srIds.length > 0) {
-        await shiprocket.cancelOrder(srIds).catch(() => {});
-      }
+      const velAwbs = cancelledOrders
+        .map((o) => o.velocityAwbCode || (o.velocityOrderId ? o.fulfillment?.trackingNumber : undefined))
+        .filter((a): a is string => Boolean(a));
+      const velOrderIds = cancelledOrders
+        .map((o) => o.velocityOrderId)
+        .filter((id): id is string => Boolean(id));
+
+      await Promise.all([
+        srIds.length > 0 ? shiprocket.cancelOrder(srIds).catch(() => {}) : Promise.resolve(),
+        velAwbs.length > 0 || velOrderIds.length > 0
+          ? velocity.cancelOrder({ awbs: velAwbs, orderIds: velOrderIds }).catch(() => {})
+          : Promise.resolve(),
+      ]);
 
       return NextResponse.json({
         success: true,
@@ -320,13 +426,23 @@ export async function PATCH(req: NextRequest) {
 
       const { deletedOrders, orders } = await deleteOrdersAsync(targetIds);
 
-      const srIds = deletedOrders
-        .filter((o) => !o.cancelled)
+      const activeDeleted = deletedOrders.filter((o) => !o.cancelled);
+      const srIds = activeDeleted
         .map((o) => o.shiprocketOrderId)
         .filter((id): id is number => typeof id === "number" && id > 0);
-      if (srIds.length > 0) {
-        await shiprocket.cancelOrder(srIds).catch(() => {});
-      }
+      const velAwbs = activeDeleted
+        .map((o) => o.velocityAwbCode || (o.velocityOrderId ? o.fulfillment?.trackingNumber : undefined))
+        .filter((a): a is string => Boolean(a));
+      const velOrderIds = activeDeleted
+        .map((o) => o.velocityOrderId)
+        .filter((id): id is string => Boolean(id));
+
+      await Promise.all([
+        srIds.length > 0 ? shiprocket.cancelOrder(srIds).catch(() => {}) : Promise.resolve(),
+        velAwbs.length > 0 || velOrderIds.length > 0
+          ? velocity.cancelOrder({ awbs: velAwbs, orderIds: velOrderIds }).catch(() => {})
+          : Promise.resolve(),
+      ]);
 
       return NextResponse.json({
         success: true,
@@ -394,15 +510,22 @@ export async function PATCH(req: NextRequest) {
       });
     }
 
-    if (action === "syncShiprocket") {
-      const { updatedCount, orders } = await syncOrdersWithShiprocket({
-        force: true,
-        sendEmails: true,
-      });
+    if (action === "syncShiprocket" || action === "syncVelocity" || action === "syncLogistics") {
+      const [srSync, velSync] = await Promise.all([
+        action === "syncVelocity"
+          ? Promise.resolve({ updatedCount: 0 })
+          : syncOrdersWithShiprocket({ force: true, sendEmails: true }),
+        action === "syncShiprocket" && !velocity.isConfigured()
+          ? Promise.resolve({ updatedCount: 0 })
+          : syncOrdersWithVelocity({ force: true, sendEmails: true }),
+      ]);
+      const orders = await getOrdersAsync();
 
       return NextResponse.json({
         success: true,
-        updatedCount,
+        updatedCount: (srSync.updatedCount || 0) + (velSync.updatedCount || 0),
+        shiprocketUpdatedCount: srSync.updatedCount || 0,
+        velocityUpdatedCount: velSync.updatedCount || 0,
         orders,
       });
     }
@@ -440,6 +563,9 @@ export async function PATCH(req: NextRequest) {
       let shiprocketSync:
         | { attempted: boolean; synced: boolean; error?: string }
         | undefined;
+      let velocitySync:
+        | { attempted: boolean; synced: boolean; error?: string }
+        | undefined;
 
       const hasOrderFieldChanges =
         body.items !== undefined ||
@@ -450,13 +576,22 @@ export async function PATCH(req: NextRequest) {
         body.delivery !== undefined ||
         body.payment !== undefined;
 
-      if (
+      const syncTarget = body.syncTarget as "shiprocket" | "velocity" | undefined;
+      const shouldSyncShiprocket =
         action === "editOrder" &&
         hasOrderFieldChanges &&
-        result.order.shiprocketOrderId &&
-        !result.order.cancelled
-      ) {
-        const srUpdate = await shiprocket.updateOrder({
+        Boolean(result.order.shiprocketOrderId) &&
+        !result.order.cancelled &&
+        (!syncTarget || syncTarget === "shiprocket");
+      const shouldSyncVelocity =
+        action === "editOrder" &&
+        hasOrderFieldChanges &&
+        Boolean(result.order.velocityOrderId) &&
+        !result.order.cancelled &&
+        (!syncTarget || syncTarget === "velocity");
+
+      if (shouldSyncShiprocket || shouldSyncVelocity) {
+        const orderPayload = {
           orderId: result.order.id,
           orderDate: result.order.createdAt,
           customer: result.order.customer,
@@ -468,26 +603,53 @@ export async function PATCH(req: NextRequest) {
           discount: result.order.discount,
           shipping: result.order.shipping,
           total: result.order.total,
-        });
-
-        shiprocketSync = {
-          attempted: true,
-          synced: srUpdate.success,
-          error: srUpdate.error,
         };
 
-        const loggedSync = await editOrderAsync(orderId, {
-          timelineEvent: {
-            message: srUpdate.success
-              ? `Synced updated order total (₹${result.order.total.toLocaleString("en-IN")}) and details to Shiprocket (#${result.order.shiprocketOrderId}).`
-              : `Saved in store, but Shiprocket update returned: ${srUpdate.error || "Unable to update"}`,
-            author: "Shiprocket Sync",
-            type: "fulfillment",
-          },
-        }).catch(() => null);
+        const [srUpdate, velUpdate] = await Promise.all([
+          shouldSyncShiprocket ? shiprocket.updateOrder(orderPayload) : Promise.resolve(null),
+          shouldSyncVelocity
+            ? velocity.updateOrder(orderPayload, result.order.velocityOrderId)
+            : Promise.resolve(null),
+        ]);
 
-        if (loggedSync) {
-          finalResult = loggedSync;
+        if (srUpdate) {
+          shiprocketSync = {
+            attempted: true,
+            synced: srUpdate.success,
+            error: srUpdate.error,
+          };
+          const loggedSync = await editOrderAsync(orderId, {
+            timelineEvent: {
+              message: srUpdate.success
+                ? `Synced updated order total (₹${result.order.total.toLocaleString("en-IN")}) and details to Shiprocket (#${result.order.shiprocketOrderId}).`
+                : `Saved in store, but Shiprocket update returned: ${srUpdate.error || "Unable to update"}`,
+              author: "Shiprocket Sync",
+              type: "fulfillment",
+            },
+          }).catch(() => null);
+          if (loggedSync) {
+            finalResult = loggedSync;
+          }
+        }
+
+        if (velUpdate) {
+          velocitySync = {
+            attempted: true,
+            synced: velUpdate.success,
+            error: velUpdate.error,
+          };
+          const loggedVel = await editOrderAsync(orderId, {
+            timelineEvent: {
+              message: velUpdate.success
+                ? `Synced updated order total (₹${result.order.total.toLocaleString("en-IN")}) and details to Velocity (#${result.order.velocityOrderId}).`
+                : `Saved in store, but Velocity update returned: ${velUpdate.error || "Unable to update"}`,
+              author: "Velocity Sync",
+              type: "fulfillment",
+            },
+          }).catch(() => null);
+          if (loggedVel) {
+            finalResult = loggedVel;
+          }
         }
       }
 
@@ -496,6 +658,7 @@ export async function PATCH(req: NextRequest) {
         order: finalResult.order,
         orders: finalResult.orders,
         shiprocketSync,
+        velocitySync,
       });
     }
 

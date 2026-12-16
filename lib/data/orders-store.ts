@@ -48,6 +48,10 @@ export interface StoreOrder {
   cancelledAt?: string;
   shiprocketOrderId?: number;
   shiprocketShipmentId?: number;
+  velocityOrderId?: string;
+  velocityShipmentId?: string;
+  velocityAwbCode?: string;
+  velocityWarehouseId?: string;
   customer: {
     firstName: string;
     lastName: string;
@@ -222,6 +226,10 @@ export async function updateOrderStatusAsync(
       | "cancelledAt"
       | "shiprocketOrderId"
       | "shiprocketShipmentId"
+      | "velocityOrderId"
+      | "velocityShipmentId"
+      | "velocityAwbCode"
+      | "velocityWarehouseId"
     >
   >
 ): Promise<StoreOrder | null> {
@@ -260,6 +268,22 @@ export async function updateOrderStatusAsync(
       updates.shiprocketShipmentId !== undefined
         ? updates.shiprocketShipmentId
         : ordersStore[index].shiprocketShipmentId,
+    velocityOrderId:
+      updates.velocityOrderId !== undefined
+        ? updates.velocityOrderId
+        : ordersStore[index].velocityOrderId,
+    velocityShipmentId:
+      updates.velocityShipmentId !== undefined
+        ? updates.velocityShipmentId
+        : ordersStore[index].velocityShipmentId,
+    velocityAwbCode:
+      updates.velocityAwbCode !== undefined
+        ? updates.velocityAwbCode
+        : ordersStore[index].velocityAwbCode,
+    velocityWarehouseId:
+      updates.velocityWarehouseId !== undefined
+        ? updates.velocityWarehouseId
+        : ordersStore[index].velocityWarehouseId,
   };
 
   await setCloudValue(ORDERS_KV_KEY, ordersStore);
