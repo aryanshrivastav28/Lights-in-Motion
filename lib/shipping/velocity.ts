@@ -5,6 +5,19 @@
 
 const VELOCITY_API_BASE = "https://shazam.velocity.in/custom/api/v1";
 
+function extractVelocityError(data: any, fallback: string): string {
+  const msg =
+    data?.meta?.message ||
+    data?.message ||
+    data?.error ||
+    (Array.isArray(data?.errors) ? data.errors.join(", ") : undefined);
+  if (typeof msg === "string" && msg.trim()) {
+    return msg.trim();
+  }
+  const serialized = data && typeof data === "object" && Object.keys(data).length > 0 ? JSON.stringify(data) : "";
+  return serialized || fallback;
+}
+
 export interface VelocityOrderInput {
   orderId: string;
   orderDate?: string;
@@ -227,15 +240,10 @@ class VelocityClient {
         String(p?.awb_number || p?.awb_code || p?.awb || p?.tracking_number || "").trim() ||
         undefined;
 
-      if (!response.ok || data?.status === 0 || data?.status === false || (!velocityOrderId && !shipmentId)) {
+      if (!response.ok || data?.status === 0 || data?.status === false || data?.meta?.success === false || (!velocityOrderId && !shipmentId)) {
         return {
           success: false,
-          error:
-            data?.message ||
-            data?.error ||
-            (Array.isArray(data?.errors) ? data.errors.join(", ") : undefined) ||
-            JSON.stringify(data) ||
-            `Failed to create order on Velocity (${response.status})`,
+          error: extractVelocityError(data, `Failed to create order on Velocity (${response.status})`),
         };
       }
 
@@ -329,14 +337,10 @@ class VelocityClient {
         data = retryData;
       }
 
-      if (!response.ok || data?.status === 0 || data?.status === false) {
+      if (!response.ok || data?.status === 0 || data?.status === false || data?.meta?.success === false) {
         return {
           success: false,
-          error:
-            data?.message ||
-            data?.error ||
-            JSON.stringify(data) ||
-            `Velocity update failed (${response.status})`,
+          error: extractVelocityError(data, `Velocity update failed (${response.status})`),
         };
       }
 

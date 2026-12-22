@@ -600,7 +600,10 @@ export default function ShopifyAdminDashboard() {
       });
       const data = await res.json();
       if (data.success) {
-        setShiprocketMessage(`✓ Successfully pushed to Shiprocket! Shipment ID: ${data.shiprocket?.shipmentId}`);
+        const okMsg = `✓ Successfully pushed to Shiprocket! Shipment ID: ${data.shiprocket?.shipmentId}`;
+        setShiprocketMessage(okMsg);
+        setSaveToast(okMsg);
+        setTimeout(() => setSaveToast(null), 4500);
         if (data.order) {
           setOrders((prev) => {
             const updated = prev.map((o) => (o.id === orderId ? data.order : o));
@@ -612,10 +615,16 @@ export default function ShopifyAdminDashboard() {
           setSelectedOrder(data.order);
         }
       } else {
-        setShiprocketMessage(`⚠️ ${data.error || "Failed to create Shiprocket order."}`);
+        const errMsg = `⚠️ ${data.error || "Failed to create Shiprocket order."}`;
+        setShiprocketMessage(errMsg);
+        setSaveToast(errMsg);
+        setTimeout(() => setSaveToast(null), 6000);
       }
     } catch {
-      setShiprocketMessage("⚠️ Network error communicating with Shiprocket API.");
+      const errMsg = "⚠️ Network error communicating with Shiprocket API.";
+      setShiprocketMessage(errMsg);
+      setSaveToast(errMsg);
+      setTimeout(() => setSaveToast(null), 5000);
     } finally {
       setIsPushingShiprocket(false);
     }
@@ -633,9 +642,10 @@ export default function ShopifyAdminDashboard() {
       });
       const data = await res.json();
       if (data.success) {
-        setVelocityMessage(
-          `✓ Successfully pushed to Velocity! Order ID: ${data.velocity?.orderId || data.velocity?.shipmentId}`
-        );
+        const okMsg = `✓ Successfully pushed to Velocity! Order ID: ${data.velocity?.orderId || data.velocity?.shipmentId}`;
+        setVelocityMessage(okMsg);
+        setSaveToast(okMsg);
+        setTimeout(() => setSaveToast(null), 4500);
         if (data.order) {
           setOrders((prev) => {
             const updated = prev.map((o) => (o.id === orderId ? data.order : o));
@@ -647,10 +657,16 @@ export default function ShopifyAdminDashboard() {
           setSelectedOrder(data.order);
         }
       } else {
-        setVelocityMessage(`⚠️ ${data.error || "Failed to create Velocity order."}`);
+        const errMsg = `⚠️ ${data.error || "Failed to create Velocity order."}`;
+        setVelocityMessage(errMsg);
+        setSaveToast(errMsg);
+        setTimeout(() => setSaveToast(null), 6000);
       }
     } catch {
-      setVelocityMessage("⚠️ Network error communicating with Velocity API.");
+      const errMsg = "⚠️ Network error communicating with Velocity API.";
+      setVelocityMessage(errMsg);
+      setSaveToast(errMsg);
+      setTimeout(() => setSaveToast(null), 5000);
     } finally {
       setIsPushingVelocity(false);
     }
