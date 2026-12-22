@@ -479,6 +479,7 @@ export async function PATCH(req: NextRequest) {
       let trackingEmailsSent = 0;
 
       for (const ord of restoredOrders) {
+        const alreadyActiveOnVelocity = Boolean(ord.velocityOrderId);
         const externalId = `${ord.id}-R${ord.restoreCount || 1}`;
         const carrierPayload = {
           orderId: externalId,
@@ -495,29 +496,40 @@ export async function PATCH(req: NextRequest) {
         };
 
         const [srOutcome, velOutcome, confEmail] = await Promise.all([
-          shiprocket.createOrder(carrierPayload).catch((e: any) => ({
-            success: false,
-            error: e?.message || "Shiprocket trigger error",
-          })) as Promise<Awaited<ReturnType<typeof shiprocket.createOrder>>>,
-          velocity.isConfigured()
-            ? (velocity.createOrder(carrierPayload).catch((e: any) => ({
+          alreadyActiveOnVelocity
+            ? Promise.resolve({ success: false, skipped: true as const })
+            : (shiprocket.createOrder(carrierPayload).catch((e: any) => ({
                 success: false,
-                error: e?.message || "Velocity trigger error",
-              })) as Promise<Awaited<ReturnType<typeof velocity.createOrder>>>)
-            : Promise.resolve({ success: false, skipped: true as const }),
+                error: e?.message || "Shiprocket trigger error",
+              })) as Promise<Awaited<ReturnType<typeof shiprocket.createOrder>>>),
+          alreadyActiveOnVelocity
+            ? Promise.resolve({
+                success: true,
+                orderId: ord.velocityOrderId,
+                shipmentId: ord.velocityShipmentId,
+                awbCode: ord.velocityAwbCode,
+                preserved: true as const,
+              })
+            : velocity.isConfigured()
+              ? (velocity.createOrder(carrierPayload).catch((e: any) => ({
+                  success: false,
+                  error: e?.message || "Velocity trigger error",
+                })) as Promise<Awaited<ReturnType<typeof velocity.createOrder>>>)
+              : Promise.resolve({ success: false, skipped: true as const }),
           sendOrderInvoiceToCustomer(ord).catch(() => null),
         ]);
 
         const velData =
           velOutcome.success && !("skipped" in velOutcome)
-            ? (velOutcome as Awaited<ReturnType<typeof velocity.createOrder>>)
+            ? (velOutcome as Awaited<ReturnType<typeof velocity.createOrder>> & { preserved?: boolean })
             : null;
+        const srData = !("skipped" in srOutcome) ? srOutcome : null;
 
         const notices = [
-          srOutcome.success && (srOutcome.shipmentId || srOutcome.orderId)
-            ? `Re-published to Shiprocket (Order ID: ${srOutcome.orderId}, Shipment ID: ${srOutcome.shipmentId})`
-            : srOutcome.error
-              ? `Shiprocket notice: ${srOutcome.error}`
+          srData?.success && (srData.shipmentId || srData.orderId)
+            ? `Re-published to Shiprocket (Order ID: ${srData.orderId}, Shipment ID: ${srData.shipmentId})`
+            : srData && !srData.success && srData.error
+              ? `Shiprocket notice: ${srData.error}`
               : null,
           velData && (velData.shipmentId || velData.orderId)
             ? `Velocity Shipping (Order ID: ${velData.orderId || "-"}, Shipment ID: ${velData.shipmentId || "-"})`
@@ -526,26 +538,29 @@ export async function PATCH(req: NextRequest) {
               : null,
         ].filter(Boolean);
 
-        const activeAwb = velData?.awbCode || srOutcome.awbCode;
-        const activeCarrier = velData?.awbCode
-          ? "Velocity Shipping"
-          : srOutcome.awbCode
-            ? "Shiprocket Logistics"
-            : undefined;
+        const activeAwb = velData?.awbCode || srData?.awbCode || ord.velocityAwbCode;
+        const activeCarrier =
+          velData?.awbCode || ord.velocityAwbCode
+            ? "Velocity Shipping"
+            : srData?.awbCode
+              ? "Shiprocket Logistics"
+              : undefined;
 
         await updateOrderStatusAsync(ord.id, {
-          ...(srOutcome.success && (srOutcome.shipmentId || srOutcome.orderId)
+          ...(srData?.success && (srData.shipmentId || srData.orderId)
             ? {
-                shiprocketOrderId: srOutcome.orderId,
-                shiprocketShipmentId: srOutcome.shipmentId,
+                shiprocketOrderId: srData.orderId,
+                shiprocketShipmentId: srData.shipmentId,
+                shiprocketCancelled: false,
               }
             : {}),
-          ...(velData && (velData.shipmentId || velData.orderId)
+          ...(velData && !velData.preserved && (velData.shipmentId || velData.orderId)
             ? {
                 velocityOrderId: velData.orderId,
                 velocityShipmentId: velData.shipmentId,
                 velocityAwbCode: velData.awbCode,
                 velocityWarehouseId: velData.warehouseId,
+                velocityCancelled: false,
               }
             : {}),
           ...(activeAwb
@@ -554,7 +569,7 @@ export async function PATCH(req: NextRequest) {
                   status: "In Transit" as const,
                   trackingNumber: activeAwb,
                   carrier: activeCarrier,
-                  fulfilledAt: new Date().toISOString(),
+                  fulfilledAt: ord.fulfillment.fulfilledAt || new Date().toISOString(),
                 },
                 deliveryStatus: "In transit" as const,
               }
@@ -570,10 +585,19 @@ export async function PATCH(req: NextRequest) {
           },
         }).catch(() => null);
 
-        if (velData && (velData.shipmentId || velData.orderId)) {
+        if (velData && !velData.preserved && (velData.shipmentId || velData.orderId)) {
           await editOrderAsync(ord.id, {
             timelineEvent: {
               message: `Published to Velocity Shipping (Order ID: ${velData.orderId || "-"}, Shipment ID: ${velData.shipmentId || "-"})`,
+              detail: velData.awbCode ? `AWB: ${velData.awbCode}` : undefined,
+              author: "Velocity Sync",
+              type: "fulfillment",
+            },
+          }).catch(() => null);
+        } else if (velData?.preserved) {
+          await editOrderAsync(ord.id, {
+            timelineEvent: {
+              message: `Restored active Velocity order (#${velData.orderId || "-"})`,
               detail: velData.awbCode ? `AWB: ${velData.awbCode}` : undefined,
               author: "Velocity Sync",
               type: "fulfillment",
@@ -651,9 +675,9 @@ export async function PATCH(req: NextRequest) {
         shiprocketResults.push({
           orderId: ord.id,
           orderNumber: ord.orderNumber,
-          success: Boolean(srOutcome.success),
-          shiprocketOrderId: srOutcome.orderId,
-          error: srOutcome.error,
+          success: Boolean(srData?.success),
+          shiprocketOrderId: srData?.orderId,
+          error: srData && !srData.success ? srData.error : undefined,
         });
       }
 

@@ -49,10 +49,12 @@ export interface StoreOrder {
   restoreCount?: number;
   shiprocketOrderId?: number;
   shiprocketShipmentId?: number;
+  shiprocketCancelled?: boolean;
   velocityOrderId?: string;
   velocityShipmentId?: string;
   velocityAwbCode?: string;
   velocityWarehouseId?: string;
+  velocityCancelled?: boolean;
   customer: {
     firstName: string;
     lastName: string;
@@ -227,10 +229,12 @@ export async function updateOrderStatusAsync(
       | "cancelledAt"
       | "shiprocketOrderId"
       | "shiprocketShipmentId"
+      | "shiprocketCancelled"
       | "velocityOrderId"
       | "velocityShipmentId"
       | "velocityAwbCode"
       | "velocityWarehouseId"
+      | "velocityCancelled"
     >
   >
 ): Promise<StoreOrder | null> {
@@ -262,29 +266,37 @@ export async function updateOrderStatusAsync(
     cancelledAt:
       updates.cancelledAt !== undefined ? updates.cancelledAt : ordersStore[index].cancelledAt,
     shiprocketOrderId:
-      updates.shiprocketOrderId !== undefined
+      "shiprocketOrderId" in updates
         ? updates.shiprocketOrderId
         : ordersStore[index].shiprocketOrderId,
     shiprocketShipmentId:
-      updates.shiprocketShipmentId !== undefined
+      "shiprocketShipmentId" in updates
         ? updates.shiprocketShipmentId
         : ordersStore[index].shiprocketShipmentId,
+    shiprocketCancelled:
+      "shiprocketCancelled" in updates
+        ? updates.shiprocketCancelled
+        : ordersStore[index].shiprocketCancelled,
     velocityOrderId:
-      updates.velocityOrderId !== undefined
+      "velocityOrderId" in updates
         ? updates.velocityOrderId
         : ordersStore[index].velocityOrderId,
     velocityShipmentId:
-      updates.velocityShipmentId !== undefined
+      "velocityShipmentId" in updates
         ? updates.velocityShipmentId
         : ordersStore[index].velocityShipmentId,
     velocityAwbCode:
-      updates.velocityAwbCode !== undefined
+      "velocityAwbCode" in updates
         ? updates.velocityAwbCode
         : ordersStore[index].velocityAwbCode,
     velocityWarehouseId:
-      updates.velocityWarehouseId !== undefined
+      "velocityWarehouseId" in updates
         ? updates.velocityWarehouseId
         : ordersStore[index].velocityWarehouseId,
+    velocityCancelled:
+      "velocityCancelled" in updates
+        ? updates.velocityCancelled
+        : ordersStore[index].velocityCancelled,
   };
 
   await setCloudValue(ORDERS_KV_KEY, ordersStore);
@@ -481,6 +493,8 @@ export async function restoreOrdersAsync(orderIds: string[]): Promise<{
       .filter((s) => s && !/^Cancelled by admin$/i.test(s))
       .join(" | ");
 
+    const hasActiveVelocity = Boolean(order.velocityOrderId) && !order.velocityCancelled;
+    const restoredAwb = hasActiveVelocity ? order.velocityAwbCode : undefined;
     const updated: StoreOrder = {
       ...order,
       cancelled: false,
@@ -488,16 +502,18 @@ export async function restoreOrdersAsync(orderIds: string[]): Promise<{
       restoreCount: nextRestoreCount,
       shiprocketOrderId: undefined,
       shiprocketShipmentId: undefined,
-      velocityOrderId: undefined,
-      velocityShipmentId: undefined,
-      velocityAwbCode: undefined,
+      shiprocketCancelled: hasActiveVelocity ? true : false,
+      velocityOrderId: hasActiveVelocity ? order.velocityOrderId : undefined,
+      velocityShipmentId: hasActiveVelocity ? order.velocityShipmentId : undefined,
+      velocityAwbCode: restoredAwb,
+      velocityCancelled: false,
       fulfillment: {
-        status: "Unfulfilled",
-        trackingNumber: undefined,
-        carrier: undefined,
-        fulfilledAt: undefined,
+        status: restoredAwb ? "In Transit" : "Unfulfilled",
+        trackingNumber: restoredAwb,
+        carrier: restoredAwb ? "Velocity Shipping" : undefined,
+        fulfilledAt: restoredAwb ? order.fulfillment.fulfilledAt || new Date().toISOString() : undefined,
       },
-      deliveryStatus: "Not shipped",
+      deliveryStatus: restoredAwb ? "In transit" : "Not shipped",
       payment: {
         ...order.payment,
         status: restoredPaymentStatus,

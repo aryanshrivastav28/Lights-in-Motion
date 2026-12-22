@@ -113,23 +113,64 @@ export async function applyShiprocketSnapshotToOrder(
   sendEmails = true
 ): Promise<{ changed: boolean; order: StoreOrder }> {
   const mapped = mapShiprocketStatusToStore(snapshot.status, snapshot.awbCode);
+
+  // If Shiprocket was cancelled by the merchant (e.g. they chose to ship via Velocity instead),
+  // detach the cancelled Shiprocket reference WITHOUT cancelling the live store order or Velocity shipment.
+  const hasActiveVelocity =
+    (Boolean(order.velocityOrderId) || Boolean(order.velocityAwbCode)) &&
+    !order.velocityCancelled;
+
+  if (mapped.cancelled && hasActiveVelocity) {
+    const detached = await updateOrderStatusAsync(order.id, {
+      shiprocketOrderId: undefined,
+      shiprocketShipmentId: undefined,
+      shiprocketCancelled: true,
+    });
+    if (!detached) {
+      return { changed: false, order };
+    }
+    const logged = await editOrderAsync(order.id, {
+      timelineEvent: {
+        message: "Cancelled on Shiprocket only — Order kept live for Velocity Shipping",
+        detail: snapshot.shiprocketOrderId
+          ? `Shiprocket #${snapshot.shiprocketOrderId} cancelled`
+          : undefined,
+        author: "Shiprocket Sync",
+        type: "fulfillment",
+      },
+    }).catch(() => null);
+    return { changed: true, order: logged?.order || detached };
+  }
+
   const nextSrOrderId = snapshot.shiprocketOrderId || order.shiprocketOrderId;
   const nextShipmentId = snapshot.shipmentId || order.shiprocketShipmentId;
   const nextAwb = snapshot.awbCode || order.fulfillment.trackingNumber;
   const nextCarrier = snapshot.courierName || order.fulfillment.carrier;
 
+  const shouldPreserveHigherStatus =
+    mapped.fulfillmentStatus === "Unfulfilled" &&
+    (order.fulfillment.status === "Fulfilled" ||
+      order.fulfillment.status === "In Transit" ||
+      order.fulfillment.status === "Delivered");
+  const effectiveFulfillmentStatus = shouldPreserveHigherStatus
+    ? order.fulfillment.status
+    : mapped.fulfillmentStatus;
+  const effectiveDeliveryStatus = shouldPreserveHigherStatus
+    ? order.deliveryStatus
+    : mapped.deliveryStatus;
+
   const shouldSetFulfilledAt =
-    (mapped.fulfillmentStatus === "Fulfilled" ||
-      mapped.fulfillmentStatus === "In Transit" ||
-      mapped.fulfillmentStatus === "Delivered") &&
+    (effectiveFulfillmentStatus === "Fulfilled" ||
+      effectiveFulfillmentStatus === "In Transit" ||
+      effectiveFulfillmentStatus === "Delivered") &&
     !order.fulfillment.fulfilledAt;
 
   const hasChanges =
     nextSrOrderId !== order.shiprocketOrderId ||
     nextShipmentId !== order.shiprocketShipmentId ||
     mapped.cancelled !== Boolean(order.cancelled) ||
-    mapped.fulfillmentStatus !== order.fulfillment.status ||
-    mapped.deliveryStatus !== order.deliveryStatus ||
+    effectiveFulfillmentStatus !== order.fulfillment.status ||
+    effectiveDeliveryStatus !== order.deliveryStatus ||
     nextAwb !== order.fulfillment.trackingNumber ||
     nextCarrier !== order.fulfillment.carrier;
 
@@ -143,14 +184,14 @@ export async function applyShiprocketSnapshotToOrder(
     shiprocketShipmentId: nextShipmentId,
     fulfillment: {
       ...order.fulfillment,
-      status: mapped.fulfillmentStatus,
+      status: effectiveFulfillmentStatus,
       trackingNumber: nextAwb,
       carrier: nextCarrier,
       fulfilledAt: shouldSetFulfilledAt
         ? new Date().toISOString()
         : order.fulfillment.fulfilledAt,
     },
-    deliveryStatus: mapped.deliveryStatus,
+    deliveryStatus: effectiveDeliveryStatus,
   });
 
   if (!updated) {
@@ -258,17 +299,32 @@ export async function syncOrdersWithShiprocket(options?: {
     try {
       const currentOrders = await getOrdersAsync();
       const recentSrOrders = await shiprocket.listRecentOrders(50);
-      const byChannelId = new Map(
-        recentSrOrders.map((r) => [r.channelOrderId.replace(/-R\d+$/i, "").toUpperCase(), r])
+      const bySrId = new Map(recentSrOrders.map((r) => [r.shiprocketOrderId, r]));
+      const byExactChannelId = new Map(
+        recentSrOrders.map((r) => [r.channelOrderId.toUpperCase(), r])
       );
 
       let updatedCount = 0;
 
       for (const order of currentOrders) {
         if (order.cancelled || order.fulfillment.status === "Cancelled") continue;
+        if (order.shiprocketCancelled && !order.shiprocketOrderId) continue;
 
-        const fromList = byChannelId.get(order.id.toUpperCase());
+        const expectedChannelId = order.restoreCount
+          ? `${order.id}-R${order.restoreCount}`.toUpperCase()
+          : order.id.toUpperCase();
+
+        const fromList = order.shiprocketOrderId
+          ? bySrId.get(order.shiprocketOrderId)
+          : byExactChannelId.get(expectedChannelId);
+
         if (fromList) {
+          // Never adopt an orphaned CANCELED Shiprocket order onto an order with no linked Shiprocket ID
+          const isStaleCancel =
+            !order.shiprocketOrderId &&
+            String(fromList.status || "").toUpperCase().includes("CANCEL");
+          if (isStaleCancel) continue;
+
           const res = await applyShiprocketSnapshotToOrder(
             order,
             {

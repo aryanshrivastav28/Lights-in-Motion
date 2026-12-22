@@ -27,16 +27,50 @@ export async function applyVelocitySnapshotToOrder(
   sendEmails = true
 ): Promise<{ changed: boolean; order: StoreOrder }> {
   const mapped = mapShiprocketStatusToStore(snapshot.status, snapshot.awbCode);
+
+  const hasActiveShiprocket = Boolean(order.shiprocketOrderId) && !order.shiprocketCancelled;
+  if (mapped.cancelled && hasActiveShiprocket) {
+    const detached = await updateOrderStatusAsync(order.id, {
+      velocityOrderId: undefined,
+      velocityShipmentId: undefined,
+      velocityAwbCode: undefined,
+      velocityCancelled: true,
+    });
+    if (!detached) {
+      return { changed: false, order };
+    }
+    const logged = await editOrderAsync(order.id, {
+      timelineEvent: {
+        message: "Cancelled on Velocity only — Order kept live for Shiprocket",
+        author: "Velocity Sync",
+        type: "fulfillment",
+      },
+    }).catch(() => null);
+    return { changed: true, order: logged?.order || detached };
+  }
+
   const nextVelOrderId = snapshot.velocityOrderId || order.velocityOrderId;
   const nextVelShipmentId = snapshot.velocityShipmentId || order.velocityShipmentId;
   const nextVelAwb = snapshot.awbCode || order.velocityAwbCode;
   const nextAwb = snapshot.awbCode || order.fulfillment.trackingNumber;
   const nextCarrier = snapshot.courierName || order.fulfillment.carrier;
 
+  const shouldPreserveHigherStatus =
+    mapped.fulfillmentStatus === "Unfulfilled" &&
+    (order.fulfillment.status === "Fulfilled" ||
+      order.fulfillment.status === "In Transit" ||
+      order.fulfillment.status === "Delivered");
+  const effectiveFulfillmentStatus = shouldPreserveHigherStatus
+    ? order.fulfillment.status
+    : mapped.fulfillmentStatus;
+  const effectiveDeliveryStatus = shouldPreserveHigherStatus
+    ? order.deliveryStatus
+    : mapped.deliveryStatus;
+
   const shouldSetFulfilledAt =
-    (mapped.fulfillmentStatus === "Fulfilled" ||
-      mapped.fulfillmentStatus === "In Transit" ||
-      mapped.fulfillmentStatus === "Delivered") &&
+    (effectiveFulfillmentStatus === "Fulfilled" ||
+      effectiveFulfillmentStatus === "In Transit" ||
+      effectiveFulfillmentStatus === "Delivered") &&
     !order.fulfillment.fulfilledAt;
 
   const hasChanges =
@@ -44,8 +78,8 @@ export async function applyVelocitySnapshotToOrder(
     nextVelShipmentId !== order.velocityShipmentId ||
     nextVelAwb !== order.velocityAwbCode ||
     mapped.cancelled !== Boolean(order.cancelled) ||
-    mapped.fulfillmentStatus !== order.fulfillment.status ||
-    mapped.deliveryStatus !== order.deliveryStatus ||
+    effectiveFulfillmentStatus !== order.fulfillment.status ||
+    effectiveDeliveryStatus !== order.deliveryStatus ||
     nextAwb !== order.fulfillment.trackingNumber ||
     nextCarrier !== order.fulfillment.carrier;
 
@@ -60,14 +94,14 @@ export async function applyVelocitySnapshotToOrder(
     velocityAwbCode: nextVelAwb,
     fulfillment: {
       ...order.fulfillment,
-      status: mapped.fulfillmentStatus,
+      status: effectiveFulfillmentStatus,
       trackingNumber: nextAwb,
       carrier: nextCarrier,
       fulfilledAt: shouldSetFulfilledAt
         ? new Date().toISOString()
         : order.fulfillment.fulfilledAt,
     },
-    deliveryStatus: mapped.deliveryStatus,
+    deliveryStatus: effectiveDeliveryStatus,
   });
 
   if (!updated) {
