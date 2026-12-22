@@ -605,6 +605,109 @@ export async function sendOrderShippingUpdateEmail(order: StoreOrder): Promise<{
   };
 }
 
+export function buildOrderCancellationEmailData(order: StoreOrder): {
+  subject: string;
+  html: string;
+} {
+  const adminEmail = getAdminNotificationEmail();
+  const customerName =
+    `${order.customer.firstName} ${order.customer.lastName || ""}`.trim() || "Customer";
+
+  const itemSummary = (order.items || [])
+    .map(
+      (it) =>
+        `<li style="margin-bottom:6px;">${escapeHtml(it.title)} (${escapeHtml(
+          it.variantName
+        )}) &times; ${it.quantity} — <strong>${formatRs(it.price * it.quantity)}</strong></li>`
+    )
+    .join("");
+
+  const paymentNote =
+    order.payment.method === "razorpay" || order.payment.status === "Refunded"
+      ? "If you already paid online, your refund will be processed back to your original payment method."
+      : "Since this was a Cash on Delivery (COD) order, no payment has been collected.";
+
+  const html = `
+  <!doctype html>
+  <html>
+  <body style="margin:0;padding:0;background:#ffffff;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;color:#111111;">
+    <div style="max-width:600px;margin:0 auto;padding:28px 22px;background:#ffffff;">
+      <table style="width:100%;border-collapse:collapse;margin-bottom:24px;">
+        <tr>
+          <td style="font-size:20px;font-weight:900;letter-spacing:-0.02em;color:#111111;">LIGHTINMOTION</td>
+          <td style="font-size:13px;color:#71717a;text-align:right;font-weight:500;">ORDER #${escapeHtml(order.orderNumber)}</td>
+        </tr>
+      </table>
+      <h1 style="margin:0 0 10px;font-size:22px;font-weight:700;color:#111111;">Order #${escapeHtml(order.orderNumber)} has been cancelled</h1>
+      <p style="margin:0 0 14px;font-size:14px;line-height:1.55;color:#52525b;">
+        Hi <strong>${escapeHtml(customerName)}</strong>, your LIGHTINMOTION order <strong>#${escapeHtml(order.orderNumber)}</strong> has been cancelled.
+      </p>
+      <p style="margin:0 0 18px;font-size:13.5px;line-height:1.55;color:#52525b;background:#fef2f2;border:1px solid #fecaca;padding:12px 14px;border-radius:8px;">
+        ${escapeHtml(paymentNote)}
+      </p>
+      <div style="margin-top:16px;">
+        <strong style="font-size:12px;text-transform:uppercase;letter-spacing:0.08em;color:#555;">Cancelled items:</strong>
+        <ul style="padding-left:18px;margin:8px 0 0;font-size:13.5px;color:#111;">
+          ${itemSummary}
+        </ul>
+      </div>
+      <table style="border-collapse:collapse;margin:22px 0;">
+        <tr>
+          <td>
+            <a href="https://lightinmotionofficial.com/store" style="display:inline-block;background:#111111;color:#ffffff;text-decoration:none;font-size:14px;font-weight:600;padding:12px 20px;border-radius:6px;">Visit our store</a>
+          </td>
+        </tr>
+      </table>
+      <div style="border-top:1px solid #eeeeee;margin-top:26px;padding-top:18px;font-size:12.5px;color:#71717a;line-height:1.55;">
+        If you have any questions, reply to this email or contact us at
+        <a href="mailto:${escapeHtml(adminEmail)}" style="color:#1990c6;text-decoration:none;">${escapeHtml(
+          adminEmail
+        )}</a>.
+      </div>
+    </div>
+  </body>
+  </html>
+  `;
+
+  return {
+    subject: `Order #${order.orderNumber} cancelled`,
+    html,
+  };
+}
+
+export async function sendOrderCancellationEmail(order: StoreOrder): Promise<{
+  delivered: boolean;
+  provider: string;
+  subject: string;
+  html: string;
+  error?: string;
+}> {
+  const { subject, html } = buildOrderCancellationEmailData(order);
+  if (!order.customer?.email || !order.customer.email.includes("@")) {
+    return {
+      delivered: false,
+      provider: "none",
+      subject,
+      html,
+      error: "Customer email address is missing.",
+    };
+  }
+
+  const adminEmail = getAdminNotificationEmail();
+  const res = await sendMail({
+    to: order.customer.email,
+    subject,
+    html,
+    replyTo: adminEmail,
+  });
+
+  return {
+    ...res,
+    subject,
+    html,
+  };
+}
+
 export async function sendInquiryNotificationEmails(inquiry: StoredInquiry): Promise<{
   adminEmailSent: boolean;
   customerAckSent: boolean;

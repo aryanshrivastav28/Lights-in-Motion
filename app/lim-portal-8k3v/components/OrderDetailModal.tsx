@@ -24,6 +24,7 @@ interface OrderDetailModalProps {
   isPushingVelocity?: boolean;
   velocityMessage?: string | null;
   onCancelOrder: (orderId: string) => Promise<void>;
+  onRestoreOrder?: (orderId: string) => Promise<void>;
   onDeleteOrder?: (orderId: string) => Promise<void>;
   isCancellingOrder: boolean;
   onUpdateStatus: (
@@ -73,6 +74,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   isPushingVelocity = false,
   velocityMessage,
   onCancelOrder,
+  onRestoreOrder,
   onDeleteOrder,
   isCancellingOrder,
   onUpdateStatus,
@@ -167,7 +169,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   // View Email / Send Invoice In-Chrome Modal
   const [activeEmailModal, setActiveEmailModal] = useState<{
     title: string;
-    kind: "confirmation" | "invoice" | "shipping" | "custom";
+    kind: OrderEmailLog["kind"];
     subject: string;
     to: string;
     status: "Delivered" | "Failed" | "Ready";
@@ -532,9 +534,11 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
     const title =
       kind === "shipping"
         ? "View shipping confirmation email"
-        : kind === "invoice"
-          ? "Send invoice email"
-          : "View order confirmation email";
+        : kind === "cancellation"
+          ? "View order cancellation email"
+          : kind === "invoice"
+            ? "Send invoice email"
+            : "View order confirmation email";
 
     if (emailLog?.html) {
       setActiveEmailModal({
@@ -586,7 +590,7 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
   };
 
   const handleSendOrResendEmail = async (
-    kind: "confirmation" | "invoice" | "shipping" | "custom"
+    kind: OrderEmailLog["kind"]
   ) => {
     if (!order.customer?.email || !order.customer.email.includes("@")) {
       alert("This order does not have a valid customer email address.");
@@ -869,6 +873,19 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         className="w-full text-left px-3.5 py-2 hover:bg-amber-50 text-amber-700 font-semibold cursor-pointer"
                       >
                         ✕ Cancel order
+                      </button>
+                    )}
+                    {isCancelled && onRestoreOrder && (
+                      <button
+                        type="button"
+                        disabled={isCancellingOrder}
+                        onClick={() => {
+                          setMoreActionsOpen(false);
+                          onRestoreOrder(order.id);
+                        }}
+                        className="w-full text-left px-3.5 py-2 hover:bg-emerald-50 text-emerald-700 font-semibold cursor-pointer disabled:opacity-50"
+                      >
+                        ♻️ Re-add order live
                       </button>
                     )}
                     {onDeleteOrder && (
@@ -1182,6 +1199,23 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         </div>
                       ))}
                     </div>
+
+                    {/* Re-add cancelled order live bar */}
+                    {isCancelled && onRestoreOrder && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg bg-emerald-50 border border-emerald-200">
+                        <span className="text-[11px] font-medium text-emerald-900">
+                          Order cancelled — re-add live to resend emails &amp; sync with Velocity + Shiprocket
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isCancellingOrder}
+                          onClick={() => onRestoreOrder(order.id)}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                        >
+                          {isCancellingOrder ? "Restoring..." : "♻️ Re-add Order Live"}
+                        </button>
+                      </div>
+                    )}
 
                     {/* Quick Shiprocket & Velocity push bars when not pushed yet */}
                     {!isCancelled && !order.shiprocketOrderId && (

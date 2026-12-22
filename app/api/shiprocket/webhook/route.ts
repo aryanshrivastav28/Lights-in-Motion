@@ -22,7 +22,8 @@ export async function POST(req: NextRequest) {
     }
 
     const awbCode = String(raw.awb || raw.awb_code || "").trim() || undefined;
-    const channelOrderId = String(raw.order_id || raw.channel_order_id || "").trim();
+    const rawChannelOrderId = String(raw.order_id || raw.channel_order_id || "").trim();
+    const channelOrderId = rawChannelOrderId.replace(/-R\d+$/i, "");
     const srOrderId = Number(raw.sr_order_id || raw.shiprocket_order_id || 0) || undefined;
     const shipmentId = Number(raw.shipment_id || 0) || undefined;
     const statusText =
@@ -33,6 +34,7 @@ export async function POST(req: NextRequest) {
     const orders = await getOrdersAsync();
     const matched = orders.find(
       (o) =>
+        (rawChannelOrderId && o.id.toUpperCase() === rawChannelOrderId.toUpperCase()) ||
         (channelOrderId && o.id.toUpperCase() === channelOrderId.toUpperCase()) ||
         (srOrderId && o.shiprocketOrderId === srOrderId) ||
         (shipmentId && o.shiprocketShipmentId === shipmentId) ||

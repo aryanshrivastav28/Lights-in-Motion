@@ -21,7 +21,7 @@ export interface OrderShippingFee {
 }
 
 export interface OrderEmailLog {
-  kind: "confirmation" | "invoice" | "shipping" | "custom";
+  kind: "confirmation" | "invoice" | "shipping" | "cancellation" | "custom";
   subject: string;
   to: string;
   status: "Delivered" | "Failed" | "Ready";
@@ -46,6 +46,7 @@ export interface StoreOrder {
   createdAt: string;
   cancelled?: boolean;
   cancelledAt?: string;
+  restoreCount?: number;
   shiprocketOrderId?: number;
   shiprocketShipmentId?: number;
   velocityOrderId?: string;
@@ -450,6 +451,67 @@ export async function cancelOrdersAsync(orderIds: string[]): Promise<{
   }
 
   return { cancelledOrders, orders: ordersStore };
+}
+
+export async function restoreOrdersAsync(orderIds: string[]): Promise<{
+  restoredOrders: StoreOrder[];
+  orders: StoreOrder[];
+}> {
+  await getOrdersAsync();
+  const idSet = new Set(orderIds);
+  const restoredOrders: StoreOrder[] = [];
+
+  ordersStore = ordersStore.map((order) => {
+    if (!idSet.has(order.id)) return order;
+    const isCurrentlyCancelled =
+      Boolean(order.cancelled) || order.fulfillment.status === "Cancelled";
+    if (!isCurrentlyCancelled) return order;
+
+    const nextRestoreCount = (order.restoreCount || 0) + 1;
+    const restoredPaymentStatus: StoreOrder["payment"]["status"] =
+      order.payment.status === "Refunded"
+        ? order.payment.method === "razorpay" || (order.paidAmount || 0) > 0
+          ? "Paid"
+          : "Pending"
+        : order.payment.status;
+
+    const cleanedNotes = (order.notes || "")
+      .split("|")
+      .map((s) => s.trim())
+      .filter((s) => s && !/^Cancelled by admin$/i.test(s))
+      .join(" | ");
+
+    const updated: StoreOrder = {
+      ...order,
+      cancelled: false,
+      cancelledAt: undefined,
+      restoreCount: nextRestoreCount,
+      shiprocketOrderId: undefined,
+      shiprocketShipmentId: undefined,
+      velocityOrderId: undefined,
+      velocityShipmentId: undefined,
+      velocityAwbCode: undefined,
+      fulfillment: {
+        status: "Unfulfilled",
+        trackingNumber: undefined,
+        carrier: undefined,
+        fulfilledAt: undefined,
+      },
+      deliveryStatus: "Not shipped",
+      payment: {
+        ...order.payment,
+        status: restoredPaymentStatus,
+      },
+      notes: cleanedNotes || undefined,
+    };
+    restoredOrders.push(updated);
+    return updated;
+  });
+
+  if (restoredOrders.length > 0) {
+    await setCloudValue(ORDERS_KV_KEY, ordersStore);
+  }
+  return { restoredOrders, orders: ordersStore };
 }
 
 export async function deleteOrdersAsync(orderIds: string[]): Promise<{

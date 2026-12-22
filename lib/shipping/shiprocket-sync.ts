@@ -259,7 +259,7 @@ export async function syncOrdersWithShiprocket(options?: {
       const currentOrders = await getOrdersAsync();
       const recentSrOrders = await shiprocket.listRecentOrders(50);
       const byChannelId = new Map(
-        recentSrOrders.map((r) => [r.channelOrderId.toUpperCase(), r])
+        recentSrOrders.map((r) => [r.channelOrderId.replace(/-R\d+$/i, "").toUpperCase(), r])
       );
 
       let updatedCount = 0;

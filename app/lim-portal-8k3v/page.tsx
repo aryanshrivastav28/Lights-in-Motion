@@ -699,13 +699,80 @@ export default function ShopifyAdminDashboard() {
           const updatedSelected = data.orders.find((o: StoreOrder) => o.id === selectedOrder.id) || null;
           setSelectedOrder(updatedSelected);
         }
-        setSaveToast(`Cancelled ${cleanIds.length} order(s) and removed from totals.`);
-        setTimeout(() => setSaveToast(null), 3500);
+        setSaveToast(
+          `Cancelled ${cleanIds.length} order(s), sent cancellation email${
+            data.cancellationEmailsSent === 1 ? "" : "s"
+          }, and removed from totals.`
+        );
+        setTimeout(() => setSaveToast(null), 4000);
       } else {
         alert(data?.error || "Failed to cancel order(s).");
       }
     } catch {
       alert("Network error while cancelling order(s).");
+    } finally {
+      setIsCancellingOrders(false);
+    }
+  };
+
+  // Re-add / restore cancelled order(s) live, resend confirmation & tracking emails, and push to Velocity + Shiprocket
+  const handleRestoreOrders = async (targetIds: string[]) => {
+    const cancelledTargets = orders
+      .filter(
+        (o) =>
+          targetIds.includes(o.id) &&
+          (Boolean(o.cancelled) || o.fulfillment.status === "Cancelled")
+      )
+      .map((o) => o.id);
+
+    if (cancelledTargets.length === 0) {
+      alert("Select at least one cancelled order to re-add.");
+      return;
+    }
+
+    const confirmText =
+      cancelledTargets.length === 1
+        ? "Re-add this cancelled order live? It will restore order totals, re-send confirmation/tracking emails, and publish live to Velocity & Shiprocket."
+        : `Re-add ${cancelledTargets.length} cancelled orders live? They will restore order totals, re-send confirmation/tracking emails, and publish live to Velocity & Shiprocket.`;
+    if (!confirm(confirmText)) return;
+
+    setIsCancellingOrders(true);
+    setMoreActionsOpen(false);
+    try {
+      const res = await fetch("/api/order", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "restore", orderIds: cancelledTargets }),
+      });
+      const data = await res.json();
+      if (data?.success && Array.isArray(data.orders)) {
+        setOrders(data.orders);
+        try {
+          localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(data.orders));
+        } catch {}
+        setSelectedOrderIds([]);
+        if (selectedOrder && cancelledTargets.includes(selectedOrder.id)) {
+          const updatedSelected =
+            data.orders.find((o: StoreOrder) => o.id === selectedOrder.id) || null;
+          setSelectedOrder(updatedSelected);
+        }
+        const velOkCount = Array.isArray(data.velocityResults)
+          ? data.velocityResults.filter((v: any) => v.success).length
+          : 0;
+        const velErr = Array.isArray(data.velocityResults)
+          ? data.velocityResults.find((v: any) => !v.success && v.error)?.error
+          : undefined;
+        setSaveToast(
+          velErr && velOkCount === 0
+            ? `Re-added ${data.restoredCount} order(s) live & resent email • Velocity: ${velErr}`
+            : `Re-added ${data.restoredCount} order(s) live • Emails sent (${data.confirmationEmailsSent || 0}) • Velocity synced (${velOkCount})`
+        );
+        setTimeout(() => setSaveToast(null), 5500);
+      } else {
+        alert(data?.error || "Failed to re-add cancelled order(s).");
+      }
+    } catch {
+      alert("Network error while re-adding cancelled order(s).");
     } finally {
       setIsCancellingOrders(false);
     }
@@ -1659,6 +1726,32 @@ export default function ShopifyAdminDashboard() {
                               : "Select order"}
                           </span>
                         </button>
+                        {(() => {
+                          const cancelledSelectedCount = orders.filter(
+                            (o) =>
+                              selectedOrderIds.includes(o.id) &&
+                              (Boolean(o.cancelled) || o.fulfillment.status === "Cancelled")
+                          ).length;
+                          return (
+                            <button
+                              type="button"
+                              disabled={cancelledSelectedCount === 0 || isCancellingOrders}
+                              onClick={() => handleRestoreOrders(selectedOrderIds)}
+                              className={`w-full text-left px-3.5 py-2 flex items-center justify-between transition-colors ${
+                                cancelledSelectedCount === 0
+                                  ? "text-neutral-400 cursor-not-allowed"
+                                  : "text-emerald-700 hover:bg-emerald-50 font-semibold cursor-pointer"
+                              }`}
+                            >
+                              <span>Re-add order live</span>
+                              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-100/80 text-emerald-800 font-medium">
+                                {cancelledSelectedCount > 0
+                                  ? `${cancelledSelectedCount} cancelled`
+                                  : "Select cancelled"}
+                              </span>
+                            </button>
+                          );
+                        })()}
                         <button
                           type="button"
                           disabled={selectedOrderIds.length === 0 || isCancellingOrders}
@@ -2935,6 +3028,7 @@ export default function ShopifyAdminDashboard() {
           isPushingVelocity={isPushingVelocity}
           velocityMessage={velocityMessage}
           onCancelOrder={(orderId) => handleCancelOrders([orderId])}
+          onRestoreOrder={(orderId) => handleRestoreOrders([orderId])}
           onDeleteOrder={(orderId) => handleDeleteOrders([orderId])}
           isCancellingOrder={isCancellingOrders}
           onUpdateStatus={handleUpdateOrderStatus}
