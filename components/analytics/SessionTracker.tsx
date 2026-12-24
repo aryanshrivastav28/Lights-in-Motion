@@ -8,6 +8,92 @@ import type { TrafficType } from "@/lib/data/live-sessions-store";
 
 const SESSION_KEY = "lim_visit_sid_v1";
 const ATTR_KEY = "lim_visit_attr_v1";
+const EXACT_GEO_SESSION_KEY = "lim_exact_geo_v1";
+const DEVICE_GPS_STORAGE_KEY = "lim_device_gps_v1";
+
+interface ExactGeoPayload {
+  exactLat?: number;
+  exactLng?: number;
+  exactCity?: string;
+  exactRegion?: string;
+  exactCountry?: string;
+  geoSource: "gps" | "checkout";
+  ts?: number;
+}
+
+function readCachedExactGeo(): ExactGeoPayload | null {
+  try {
+    const rawSession = sessionStorage.getItem(EXACT_GEO_SESSION_KEY);
+    if (rawSession) {
+      const parsed = JSON.parse(rawSession) as ExactGeoPayload;
+      if (parsed && (parsed.geoSource === "gps" || parsed.geoSource === "checkout")) {
+        return parsed;
+      }
+    }
+    const rawDevice = localStorage.getItem(DEVICE_GPS_STORAGE_KEY);
+    if (rawDevice) {
+      const parsed = JSON.parse(rawDevice) as ExactGeoPayload;
+      if (parsed && parsed.geoSource === "gps" && parsed.ts && Date.now() - parsed.ts < 15 * 60 * 1000) {
+        return parsed;
+      }
+    }
+  } catch {}
+  return null;
+}
+
+export async function captureAndStoreBrowserGps(): Promise<ExactGeoPayload | null> {
+  if (typeof window === "undefined" || !("geolocation" in navigator)) return null;
+  try {
+    const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(resolve, reject, {
+        enableHighAccuracy: true,
+        timeout: 8000,
+        maximumAge: 60000,
+      });
+    });
+
+    const exactLat = Number(pos.coords.latitude.toFixed(6));
+    const exactLng = Number(pos.coords.longitude.toFixed(6));
+    let exactCity = "";
+    let exactRegion = "";
+    let exactCountry = "IN";
+
+    try {
+      const res = await fetch(
+        `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${exactLat}&longitude=${exactLng}&localityLanguage=en`
+      );
+      if (res.ok) {
+        const data = await res.json();
+        const locality = String(data?.locality || "").trim();
+        const city = String(data?.city || "").trim();
+        exactCity =
+          locality && city && locality.toLowerCase() !== city.toLowerCase()
+            ? `${locality}, ${city}`
+            : city || locality;
+        exactRegion = String(data?.principalSubdivision || "").trim();
+        exactCountry = String(data?.countryCode || "IN").trim();
+      }
+    } catch {}
+
+    const payload: ExactGeoPayload = {
+      exactLat,
+      exactLng,
+      exactCity: exactCity || "Exact GPS",
+      exactRegion,
+      exactCountry,
+      geoSource: "gps",
+      ts: Date.now(),
+    };
+    try {
+      sessionStorage.setItem(EXACT_GEO_SESSION_KEY, JSON.stringify(payload));
+      localStorage.setItem(DEVICE_GPS_STORAGE_KEY, JSON.stringify(payload));
+      window.dispatchEvent(new Event("lim:exact-geo"));
+    } catch {}
+    return payload;
+  } catch {
+    return null;
+  }
+}
 
 function getOrCreateSessionId(): string {
   try {
@@ -127,6 +213,7 @@ export function SessionTracker() {
       try {
         const sessionId = getOrCreateSessionId();
         const { channel, trafficType } = detectAttribution();
+        const exactGeo = readCachedExactGeo();
         const payload = JSON.stringify({
           sessionId,
           channel,
@@ -135,6 +222,16 @@ export function SessionTracker() {
           inCart: inCartRef.current,
           inCheckout: pathname.startsWith("/checkout"),
           isNewView,
+          ...(exactGeo
+            ? {
+                exactLat: exactGeo.exactLat,
+                exactLng: exactGeo.exactLng,
+                exactCity: exactGeo.exactCity,
+                exactRegion: exactGeo.exactRegion,
+                exactCountry: exactGeo.exactCountry,
+                geoSource: exactGeo.geoSource,
+              }
+            : {}),
         });
 
         fetch("/api/analytics/session", {
@@ -146,10 +243,24 @@ export function SessionTracker() {
       } catch {}
     };
 
+    const trySilentGrantedGps = async () => {
+      try {
+        if (!("permissions" in navigator) || !("geolocation" in navigator)) return;
+        const perm = await navigator.permissions.query({ name: "geolocation" });
+        if (perm.state === "granted") {
+          const cached = readCachedExactGeo();
+          if (!cached || cached.geoSource !== "gps" || !cached.ts || Date.now() - cached.ts > 90_000) {
+            await captureAndStoreBrowserGps();
+          }
+        }
+      } catch {}
+    };
+
     const isNewView = lastTrackedPathRef.current !== pathname;
     lastTrackedPathRef.current = pathname;
     const initialTimer = setTimeout(() => {
       sendPing(isNewView);
+      trySilentGrantedGps();
     }, 800);
 
     // Heartbeat every 40s while tab is active so Live View stays real-time inside the 3-minute window
@@ -164,12 +275,17 @@ export function SessionTracker() {
         sendPing(false);
       }
     };
+    const onExactGeoUpdate = () => {
+      sendPing(false);
+    };
     document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("lim:exact-geo", onExactGeoUpdate);
 
     return () => {
       clearTimeout(initialTimer);
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("lim:exact-geo", onExactGeoUpdate);
     };
   }, [pathname]);
 

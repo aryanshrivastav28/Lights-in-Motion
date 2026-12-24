@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useCart } from "@/context/CartContext";
 import { useLocalization } from "@/context/LocalizationContext";
 import { useAuth } from "@/context/AuthContext";
+import { captureAndStoreBrowserGps } from "@/components/analytics/SessionTracker";
 
 export default function CheckoutPage() {
   const { cart, cartCount, cartTotal, clearCart, closeCart } = useCart();
@@ -308,6 +309,25 @@ export default function CheckoutPage() {
             }
 
             setPincodeDetectedInfo(`${apiDistrict ? `${apiDistrict}, ` : ""}${matchedState || instantState || apiState}`);
+
+            // Upgrade live session analytics location from ISP gateway to exact verified delivery city
+            try {
+              const existingRaw = sessionStorage.getItem("lim_exact_geo_v1");
+              const existingGeo = existingRaw ? JSON.parse(existingRaw) : null;
+              if (!existingGeo || existingGeo.geoSource !== "gps") {
+                sessionStorage.setItem(
+                  "lim_exact_geo_v1",
+                  JSON.stringify({
+                    exactCity: apiDistrict || office.Name,
+                    exactRegion: matchedState || instantState || apiState,
+                    exactCountry: "IN",
+                    geoSource: "checkout",
+                    ts: Date.now(),
+                  })
+                );
+                window.dispatchEvent(new Event("lim:exact-geo"));
+              }
+            } catch {}
           }
         })
         .catch(() => {
@@ -781,7 +801,26 @@ export default function CheckoutPage() {
 
             {/* 2. Delivery Section */}
             <div className="space-y-3">
-              <h2 className="text-lg font-bold text-black">Delivery</h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-lg font-bold text-black">Delivery</h2>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    const gps = await captureAndStoreBrowserGps();
+                    if (!gps) return;
+                    if (gps.exactCity) setCity(gps.exactCity);
+                    if (gps.exactRegion) {
+                      const matched = INDIAN_STATES.find(
+                        (s) => s.toLowerCase() === gps.exactRegion!.toLowerCase()
+                      );
+                      if (matched) setState(matched);
+                    }
+                  }}
+                  className="text-[11px] font-semibold text-[#005bd3] hover:text-black bg-blue-50/70 hover:bg-blue-100/70 px-2.5 py-1 rounded-md transition-colors cursor-pointer"
+                >
+                  📍 Auto-fill current city
+                </button>
+              </div>
 
               {/* Country Select */}
               <div className="relative">

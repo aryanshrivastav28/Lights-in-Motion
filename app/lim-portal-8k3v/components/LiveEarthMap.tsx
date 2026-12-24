@@ -319,7 +319,8 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
 
     // 2. Live & Recent Visitors (Bright glowing Cyan/Emerald beacons)
     visitorMarkers.forEach((v) => {
-      const pt = spreadCoLocatedCoord(v.lat, v.lng, v.sessionId, 0.03);
+      const spreadRadius = v.geoSource === "gps" ? 0.00015 : 0.03;
+      const pt = spreadCoLocatedCoord(v.lat, v.lng, v.sessionId, spreadRadius);
       const el = document.createElement("button");
       el.type = "button";
       el.className = v.isLiveNow
@@ -340,6 +341,18 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
       const shortCity = escapeHtml(
         (v.city || v.location.split(",")[0] || "Live Visitor").trim()
       );
+      const precisionLabel =
+        v.geoSource === "gps"
+          ? "GPS Exact"
+          : v.geoSource === "checkout"
+            ? "Checkout City"
+            : "ISP Approx";
+      const precisionColor =
+        v.geoSource === "gps"
+          ? "#047857"
+          : v.geoSource === "checkout"
+            ? "#0369a1"
+            : "#6b7280";
 
       el.innerHTML = v.isLiveNow
         ? `
@@ -366,7 +379,7 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
       const popup = new MapPopup({
         offset: 14,
         closeButton: false,
-        maxWidth: "250px",
+        maxWidth: "260px",
       }).setHTML(`
         <div style="font-family: system-ui, sans-serif; padding: 2px 4px; color: #111827;">
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
@@ -374,7 +387,10 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
             <strong style="font-size:11px;color:${badgeColor};">${escapeHtml(statusLabel)}</strong>
             <span style="margin-left:auto;font-size:10px;color:#6b7280;">${escapeHtml(formatRelativeTime(v.lastSeen))}</span>
           </div>
-          <div style="font-size:12px;font-weight:700;margin-bottom:2px;">${escapeHtml(v.location)}</div>
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:2px;">
+            <span style="font-size:12px;font-weight:700;">${escapeHtml(v.location)}</span>
+            <span style="font-size:9px;font-weight:700;padding:1px 5px;border-radius:999px;background:#f3f4f6;color:${precisionColor};">${precisionLabel}</span>
+          </div>
           <div style="font-size:11px;color:#374151;">Viewing: <code style="background:#f3f4f6;padding:1px 4px;border-radius:4px;">${escapeHtml(v.path)}</code></div>
           <div style="font-size:10px;color:#6b7280;margin-top:3px;">Source: ${escapeHtml(v.channel)} • ${v.isMobile ? "Mobile" : "Desktop"} • ${v.pageViews} views</div>
         </div>

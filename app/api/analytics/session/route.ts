@@ -54,15 +54,51 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, ignored: "admin" });
     }
 
-    const city = decodeHeaderValue(req.headers.get("x-vercel-ip-city"));
-    const region = decodeHeaderValue(req.headers.get("x-vercel-ip-country-region"));
-    const country = decodeHeaderValue(req.headers.get("x-vercel-ip-country"));
+    const rawExactLat = Number(body.exactLat);
+    const rawExactLng = Number(body.exactLng);
+    const hasValidExactCoords =
+      Number.isFinite(rawExactLat) &&
+      Number.isFinite(rawExactLng) &&
+      rawExactLat >= -90 &&
+      rawExactLat <= 90 &&
+      rawExactLng >= -180 &&
+      rawExactLng <= 180;
+
+    const exactCity =
+      typeof body.exactCity === "string" && body.exactCity.trim()
+        ? body.exactCity.trim().slice(0, 80)
+        : undefined;
+    const exactRegion =
+      typeof body.exactRegion === "string" && body.exactRegion.trim()
+        ? body.exactRegion.trim().slice(0, 80)
+        : undefined;
+    const exactCountry =
+      typeof body.exactCountry === "string" && body.exactCountry.trim()
+        ? body.exactCountry.trim().slice(0, 80)
+        : undefined;
+
+    const requestedGeoSource =
+      body.geoSource === "gps" && hasValidExactCoords
+        ? ("gps" as const)
+        : body.geoSource === "checkout" && (exactCity || hasValidExactCoords)
+          ? ("checkout" as const)
+          : ("ip" as const);
+
+    const ipCity = decodeHeaderValue(req.headers.get("x-vercel-ip-city"));
+    const ipRegion = decodeHeaderValue(req.headers.get("x-vercel-ip-country-region"));
+    const ipCountry = decodeHeaderValue(req.headers.get("x-vercel-ip-country"));
     const rawLat = req.headers.get("x-vercel-ip-latitude");
     const rawLng = req.headers.get("x-vercel-ip-longitude");
     const parsedLat = rawLat ? Number(rawLat) : NaN;
     const parsedLng = rawLng ? Number(rawLng) : NaN;
-    const lat = Number.isFinite(parsedLat) ? parsedLat : undefined;
-    const lng = Number.isFinite(parsedLng) ? parsedLng : undefined;
+    const ipLat = Number.isFinite(parsedLat) ? parsedLat : undefined;
+    const ipLng = Number.isFinite(parsedLng) ? parsedLng : undefined;
+
+    const city = exactCity || ipCity;
+    const region = exactRegion || ipRegion;
+    const country = exactCountry || ipCountry;
+    const lat = hasValidExactCoords ? rawExactLat : requestedGeoSource === "checkout" ? undefined : ipLat;
+    const lng = hasValidExactCoords ? rawExactLng : requestedGeoSource === "checkout" ? undefined : ipLng;
     const isMobile = /mobile|android|iphone|ipad/i.test(ua);
 
     const trafficType: TrafficType =
@@ -83,6 +119,7 @@ export async function POST(req: NextRequest) {
       country,
       lat,
       lng,
+      geoSource: requestedGeoSource,
       inCart: Boolean(body.inCart),
       inCheckout: Boolean(body.inCheckout),
       isMobile,

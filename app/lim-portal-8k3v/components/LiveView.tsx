@@ -6,6 +6,7 @@ import { StoreOrder } from "@/lib/data/orders-store";
 import type { LiveSessionStats } from "@/lib/data/live-sessions-store";
 import { computeCombinedMetrics, formatINR } from "@/lib/data/historical-analytics";
 import { searchLocalGeoPoint } from "@/lib/data/geo-coords";
+import { captureAndStoreBrowserGps } from "@/components/analytics/SessionTracker";
 import type {
   FlyTarget,
   MapProjectionMode,
@@ -44,8 +45,32 @@ export const LiveView: React.FC<LiveViewProps> = ({
   const [lastUpdatedAt, setLastUpdatedAt] = useState<number>(() => Date.now());
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
+  const [deviceGpsState, setDeviceGpsState] = useState<"idle" | "granted" | "loading" | "denied">("idle");
 
   const rootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    try {
+      if ("permissions" in navigator) {
+        navigator.permissions.query({ name: "geolocation" }).then((perm) => {
+          if (perm.state === "granted") setDeviceGpsState("granted");
+          else if (perm.state === "denied") setDeviceGpsState("denied");
+        }).catch(() => {});
+      }
+    } catch {}
+  }, []);
+
+  const handleEnableDeviceGps = async () => {
+    setDeviceGpsState("loading");
+    const gps = await captureAndStoreBrowserGps();
+    if (gps && typeof gps.exactLat === "number" && typeof gps.exactLng === "number") {
+      setDeviceGpsState("granted");
+      handleFlyTo(gps.exactLat, gps.exactLng, 13.2, gps.exactCity || "Exact GPS");
+      fetchLatest();
+    } else {
+      setDeviceGpsState("denied");
+    }
+  };
 
   useEffect(() => {
     if (initialStats) setLiveStats(initialStats);
@@ -325,32 +350,60 @@ export const LiveView: React.FC<LiveViewProps> = ({
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
                 )}
               </div>
-              <span className="text-[10px] text-neutral-400">
+              <span className="text-[10px] text-neutral-400 block">
                 Active in last 3 mins
               </span>
               {visitorMarkers.filter((v) => v.isLiveNow).length > 0 && (
                 <div className="mt-2 pt-2 border-t border-neutral-100 space-y-1">
                   {visitorMarkers
                     .filter((v) => v.isLiveNow)
-                    .slice(0, 3)
-                    .map((v) => (
-                      <button
-                        key={v.sessionId}
-                        type="button"
-                        onClick={() =>
-                          handleFlyTo(v.lat, v.lng, 8.5, v.location)
-                        }
-                        className="w-full text-left flex items-center justify-between gap-1 text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50/70 hover:bg-emerald-100/80 px-1.5 py-0.5 rounded-md cursor-pointer transition-colors"
-                        title={`Fly to ${v.location}`}
-                      >
-                        <span className="truncate">{v.location}</span>
-                        <span className="shrink-0 text-[9px] text-emerald-600">
-                          Locate →
-                        </span>
-                      </button>
-                    ))}
+                    .slice(0, 4)
+                    .map((v) => {
+                      const zoomLevel = v.geoSource === "gps" ? 13.2 : 8.5;
+                      const badge =
+                        v.geoSource === "gps"
+                          ? "GPS"
+                          : v.geoSource === "checkout"
+                            ? "City"
+                            : "ISP";
+                      return (
+                        <button
+                          key={v.sessionId}
+                          type="button"
+                          onClick={() =>
+                            handleFlyTo(v.lat, v.lng, zoomLevel, v.location)
+                          }
+                          className="w-full text-left flex items-center justify-between gap-1 text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50/70 hover:bg-emerald-100/80 px-1.5 py-0.5 rounded-md cursor-pointer transition-colors"
+                          title={
+                            v.geoSource === "gps"
+                              ? `Exact GPS location: ${v.location}`
+                              : `ISP/Checkout location: ${v.location} (IP routing can map to nearby telecom gateway)`
+                          }
+                        >
+                          <span className="truncate">{v.location}</span>
+                          <span className="shrink-0 text-[9px] text-emerald-600">
+                            {badge} →
+                          </span>
+                        </button>
+                      );
+                    })}
                 </div>
               )}
+              <button
+                type="button"
+                onClick={handleEnableDeviceGps}
+                disabled={deviceGpsState === "loading"}
+                className="mt-2 w-full text-left text-[9.5px] font-semibold px-2 py-1 rounded-lg border border-neutral-200 bg-neutral-50 hover:bg-neutral-100 text-neutral-700 cursor-pointer transition-colors"
+                title="Share exact browser GPS on this device so storefront visits show your street/town instead of your ISP gateway (e.g. Karnal)"
+              >
+                {deviceGpsState === "loading"
+                  ? "Getting exact GPS..."
+                  : deviceGpsState === "granted"
+                    ? "✓ Exact GPS active on this browser"
+                    : deviceGpsState === "denied"
+                      ? "GPS blocked in browser site settings"
+                      : "📍 Use Exact GPS on this device"}
+              </button>
             </div>
 
             <div className="bg-white/95 backdrop-blur-md p-3.5 rounded-2xl border border-neutral-200/80 shadow-md">
@@ -500,6 +553,13 @@ export const LiveView: React.FC<LiveViewProps> = ({
                 {liveStats.recentVisits.slice(0, 12).map((v) => {
                   const canFly =
                     typeof v.lat === "number" && typeof v.lng === "number";
+                  const zoomLevel = v.geoSource === "gps" ? 13.2 : 8.5;
+                  const precisionTag =
+                    v.geoSource === "gps"
+                      ? "Exact GPS"
+                      : v.geoSource === "checkout"
+                        ? "Checkout City"
+                        : "ISP Approx";
                   return (
                     <button
                       key={v.sessionId}
@@ -507,7 +567,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                       disabled={!canFly}
                       onClick={() => {
                         if (canFly) {
-                          handleFlyTo(v.lat!, v.lng!, 8.5, v.location);
+                          handleFlyTo(v.lat!, v.lng!, zoomLevel, v.location);
                         }
                       }}
                       className={`w-full text-left flex items-center justify-between gap-2 text-[11px] p-2 rounded-xl border transition-colors ${
@@ -529,7 +589,7 @@ export const LiveView: React.FC<LiveViewProps> = ({
                           </span>
                         </div>
                         <div className="text-[10px] text-neutral-500 truncate pl-3">
-                          {v.location} • {v.isMobile ? "Mobile" : "Desktop"} •{" "}
+                          {v.location} ({precisionTag}) • {v.isMobile ? "Mobile" : "Desktop"} •{" "}
                           {v.pageViews} pv
                           {v.inCheckout
                             ? " • Checking out"

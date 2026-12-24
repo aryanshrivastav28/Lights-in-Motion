@@ -3,6 +3,7 @@ import { resolveWorkingPool } from "./cloud-store";
 import { resolveGeoCoords } from "./geo-coords";
 
 export type TrafficType = "organic" | "direct" | "paid" | "unknown";
+export type GeoSourceType = "gps" | "checkout" | "ip";
 
 export interface LiveSessionPing {
   sessionId: string;
@@ -14,6 +15,7 @@ export interface LiveSessionPing {
   country?: string;
   lat?: number;
   lng?: number;
+  geoSource?: GeoSourceType;
   inCart?: boolean;
   inCheckout?: boolean;
   isMobile?: boolean;
@@ -31,6 +33,7 @@ export interface LiveMapMarker {
   country: string;
   lat: number;
   lng: number;
+  geoSource?: GeoSourceType;
   isLiveNow: boolean;
   inCart: boolean;
   inCheckout: boolean;
@@ -70,6 +73,7 @@ export interface LiveSessionStats {
     location: string;
     lat?: number;
     lng?: number;
+    geoSource?: GeoSourceType;
     lastSeen: string;
     pageViews: number;
     isMobile: boolean;
@@ -92,10 +96,17 @@ interface MemorySessionRow {
   country: string;
   lat: number | null;
   lng: number | null;
+  geoSource: GeoSourceType;
   inCart: boolean;
   inCheckout: boolean;
   pageViews: number;
   isMobile: boolean;
+}
+
+function geoSourceRank(src?: string | null): number {
+  if (src === "gps") return 3;
+  if (src === "checkout") return 2;
+  return 1;
 }
 
 const globalForSessions = globalThis as unknown as {
@@ -122,6 +133,7 @@ async function ensureSessionsTable(pool: Pool): Promise<void> {
       country TEXT,
       lat DOUBLE PRECISION,
       lng DOUBLE PRECISION,
+      geo_source TEXT DEFAULT 'ip',
       in_cart BOOLEAN NOT NULL DEFAULT FALSE,
       in_checkout BOOLEAN NOT NULL DEFAULT FALSE,
       page_views INTEGER NOT NULL DEFAULT 1,
@@ -131,7 +143,8 @@ async function ensureSessionsTable(pool: Pool): Promise<void> {
   await pool.query(`
     ALTER TABLE lim_live_sessions
     ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION,
-    ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
+    ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION,
+    ADD COLUMN IF NOT EXISTS geo_source TEXT DEFAULT 'ip';
   `);
   await pool.query(`
     CREATE INDEX IF NOT EXISTS lim_live_sessions_last_seen_idx
@@ -172,20 +185,25 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
   const inCheckout = Boolean(ping.inCheckout);
   const isMobile = Boolean(ping.isMobile);
   const pvIncrement = ping.isNewView ? 1 : 0;
+  const incomingSource: GeoSourceType =
+    ping.geoSource === "gps" || ping.geoSource === "checkout" ? ping.geoSource : "ip";
+  const incomingRank = geoSourceRank(incomingSource);
 
-  // Update local memory cache too
+  // Update local memory cache too (preserve higher-accuracy GPS/Checkout over IP heartbeats)
   const now = Date.now();
   const existing = globalForSessions.__limMemorySessions!.get(sid);
   if (existing) {
+    const canUpgradeGeo = incomingRank >= geoSourceRank(existing.geoSource);
     globalForSessions.__limMemorySessions!.set(sid, {
       ...existing,
       lastSeen: now,
       path,
-      city: city || existing.city,
-      region: region || existing.region,
-      country: country || existing.country,
-      lat: lat ?? existing.lat,
-      lng: lng ?? existing.lng,
+      city: canUpgradeGeo && city ? city : existing.city || city,
+      region: canUpgradeGeo && region ? region : existing.region || region,
+      country: canUpgradeGeo && country ? country : existing.country || country,
+      lat: canUpgradeGeo && lat !== null ? lat : existing.lat ?? lat,
+      lng: canUpgradeGeo && lng !== null ? lng : existing.lng ?? lng,
+      geoSource: canUpgradeGeo ? incomingSource : existing.geoSource,
       inCart,
       inCheckout,
       isMobile,
@@ -204,6 +222,7 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
       country,
       lat,
       lng,
+      geoSource: incomingSource,
       inCart,
       inCheckout,
       isMobile,
@@ -222,18 +241,49 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
       `
       INSERT INTO lim_live_sessions (
         session_id, first_seen, last_seen, channel, traffic_type, path,
-        city, region, country, lat, lng, in_cart, in_checkout, page_views, is_mobile
+        city, region, country, lat, lng, geo_source, in_cart, in_checkout, page_views, is_mobile
       )
-      VALUES ($1, NOW(), NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1, $12)
+      VALUES ($1, NOW(), NOW(), $2, $3, $4, $5, $6, $7, $8, $9, $14, $10, $11, 1, $12)
       ON CONFLICT (session_id)
       DO UPDATE SET
         last_seen = NOW(),
         path = EXCLUDED.path,
-        city = COALESCE(NULLIF(EXCLUDED.city, ''), lim_live_sessions.city),
-        region = COALESCE(NULLIF(EXCLUDED.region, ''), lim_live_sessions.region),
-        country = COALESCE(NULLIF(EXCLUDED.country, ''), lim_live_sessions.country),
-        lat = COALESCE(EXCLUDED.lat, lim_live_sessions.lat),
-        lng = COALESCE(EXCLUDED.lng, lim_live_sessions.lng),
+        city = CASE
+          WHEN (CASE EXCLUDED.geo_source WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END) >=
+               (CASE COALESCE(lim_live_sessions.geo_source, 'ip') WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END)
+          THEN COALESCE(NULLIF(EXCLUDED.city, ''), lim_live_sessions.city)
+          ELSE COALESCE(NULLIF(lim_live_sessions.city, ''), EXCLUDED.city)
+        END,
+        region = CASE
+          WHEN (CASE EXCLUDED.geo_source WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END) >=
+               (CASE COALESCE(lim_live_sessions.geo_source, 'ip') WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END)
+          THEN COALESCE(NULLIF(EXCLUDED.region, ''), lim_live_sessions.region)
+          ELSE COALESCE(NULLIF(lim_live_sessions.region, ''), EXCLUDED.region)
+        END,
+        country = CASE
+          WHEN (CASE EXCLUDED.geo_source WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END) >=
+               (CASE COALESCE(lim_live_sessions.geo_source, 'ip') WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END)
+          THEN COALESCE(NULLIF(EXCLUDED.country, ''), lim_live_sessions.country)
+          ELSE COALESCE(NULLIF(lim_live_sessions.country, ''), EXCLUDED.country)
+        END,
+        lat = CASE
+          WHEN (CASE EXCLUDED.geo_source WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END) >=
+               (CASE COALESCE(lim_live_sessions.geo_source, 'ip') WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END)
+          THEN COALESCE(EXCLUDED.lat, lim_live_sessions.lat)
+          ELSE COALESCE(lim_live_sessions.lat, EXCLUDED.lat)
+        END,
+        lng = CASE
+          WHEN (CASE EXCLUDED.geo_source WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END) >=
+               (CASE COALESCE(lim_live_sessions.geo_source, 'ip') WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END)
+          THEN COALESCE(EXCLUDED.lng, lim_live_sessions.lng)
+          ELSE COALESCE(lim_live_sessions.lng, EXCLUDED.lng)
+        END,
+        geo_source = CASE
+          WHEN (CASE EXCLUDED.geo_source WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END) >=
+               (CASE COALESCE(lim_live_sessions.geo_source, 'ip') WHEN 'gps' THEN 3 WHEN 'checkout' THEN 2 ELSE 1 END)
+          THEN EXCLUDED.geo_source
+          ELSE COALESCE(lim_live_sessions.geo_source, EXCLUDED.geo_source)
+        END,
         in_cart = EXCLUDED.in_cart,
         in_checkout = EXCLUDED.in_checkout,
         is_mobile = EXCLUDED.is_mobile,
@@ -253,6 +303,7 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
         inCheckout,
         isMobile,
         pvIncrement,
+        incomingSource,
       ]
     );
 
@@ -308,6 +359,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
         pool.query(`
           SELECT
             session_id, path, channel, traffic_type, city, region, country, lat, lng,
+            COALESCE(geo_source, 'ip') AS geo_source,
             last_seen, page_views, is_mobile, in_cart, in_checkout,
             (last_seen >= NOW() - INTERVAL '3 minutes') AS is_live_now
           FROM lim_live_sessions
@@ -317,6 +369,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
         pool.query(`
           SELECT
             session_id, path, channel, traffic_type, city, region, country, lat, lng,
+            COALESCE(geo_source, 'ip') AS geo_source,
             last_seen, page_views, is_mobile, in_cart, in_checkout,
             (last_seen >= NOW() - INTERVAL '3 minutes') AS is_live_now
           FROM lim_live_sessions
@@ -358,6 +411,10 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           country,
           lat: coords.lat,
           lng: coords.lng,
+          geoSource:
+            r.geo_source === "gps" || r.geo_source === "checkout"
+              ? (r.geo_source as GeoSourceType)
+              : "ip",
           isLiveNow: Boolean(r.is_live_now),
           inCart: Boolean(r.in_cart),
           inCheckout: Boolean(r.in_checkout),
@@ -415,6 +472,10 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
               [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
             lat: geo?.lat,
             lng: geo?.lng,
+            geoSource:
+              r.geo_source === "gps" || r.geo_source === "checkout"
+                ? (r.geo_source as GeoSourceType)
+                : "ip",
             lastSeen: new Date(r.last_seen).toISOString(),
             pageViews: Number(r.page_views) || 1,
             isMobile: Boolean(r.is_mobile),
@@ -474,7 +535,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
     .filter((r) => r.lastSeen >= oneDayAgo)
     .sort((a, b) => b.lastSeen - a.lastSeen)
     .slice(0, 60)
-    .map((r) => {
+    .map((r): LiveMapMarker | null => {
       const geo = resolveGeoCoords({
         lat: r.lat,
         lng: r.lng,
@@ -494,6 +555,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
         country: r.country,
         lat: geo.lat,
         lng: geo.lng,
+        geoSource: r.geoSource,
         isLiveNow: r.lastSeen >= threeMinAgo,
         inCart: r.inCart,
         inCheckout: r.inCheckout,
@@ -535,6 +597,7 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           location: [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
           lat: geo?.lat,
           lng: geo?.lng,
+          geoSource: r.geoSource,
           lastSeen: new Date(r.lastSeen).toISOString(),
           pageViews: r.pageViews,
           isMobile: r.isMobile,
