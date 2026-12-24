@@ -328,6 +328,29 @@ export const LiveView: React.FC<LiveViewProps> = ({
               <span className="text-[10px] text-neutral-400">
                 Active in last 3 mins
               </span>
+              {visitorMarkers.filter((v) => v.isLiveNow).length > 0 && (
+                <div className="mt-2 pt-2 border-t border-neutral-100 space-y-1">
+                  {visitorMarkers
+                    .filter((v) => v.isLiveNow)
+                    .slice(0, 3)
+                    .map((v) => (
+                      <button
+                        key={v.sessionId}
+                        type="button"
+                        onClick={() =>
+                          handleFlyTo(v.lat, v.lng, 8.5, v.location)
+                        }
+                        className="w-full text-left flex items-center justify-between gap-1 text-[10px] font-semibold text-emerald-700 hover:text-emerald-900 bg-emerald-50/70 hover:bg-emerald-100/80 px-1.5 py-0.5 rounded-md cursor-pointer transition-colors"
+                        title={`Fly to ${v.location}`}
+                      >
+                        <span className="truncate">{v.location}</span>
+                        <span className="shrink-0 text-[9px] text-emerald-600">
+                          Locate →
+                        </span>
+                      </button>
+                    ))}
+                </div>
+              )}
             </div>
 
             <div className="bg-white/95 backdrop-blur-md p-3.5 rounded-2xl border border-neutral-200/80 shadow-md">

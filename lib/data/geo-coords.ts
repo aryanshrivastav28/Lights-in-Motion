@@ -79,6 +79,9 @@ const CITY_COORDS: Record<string, [number, number]> = {
   salem: [11.6643, 78.146],
   trichy: [10.7905, 78.7047],
   kozhikode: [11.2588, 75.7804],
+  wardha: [20.7453, 78.6022],
+  pulgaon: [20.7204, 78.3204],
+  baddi: [30.9578, 76.7914],
 
   // Global major cities
   "new york": [40.7128, -74.006],

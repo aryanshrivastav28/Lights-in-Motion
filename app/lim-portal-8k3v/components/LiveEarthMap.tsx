@@ -62,13 +62,13 @@ function buildMapStyle(
           attribution: "Esri, Maxar, Earthstar Geographics",
           maxzoom: 18,
         },
-        "carto-labels": {
+        "esri-labels": {
           type: "raster",
           tiles: [
-            "https://basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png",
+            "https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}",
           ],
           tileSize: 256,
-          attribution: "CARTO",
+          attribution: "Esri",
           maxzoom: 18,
         },
       },
@@ -86,9 +86,9 @@ function buildMapStyle(
         {
           id: "labels-layer",
           type: "raster",
-          source: "carto-labels",
+          source: "esri-labels",
           paint: {
-            "raster-opacity": 0.92,
+            "raster-opacity": 0.94,
           },
         },
       ],
@@ -108,21 +108,21 @@ function buildMapStyle(
       "atmosphere-blend": 0.3,
     },
     sources: {
-      "carto-light": {
+      "esri-street-light": {
         type: "raster",
         tiles: [
-          "https://basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+          "https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}",
         ],
         tileSize: 256,
-        attribution: "OpenStreetMap contributors & CARTO",
-        maxzoom: 19,
+        attribution: "Esri, HERE, Garmin, OpenStreetMap",
+        maxzoom: 18,
       },
     },
     layers: [
       {
         id: "clean-light-layer",
         type: "raster",
-        source: "carto-light",
+        source: "esri-street-light",
       },
     ],
   };
@@ -160,6 +160,7 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef<MapMarker[]>([]);
+  const styleKeyRef = useRef<string>(`${themeMode}:${projectionMode}`);
   const [mapReady, setMapReady] = useState(false);
 
   // Initialize MapLibre WebGL Globe
@@ -205,10 +206,12 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Update theme or projection seamlessly
+  // Update theme or projection seamlessly (skip initial mount style reload)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    const nextKey = `${themeMode}:${projectionMode}`;
+    if (!map || styleKeyRef.current === nextKey) return;
+    styleKeyRef.current = nextKey;
     map.setStyle(buildMapStyle(themeMode, projectionMode));
     map.once("styledata", () => {
       try {
@@ -277,8 +280,10 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
         `Order #${order.orderNumber} in ${order.delivery?.city || "India"}`
       );
       el.innerHTML = `
-        <span class="lim-pin-halo lim-pin-halo-order"></span>
-        <span class="lim-pin-core lim-pin-core-order"></span>
+        <span class="lim-pin-inner">
+          <span class="lim-pin-halo lim-pin-halo-order"></span>
+          <span class="lim-pin-core lim-pin-core-order"></span>
+        </span>
       `;
 
       const cityText = [order.delivery?.city, order.delivery?.state]
@@ -317,7 +322,9 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
       const pt = spreadCoLocatedCoord(v.lat, v.lng, v.sessionId, 0.03);
       const el = document.createElement("button");
       el.type = "button";
-      el.className = "lim-map-pin-visitor";
+      el.className = v.isLiveNow
+        ? "lim-map-pin-visitor lim-map-pin-live"
+        : "lim-map-pin-visitor";
       el.setAttribute("aria-label", `Visitor in ${v.location}`);
 
       const isCheckout = v.inCheckout;
@@ -330,13 +337,22 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
             ? "Active right now"
             : "Visited recently";
 
+      const shortCity = escapeHtml(
+        (v.city || v.location.split(",")[0] || "Live Visitor").trim()
+      );
+
       el.innerHTML = v.isLiveNow
         ? `
-          <span class="lim-pin-halo lim-pin-halo-live"></span>
-          <span class="lim-pin-core lim-pin-core-live"></span>
+          <span class="lim-pin-inner">
+            <span class="lim-pin-halo lim-pin-halo-live"></span>
+            <span class="lim-pin-core lim-pin-core-live"></span>
+            <span class="lim-pin-live-tag">${shortCity} • Live</span>
+          </span>
         `
         : `
-          <span class="lim-pin-core lim-pin-core-recent"></span>
+          <span class="lim-pin-inner">
+            <span class="lim-pin-core lim-pin-core-recent"></span>
+          </span>
         `;
 
       const badgeColor = isCheckout
@@ -448,11 +464,11 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
         </button>
       </div>
 
-      {/* Pin Animations CSS */}
+      {/* Pin Animations CSS (CRITICAL: keep .maplibregl-marker position:absolute so pins align to exact lat/lng) */}
       <style jsx global>{`
         .lim-map-pin-visitor,
         .lim-map-pin-order {
-          position: relative;
+          position: absolute !important;
           width: 24px;
           height: 24px;
           display: flex;
@@ -462,6 +478,38 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
           border: none;
           padding: 0;
           cursor: pointer;
+          z-index: 10;
+        }
+        .lim-map-pin-order {
+          z-index: 15;
+        }
+        .lim-map-pin-live {
+          z-index: 30;
+        }
+        .lim-pin-inner {
+          position: relative;
+          width: 24px;
+          height: 24px;
+          display: flex;
+          align-items: center;
+          justify-content: center;
+        }
+        .lim-pin-live-tag {
+          position: absolute;
+          left: 22px;
+          top: 50%;
+          transform: translateY(-50%);
+          background: rgba(6, 78, 59, 0.92);
+          color: #ecfdf5;
+          border: 1px solid rgba(16, 185, 129, 0.75);
+          font-size: 10px;
+          font-weight: 700;
+          line-height: 1;
+          white-space: nowrap;
+          padding: 3px 6px;
+          border-radius: 9999px;
+          box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+          pointer-events: none;
         }
         .lim-pin-halo {
           position: absolute;
@@ -469,14 +517,14 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
           animation: limBeaconPing 2.2s cubic-bezier(0, 0, 0.2, 1) infinite;
         }
         .lim-pin-halo-live {
-          width: 24px;
-          height: 24px;
-          background: rgba(6, 182, 212, 0.45);
-          box-shadow: 0 0 14px rgba(16, 185, 129, 0.7);
+          width: 26px;
+          height: 26px;
+          background: rgba(6, 214, 160, 0.55);
+          box-shadow: 0 0 16px rgba(16, 185, 129, 0.85);
         }
         .lim-pin-halo-order {
-          width: 20px;
-          height: 20px;
+          width: 18px;
+          height: 18px;
           background: rgba(121, 40, 202, 0.35);
           animation-duration: 2.8s;
         }
@@ -487,8 +535,8 @@ export const LiveEarthMap: React.FC<LiveEarthMapProps> = ({
           box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
         }
         .lim-pin-core-live {
-          width: 11px;
-          height: 11px;
+          width: 12px;
+          height: 12px;
           background: #06d6a0;
         }
         .lim-pin-core-recent {
