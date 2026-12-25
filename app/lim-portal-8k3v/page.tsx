@@ -631,14 +631,14 @@ export default function ShopifyAdminDashboard() {
   };
 
   // Push Order Directly to Velocity Shipping API
-  const handlePushToVelocity = async (orderId: string) => {
+  const handlePushToVelocity = async (orderId: string, forceRepush = false) => {
     setIsPushingVelocity(true);
     setVelocityMessage(null);
     try {
       const res = await fetch("/api/velocity/create-order", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderId }),
+        body: JSON.stringify({ orderId, forceRepush }),
       });
       const data = await res.json();
       if (data.success) {
@@ -667,6 +667,75 @@ export default function ShopifyAdminDashboard() {
       setVelocityMessage(errMsg);
       setSaveToast(errMsg);
       setTimeout(() => setSaveToast(null), 5000);
+    } finally {
+      setIsPushingVelocity(false);
+    }
+  };
+
+  // Push selected orders (or any missing active orders) directly to Velocity
+  const handleBulkPushToVelocity = async () => {
+    const selectedActive = orders.filter(
+      (o) =>
+        selectedOrderIds.includes(o.id) &&
+        !o.cancelled &&
+        o.fulfillment.status !== "Cancelled"
+    );
+    const missingActive = orders.filter(
+      (o) =>
+        !o.cancelled &&
+        o.fulfillment.status !== "Cancelled" &&
+        !o.velocityOrderId
+    );
+    const targets = selectedActive.length > 0 ? selectedActive : missingActive;
+    if (targets.length === 0) {
+      setSaveToast("All active orders already have a Velocity Order ID.");
+      setTimeout(() => setSaveToast(null), 3000);
+      return;
+    }
+
+    setIsPushingVelocity(true);
+    setMoreActionsOpen(false);
+    let okCount = 0;
+    let firstErr: string | null = null;
+    try {
+      for (const ord of targets) {
+        const res = await fetch("/api/velocity/create-order", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            orderId: ord.id,
+            forceRepush: Boolean(ord.velocityOrderId),
+          }),
+        });
+        const data = await res.json().catch(() => null);
+        if (data?.success && data.order) {
+          okCount += 1;
+          setOrders((prev) => {
+            const updated = prev.map((o) => (o.id === ord.id ? data.order : o));
+            try {
+              localStorage.setItem("lim_persisted_orders_v1", JSON.stringify(updated));
+            } catch {}
+            return updated;
+          });
+          if (selectedOrder?.id === ord.id) {
+            setSelectedOrder(data.order);
+          }
+        } else if (!firstErr) {
+          firstErr = data?.error || `Failed on #${ord.orderNumber}`;
+        }
+      }
+
+      if (okCount > 0) {
+        setSaveToast(
+          `✓ Pushed ${okCount}/${targets.length} order${targets.length === 1 ? "" : "s"} to Velocity${firstErr ? ` (${firstErr})` : ""}.`
+        );
+      } else {
+        setSaveToast(`⚠️ ${firstErr || "Could not push to Velocity."}`);
+      }
+      setTimeout(() => setSaveToast(null), 5000);
+    } catch {
+      setSaveToast("⚠️ Network error pushing orders to Velocity.");
+      setTimeout(() => setSaveToast(null), 4000);
     } finally {
       setIsPushingVelocity(false);
     }
@@ -1767,6 +1836,19 @@ export default function ShopifyAdminDashboard() {
                             {selectedOrderIds.length > 0
                               ? `${selectedOrderIds.length} selected`
                               : "Select order"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isPushingVelocity}
+                          onClick={handleBulkPushToVelocity}
+                          className="w-full text-left px-3.5 py-2 flex items-center justify-between text-[#0f62fe] hover:bg-blue-50 font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                        >
+                          <span>⚡ Push to Velocity</span>
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-blue-100 text-blue-700 font-medium">
+                            {selectedOrderIds.length > 0
+                              ? `${selectedOrderIds.length} selected`
+                              : `${orders.filter((o) => !o.cancelled && o.fulfillment.status !== "Cancelled" && !o.velocityOrderId).length} missing`}
                           </span>
                         </button>
                         <button

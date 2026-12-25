@@ -5,7 +5,7 @@ import { velocity } from "@/lib/shipping/velocity";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { orderId } = body;
+    const { orderId, forceRepush } = body;
 
     if (!orderId) {
       return NextResponse.json({ success: false, error: "Order ID required" }, { status: 400 });
@@ -18,8 +18,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: "Order not found in store" }, { status: 404 });
     }
 
+    const isRepush = Boolean(forceRepush && order.velocityOrderId);
+    const externalOrderId = isRepush
+      ? `${order.id}-V${Date.now().toString().slice(-4)}`
+      : order.id;
+
     const result = await velocity.createOrder({
-      orderId: order.id,
+      orderId: externalOrderId,
       orderDate: order.createdAt,
       customer: order.customer,
       delivery: order.delivery,

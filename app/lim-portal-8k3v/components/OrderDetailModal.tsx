@@ -20,7 +20,7 @@ interface OrderDetailModalProps {
   onPushToShiprocket: (orderId: string) => Promise<void>;
   isPushingShiprocket: boolean;
   shiprocketMessage: string | null;
-  onPushToVelocity?: (orderId: string) => Promise<void>;
+  onPushToVelocity?: (orderId: string, forceRepush?: boolean) => Promise<void>;
   isPushingVelocity?: boolean;
   velocityMessage?: string | null;
   onCancelOrder: (orderId: string) => Promise<void>;
@@ -844,23 +844,38 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                       </button>
                     )}
                     {!isCancelled && Boolean(order.velocityOrderId) && (
-                      <button
-                        type="button"
-                        disabled={isSaving}
-                        onClick={async () => {
-                          setMoreActionsOpen(false);
-                          await persistOrderEdit(
-                            {
-                              shipping: order.shipping,
-                              syncTarget: "velocity",
-                            },
-                            "Velocity sync complete"
-                          );
-                        }}
-                        className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer disabled:opacity-50"
-                      >
-                        🔄 Sync order changes to Velocity
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          disabled={isSaving}
+                          onClick={async () => {
+                            setMoreActionsOpen(false);
+                            await persistOrderEdit(
+                              {
+                                shipping: order.shipping,
+                                syncTarget: "velocity",
+                              },
+                              "Velocity sync complete"
+                            );
+                          }}
+                          className="w-full text-left px-3.5 py-2 hover:bg-neutral-100 font-medium cursor-pointer disabled:opacity-50"
+                        >
+                          🔄 Sync order changes to Velocity
+                        </button>
+                        {onPushToVelocity && (
+                          <button
+                            type="button"
+                            disabled={isPushingVelocity}
+                            onClick={() => {
+                              setMoreActionsOpen(false);
+                              onPushToVelocity(order.id, true);
+                            }}
+                            className="w-full text-left px-3.5 py-2 hover:bg-blue-50 text-[#0f62fe] font-semibold cursor-pointer disabled:opacity-50"
+                          >
+                            ⚡ Re-push to Velocity
+                          </button>
+                        )}
+                      </>
                     )}
                     {!isCancelled && (
                       <button
@@ -1254,9 +1269,22 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                       </div>
                     )}
                     {order.velocityOrderId && (
-                      <div className="text-[11px] text-neutral-600 font-medium pt-0.5">
-                        ✓ Velocity Order: <span className="font-mono">{order.velocityOrderId}</span>
-                        {order.velocityShipmentId ? ` • Shipment: ${order.velocityShipmentId}` : ""}
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <div className="text-[11px] text-neutral-600 font-medium">
+                          ✓ Velocity Order: <span className="font-mono">{order.velocityOrderId}</span>
+                          {order.velocityShipmentId ? ` • Shipment: ${order.velocityShipmentId}` : ""}
+                        </div>
+                        {!isCancelled && onPushToVelocity && (
+                          <button
+                            type="button"
+                            disabled={isPushingVelocity}
+                            onClick={() => onPushToVelocity(order.id, true)}
+                            className="px-2.5 py-1 rounded-md border border-[#0f62fe]/30 bg-blue-50 hover:bg-blue-100 text-[#0f62fe] text-[11px] font-semibold cursor-pointer disabled:opacity-50 transition-colors"
+                            title="Re-push / create fresh order on Velocity Shipping"
+                          >
+                            {isPushingVelocity ? "Pushing..." : "⚡ Re-push to Velocity"}
+                          </button>
+                        )}
                       </div>
                     )}
                     {velocityMessage && (
