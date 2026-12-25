@@ -37,11 +37,24 @@ export async function POST(req: NextRequest) {
     }
 
     const hasAwb = Boolean(result.awbCode);
+    const velSuccessNote = `Published to Velocity Shipping (Order ID: ${result.orderId || "-"}, Shipment ID: ${result.shipmentId || "-"})`;
+    const cleanedPrevNotes = (order.notes || "")
+      .split(/\s*\|\s*/)
+      .filter(
+        (part) =>
+          part.trim() &&
+          !/^Velocity\s+(auto-publish\s+)?notice:/i.test(part.trim()) &&
+          !/^Published\s+to\s+Velocity/i.test(part.trim())
+      );
+    const nextNotes = [...cleanedPrevNotes, velSuccessNote].join(" | ");
+
     await updateOrderStatusAsync(order.id, {
       velocityOrderId: result.orderId,
       velocityShipmentId: result.shipmentId,
       velocityAwbCode: result.awbCode,
       velocityWarehouseId: result.warehouseId,
+      velocityCancelled: false,
+      notes: nextNotes,
       fulfillment: {
         status: hasAwb && order.fulfillment.status === "Unfulfilled" ? "In Transit" : order.fulfillment.status,
         trackingNumber: result.awbCode || order.fulfillment.trackingNumber,

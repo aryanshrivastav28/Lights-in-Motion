@@ -1877,6 +1877,14 @@ export const OrderDetailModal: React.FC<OrderDetailModalProps> = ({
                         </span>
                       </div>
                     )}
+                    {order.velocityOrderId && (
+                      <div className="flex justify-between">
+                        <span>Velocity ID</span>
+                        <span className="font-mono font-bold text-neutral-900">
+                          {order.velocityOrderId}
+                        </span>
+                      </div>
+                    )}
                   </div>
                 </div>
 
