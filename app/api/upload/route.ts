@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
-import { requireAdmin } from "@/lib/security/admin-auth";
+import { isAdminRequest } from "@/lib/security/admin-auth";
+import { getSessionUserFromRequest } from "@/lib/data/customers-store";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -90,8 +92,15 @@ async function ensureSupabaseBucket(supabaseUrl: string, serviceKey: string, buc
 
 // GET /api/upload -> Returns direct client-to-CDN upload target so large videos bypass Vercel 4.5MB limit
 export async function GET(request: NextRequest) {
-  const denied = requireAdmin(request);
-  if (denied) return denied;
+  const isAdmin = isAdminRequest(request);
+  const customerUser = isAdmin ? null : getSessionUserFromRequest(request);
+  if (!isAdmin && !customerUser) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isAdmin) {
+    const limited = enforceRateLimit(request, { keyPrefix: "upload_cust", max: 12, windowMs: 15 * 60 * 1000 });
+    if (limited) return limited;
+  }
   const supabase = getSupabaseStorageConfig();
   if (supabase) {
     const { searchParams } = new URL(request.url);
@@ -165,8 +174,15 @@ export async function GET(request: NextRequest) {
 
 // POST /api/upload -> Vercel Blob direct client-upload token exchange OR server upload (<= 4MB)
 export async function POST(request: NextRequest) {
-  const denied = requireAdmin(request);
-  if (denied) return denied;
+  const isAdmin = isAdminRequest(request);
+  const customerUser = isAdmin ? null : getSessionUserFromRequest(request);
+  if (!isAdmin && !customerUser) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isAdmin) {
+    const limited = enforceRateLimit(request, { keyPrefix: "upload_cust", max: 12, windowMs: 15 * 60 * 1000 });
+    if (limited) return limited;
+  }
   try {
     const contentType = request.headers.get("content-type") || "";
     const blobToken = getVercelBlobToken();

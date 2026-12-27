@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/security/admin-auth";
+import { isAdminRequest } from "@/lib/security/admin-auth";
+import { getSessionUserFromRequest } from "@/lib/data/customers-store";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import {
   DEFAULT_MEDIA_CHUNK_SIZE,
   saveMediaChunk,
@@ -24,8 +26,15 @@ function inferExtension(filename: string, mimeType: string): string {
 }
 
 export async function POST(request: NextRequest) {
-  const denied = requireAdmin(request);
-  if (denied) return denied;
+  const isAdmin = isAdminRequest(request);
+  const customerUser = isAdmin ? null : getSessionUserFromRequest(request);
+  if (!isAdmin && !customerUser) {
+    return NextResponse.json({ success: false, error: "Unauthorized" }, { status: 401 });
+  }
+  if (!isAdmin) {
+    const limited = enforceRateLimit(request, { keyPrefix: "media_cust", max: 30, windowMs: 15 * 60 * 1000 });
+    if (limited) return limited;
+  }
   try {
     const contentType = request.headers.get("content-type") || "";
 

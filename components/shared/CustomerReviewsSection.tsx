@@ -27,32 +27,13 @@ export const CustomerReviewsSection: React.FC<{
   reviews?: ExtendedReviewItem[];
   className?: string;
 }> = ({ reviews, className = "" }) => {
-  const [liveReviews, setLiveReviews] = useState<ExtendedReviewItem[] | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    fetch("/api/reviews", { cache: "no-store" })
-      .then((res) => res.json())
-      .then((data) => {
-        if (active && data?.success && Array.isArray(data.allReviews) && data.allReviews.length > 0) {
-          setLiveReviews(sortReviewsNewestFirst(data.allReviews));
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, []);
-
   const displayReviews = useMemo(() => {
     const base =
-      liveReviews && liveReviews.length > 0
-        ? liveReviews
-        : reviews && reviews.length > 0
-          ? reviews
-          : INITIAL_ALL_REVIEWS;
+      reviews && reviews.length > 0
+        ? reviews
+        : INITIAL_ALL_REVIEWS;
     return sortReviewsNewestFirst(base);
-  }, [liveReviews, reviews]);
+  }, [reviews]);
 
   const [lightboxMedia, setLightboxMedia] = useState<{
     type: "image" | "video";

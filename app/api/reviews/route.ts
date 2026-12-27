@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { isAdminRequest, requireAdmin } from "@/lib/security/admin-auth";
+import { getSessionUserFromRequest } from "@/lib/data/customers-store";
 import { enforceRateLimit } from "@/lib/security/rate-limit";
 import { getOrdersAsync } from "@/lib/data/orders-store";
 import {
@@ -39,23 +40,28 @@ export async function GET(request: NextRequest) {
       admin ? list : list.map(({ customerEmail: _omit, ...rest }) => rest);
 
     if (productId) {
+      const limited = enforceRateLimit(request, {
+        keyPrefix: "reviews_get_product",
+        max: 60,
+        windowMs: 60 * 1000,
+      });
+      if (limited) return limited;
       const reviews = await getProductReviewsAsync(productId);
       return NextResponse.json({ success: true, reviews: sanitizeList(reviews) });
     }
+
+    // Require Admin login to read the full multi-product /api/reviews index directly
+    const denied = requireAdmin(request);
+    if (denied) return denied;
 
     const [reviewsMap, allReviews] = await Promise.all([
       getAllReviewsMapAsync(),
       getAllCombinedReviewsAsync(),
     ]);
-    const safeMap = admin
-      ? reviewsMap
-      : Object.fromEntries(
-          Object.entries(reviewsMap).map(([k, list]) => [k, sanitizeList(list)])
-        );
     return NextResponse.json({
       success: true,
-      reviewsMap: safeMap,
-      allReviews: sanitizeList(allReviews),
+      reviewsMap,
+      allReviews,
     });
   } catch (error) {
     console.error("Error fetching reviews:", error);
@@ -75,6 +81,7 @@ export async function POST(request: NextRequest) {
   if (limited) return limited;
   try {
     const admin = isAdminRequest(request);
+    const customerUser = admin ? null : getSessionUserFromRequest(request);
     const body = await request.json();
     const { productId, action, reviewId, review } = body;
 
@@ -87,11 +94,54 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: true, review: updated });
     }
 
+    // Creating a review requires either signed-in Customer (verified buyer) or Admin login
+    if (!admin && !customerUser) {
+      return NextResponse.json(
+        { success: false, error: "Please sign in with your account to submit a review." },
+        { status: 401 }
+      );
+    }
+
     if (!review || !review.author || !review.comment) {
       return NextResponse.json(
         { success: false, error: "Review must include author and comments" },
         { status: 400 }
       );
+    }
+
+    if (!admin && customerUser) {
+      const orders = await getOrdersAsync();
+      const verifiedEmail = customerUser.email.trim().toLowerCase();
+      const hasOrdered = orders.some(
+        (o) =>
+          !o.cancelled &&
+          (o.customer?.email || "").trim().toLowerCase() === verifiedEmail
+      );
+      if (!hasOrdered) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "Only customers who have placed an order can submit a product review. Please sign in with the email used on your order.",
+          },
+          { status: 403 }
+        );
+      }
+
+      const existingReviews = await getProductReviewsAsync(productId);
+      const alreadyReviewed = existingReviews.some(
+        (r) =>
+          r.customerEmail &&
+          r.customerEmail.trim().toLowerCase() === verifiedEmail
+      );
+      if (alreadyReviewed) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "You have already submitted a review for this product.",
+          },
+          { status: 409 }
+        );
+      }
     }
 
     const formattedDate =
@@ -114,23 +164,21 @@ export async function POST(request: NextRequest) {
         ? new Date(String(review.createdAt)).toISOString()
         : new Date().toISOString();
 
-    const submittedEmail = review.email
-      ? String(review.email).trim()
-      : review.customerEmail
-        ? String(review.customerEmail).trim()
-        : undefined;
+    const submittedEmail =
+      !admin && customerUser
+        ? customerUser.email.trim()
+        : review.email
+          ? String(review.email).trim()
+          : review.customerEmail
+            ? String(review.customerEmail).trim()
+            : undefined;
 
-    let isVerifiedBuyer = false;
-    if (admin) {
-      isVerifiedBuyer = typeof review.verified === "boolean" ? review.verified : true;
-    } else if (submittedEmail && submittedEmail.includes("@")) {
-      const orders = await getOrdersAsync();
-      isVerifiedBuyer = orders.some(
-        (o) =>
-          !o.cancelled &&
-          (o.customer?.email || "").trim().toLowerCase() === submittedEmail.toLowerCase()
-      );
-    }
+    const isVerifiedBuyer =
+      admin
+        ? typeof review.verified === "boolean"
+          ? review.verified
+          : true
+        : true;
 
     const newReview: ExtendedReviewItem = {
       id: admin && review.id ? review.id : `rev-${Date.now()}`,

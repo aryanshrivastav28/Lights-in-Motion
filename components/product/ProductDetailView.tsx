@@ -13,6 +13,7 @@ import {
 } from "@/lib/data/product-catalog";
 import { useLocalization } from "@/context/LocalizationContext";
 import { useCart } from "@/context/CartContext";
+import { useAuth } from "@/context/AuthContext";
 import { ReelsShowcase } from "@/components/shared/ReelsShowcase";
 import { cn } from "@/lib/utils/cn";
 import {
@@ -41,6 +42,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const router = useRouter();
   const { t, formatPrice } = useLocalization();
   const { addToCart, openCart, closeCart } = useCart();
+  const { user, openAuthModal } = useAuth();
 
   // Active Variant & Price
   const [selectedVariant, setSelectedVariant] = useState<ProductVariant>(
@@ -350,7 +352,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             ...newReview,
             productName: currentProduct.title,
             createdAt,
-            email: formEmail.trim() || undefined,
+            email: user?.email || formEmail.trim() || undefined,
             source: "customer",
           },
         }),
@@ -979,7 +981,31 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             )}
 
             {/* Interactive "Write a Review" Form Container with Photo & Video Upload */}
-            {writeReviewOpen && (
+            {writeReviewOpen && !user && (
+              <div className="my-8 bg-white/95 border border-black/15 rounded-2xl p-6 sm:p-8 shadow-xl max-w-2xl">
+                <h3 className="text-xl font-black text-black">Sign in to Write a Review</h3>
+                <p className="text-xs sm:text-sm text-neutral-600 mt-1.5 leading-relaxed">
+                  Only verified buyers signed in with their order email can publish a review on LightinMotion.
+                </p>
+                <div className="mt-5 flex flex-wrap gap-3">
+                  <button
+                    type="button"
+                    onClick={() => openAuthModal("signin")}
+                    className="px-5 py-2.5 rounded-full bg-black text-white text-xs font-bold hover:bg-neutral-800 transition-colors cursor-pointer"
+                  >
+                    Sign In / Continue with Google
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWriteReviewOpen(false)}
+                    className="px-4 py-2.5 rounded-full border border-black/15 text-xs font-semibold text-neutral-700 hover:bg-neutral-100 transition-colors cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+            {writeReviewOpen && user && (
               <form
                 onSubmit={handleReviewSubmit}
                 className="my-8 bg-white/95 border border-black/15 rounded-2xl p-6 sm:p-8 shadow-xl max-w-2xl animate-in fade-in zoom-in-98 duration-200"
@@ -1060,10 +1086,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                       <input
                         type="email"
                         required
-                        value={formEmail}
-                        onChange={(e) => setFormEmail(e.target.value)}
-                        placeholder="e.g. rahul@example.com"
-                        className="w-full bg-white border border-black/15 rounded-xl px-4 py-2.5 text-sm text-black placeholder:text-neutral-400 outline-none focus:border-black transition-colors"
+                        readOnly
+                        value={user.email}
+                        className="w-full bg-neutral-100 border border-black/15 rounded-xl px-4 py-2.5 text-sm text-neutral-700 outline-none cursor-not-allowed"
                       />
                     </div>
                   </div>
