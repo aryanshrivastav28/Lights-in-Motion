@@ -1,10 +1,11 @@
 import React from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { getProductById } from "@/lib/actions/product-actions";
 import { ProductForm } from "@/components/admin/ProductForm";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
 import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
+import { hasAdminServerSession } from "@/lib/security/admin-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -13,6 +14,9 @@ interface EditProductPageProps {
 }
 
 export default async function EditProductPage({ params }: EditProductPageProps) {
+  if (!(await hasAdminServerSession())) {
+    redirect(ADMIN_BASE_PATH);
+  }
   const { id } = await params;
   const result = await getProductById(id);
 

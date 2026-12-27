@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/security/admin-auth";
 import { getOrdersAsync, updateOrderStatusAsync } from "@/lib/data/orders-store";
 import { shiprocket } from "@/lib/shipping/shiprocket";
 
 export async function POST(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const { orderId } = body;

@@ -7,15 +7,15 @@ import { StoreOrder } from "@/lib/data/orders-store";
 import type { LiveSessionStats } from "@/lib/data/live-sessions-store";
 import { computeCombinedMetrics, formatINR } from "@/lib/data/historical-analytics";
 import { DetailedProduct, PRODUCT_CATALOG } from "@/lib/data/product-catalog";
-import { GrowthView } from "@/app/lim-portal-8k3v/components/GrowthView";
-import { TopMarketingChannelsCard } from "@/app/lim-portal-8k3v/components/TopMarketingChannelsCard";
-import { LiveView } from "@/app/lim-portal-8k3v/components/LiveView";
-import { SettingsModal } from "@/app/lim-portal-8k3v/components/SettingsModal";
-import { ProductEditorModal } from "@/app/lim-portal-8k3v/components/ProductEditorModal";
-import { OrderDetailModal } from "@/app/lim-portal-8k3v/components/OrderDetailModal";
-import { SetupGuideManager } from "@/app/lim-portal-8k3v/components/SetupGuideManager";
-import { InquiriesManager } from "@/app/lim-portal-8k3v/components/InquiriesManager";
-import { ReviewsManager } from "@/app/lim-portal-8k3v/components/ReviewsManager";
+import { GrowthView } from "./components/GrowthView";
+import { TopMarketingChannelsCard } from "./components/TopMarketingChannelsCard";
+import { LiveView } from "./components/LiveView";
+import { SettingsModal } from "./components/SettingsModal";
+import { ProductEditorModal } from "./components/ProductEditorModal";
+import { OrderDetailModal } from "./components/OrderDetailModal";
+import { SetupGuideManager } from "./components/SetupGuideManager";
+import { InquiriesManager } from "./components/InquiriesManager";
+import { ReviewsManager } from "./components/ReviewsManager";
 import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
 import { saveMediaToDB } from "@/lib/utils/media-db";
 import {
@@ -65,49 +65,79 @@ function KpiSparkline({ active }: { active: boolean }) {
 }
 
 export default function ShopifyAdminDashboard() {
-  // Admin Authentication State
+  // Admin Authentication State (Server-verified HttpOnly cookie session)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
   const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [isSigningIn, setIsSigningIn] = useState<boolean>(false);
   const [loginEmail, setLoginEmail] = useState("");
   const [loginPassword, setLoginPassword] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
   const [showPassword, setShowPassword] = useState(false);
 
   useEffect(() => {
+    let active = true;
     try {
-      const stored = localStorage.getItem("lim_admin_auth_v1");
-      if (stored === "authenticated") {
-        setIsAuthenticated(true);
-      }
+      localStorage.removeItem("lim_admin_auth_v1");
     } catch {}
-    setAuthChecking(false);
+    fetch("/api/admin/auth", { cache: "no-store" })
+      .then((res) => res.json())
+      .then((data) => {
+        if (active && data?.authenticated === true) {
+          setIsAuthenticated(true);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const handleLoginSubmit = (e: React.FormEvent) => {
+  const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleanEmail = loginEmail.trim().toLowerCase();
-    const cleanPass = loginPassword.trim();
-
-    // Allowed email: abhaykushwaha2549@gmail.com (also accept typo abhaykushwaha2549@gmail.coma)
-    const validEmails = ["abhaykushwaha2549@gmail.com", "abhaykushwaha2549@gmail.coma"];
-    const validPassword = "Ab#ay2549";
-
-    if (validEmails.includes(cleanEmail) && cleanPass === validPassword) {
-      setLoginError(null);
-      setIsAuthenticated(true);
-      try {
-        localStorage.setItem("lim_admin_auth_v1", "authenticated");
-      } catch {}
-    } else {
-      setLoginError("Invalid email or password. Access restricted to authorized admin only.");
+    if (isSigningIn) return;
+    setIsSigningIn(true);
+    setLoginError(null);
+    try {
+      const res = await fetch("/api/admin/auth", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: loginEmail.trim(),
+          password: loginPassword,
+        }),
+      });
+      const data = await res.json().catch(() => null);
+      if (res.ok && data?.success) {
+        setIsAuthenticated(true);
+        setLoginPassword("");
+      } else {
+        setLoginError(
+          data?.error || "Invalid credentials. Access restricted to authorized admin only."
+        );
+      }
+    } catch {
+      setLoginError("Unable to reach authentication server. Please try again.");
+    } finally {
+      setIsSigningIn(false);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await fetch("/api/admin/auth", { method: "DELETE" });
+    } catch {}
     try {
       localStorage.removeItem("lim_admin_auth_v1");
     } catch {}
     setIsAuthenticated(false);
+    setOrders([]);
+    setDiscounts([]);
+    setLiveStats(null);
+    setSyncStatus(null);
+    setSelectedOrder(null);
     setLoginEmail("");
     setLoginPassword("");
   };
@@ -144,6 +174,7 @@ export default function ShopifyAdminDashboard() {
   const [totalReviewsCount, setTotalReviewsCount] = useState<number>(0);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     fetch("/api/contact", { cache: "no-store" })
       .then((r) => r.json())
       .then((d) => {
@@ -163,9 +194,10 @@ export default function ShopifyAdminDashboard() {
         }
       })
       .catch(() => {});
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     let mounted = true;
     const syncAdmin = async (force = false) => {
       const { products } = await fetchSyncedCatalog(force);
@@ -206,7 +238,7 @@ export default function ShopifyAdminDashboard() {
       mounted = false;
       unsubscribe();
     };
-  }, []);
+  }, [isAuthenticated]);
 
   // Settings & Product Editor Modals State
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
@@ -399,6 +431,7 @@ export default function ShopifyAdminDashboard() {
   };
 
   useEffect(() => {
+    if (!isAuthenticated) return;
     fetchOrders(true, false);
     fetchLiveStats();
     fetchDiscounts();
@@ -408,7 +441,7 @@ export default function ShopifyAdminDashboard() {
       fetchLiveStats();
     }, 20000);
     return () => clearInterval(interval);
-  }, []);
+  }, [isAuthenticated]);
 
   const isOrderCancelled = (o: StoreOrder) =>
     Boolean(o.cancelled || o.fulfillment?.status === "Cancelled");
@@ -1053,9 +1086,10 @@ export default function ShopifyAdminDashboard() {
 
             <button
               type="submit"
-              className="w-full bg-white hover:bg-neutral-200 text-black font-bold py-3 px-4 rounded-xl text-sm transition-colors cursor-pointer mt-2"
+              disabled={isSigningIn}
+              className="w-full bg-white hover:bg-neutral-200 text-black font-bold py-3 px-4 rounded-xl text-sm transition-colors cursor-pointer mt-2 disabled:opacity-60"
             >
-              Sign In to Dashboard
+              {isSigningIn ? "Verifying..." : "Sign In to Dashboard"}
             </button>
           </form>
 

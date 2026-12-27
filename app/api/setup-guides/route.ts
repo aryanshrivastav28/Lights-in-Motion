@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+import { requireAdmin } from "@/lib/security/admin-auth";
 import { getSetupGuidesData, saveSetupGuidesPatch } from "@/lib/data/setup-guides-store";
 
 export const dynamic = "force-dynamic";
@@ -22,6 +23,8 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     if (!body?.target) {

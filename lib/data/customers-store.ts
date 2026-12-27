@@ -242,24 +242,12 @@ export async function authenticateCustomer(input: {
   }
 
   const existing = await findCustomerByEmail(email);
-  if (!existing) {
+  if (!existing || !existing.passwordHash || !verifyPassword(password, existing.passwordHash)) {
     return {
       ok: false,
-      error: "No account found with this email. Please register first using the Register tab.",
+      error: "Invalid email or password. Please check your credentials or continue with Google.",
       status: 401,
     };
-  }
-
-  if (existing.authProvider === "google" && !existing.passwordHash) {
-    return {
-      ok: false,
-      error: "This account is linked to Google Sign-In. Click 'Continue with Google' above.",
-      status: 401,
-    };
-  }
-
-  if (!existing.passwordHash || !verifyPassword(password, existing.passwordHash)) {
-    return { ok: false, error: "Incorrect password. Please check and try again.", status: 401 };
   }
 
   const updated: CustomerRecord = {

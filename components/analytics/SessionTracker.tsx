@@ -2,7 +2,6 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname } from "next/navigation";
-import { isAdminPathname } from "@/lib/config/admin-route";
 import { useCart } from "@/context/CartContext";
 import type { TrafficType } from "@/lib/data/live-sessions-store";
 
@@ -207,7 +206,7 @@ export function SessionTracker() {
   inCartRef.current = cartCount > 0;
 
   useEffect(() => {
-    if (isAdminPathname(pathname)) return;
+    if (typeof document !== "undefined" && document.querySelector('[data-lim-admin-shell="true"]')) return;
 
     const sendPing = (isNewView: boolean) => {
       try {
@@ -291,7 +290,7 @@ export function SessionTracker() {
 
   // Immediately report active-cart status transitions to Live View
   useEffect(() => {
-    if (isAdminPathname(pathname)) return;
+    if (typeof document !== "undefined" && document.querySelector('[data-lim-admin-shell="true"]')) return;
     const hasCart = cartCount > 0;
     if (hasCart === prevInCartRef.current) return;
     prevInCartRef.current = hasCart;

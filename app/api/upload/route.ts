@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { handleUpload, type HandleUploadBody } from "@vercel/blob/client";
+import { requireAdmin } from "@/lib/security/admin-auth";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -89,6 +90,8 @@ async function ensureSupabaseBucket(supabaseUrl: string, serviceKey: string, buc
 
 // GET /api/upload -> Returns direct client-to-CDN upload target so large videos bypass Vercel 4.5MB limit
 export async function GET(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   const supabase = getSupabaseStorageConfig();
   if (supabase) {
     const { searchParams } = new URL(request.url);
@@ -162,6 +165,8 @@ export async function GET(request: NextRequest) {
 
 // POST /api/upload -> Vercel Blob direct client-upload token exchange OR server upload (<= 4MB)
 export async function POST(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const contentType = request.headers.get("content-type") || "";
     const blobToken = getVercelBlobToken();

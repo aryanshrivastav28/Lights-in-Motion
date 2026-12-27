@@ -185,7 +185,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     <input
                       type="text"
                       readOnly
-                      value="abhaykushwaha2549@gmail.com"
+                      value="lightinmotion2549@gmail.com"
                       className="w-full bg-[#282828] border border-neutral-700 rounded-lg px-3 py-2 text-white font-medium outline-none"
                     />
                   </div>

@@ -3,7 +3,6 @@
 import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { isAdminPathname } from "@/lib/config/admin-route";
 import { cn } from "@/lib/utils/cn";
 import { Container } from "@/components/ui/Container";
 import { MenuIcon, CloseIcon, ChevronRightIcon } from "@/components/ui/Icons";
@@ -45,8 +44,8 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
   } = useAuth();
   const effectiveCartCount = cartCount || liveCartCount;
 
-  // On checkout or admin pages, suppress the store navigation header completely
-  if (pathname === "/checkout" || isAdminPathname(pathname)) return null;
+  // On checkout or admin pages (hidden via admin layout CSS), suppress the store navigation header
+  if (pathname === "/checkout") return null;
 
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -112,7 +111,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     <>
       <header
         className={cn(
-          "fixed top-0 left-0 right-0 z-50 w-full transition-all duration-300 select-none",
+          "lim-public-chrome fixed top-0 left-0 right-0 z-50 w-full transition-all duration-300 select-none",
           scrolled
             ? "bg-white/95 md:bg-white/80 md:backdrop-blur-md border-b border-black/10 shadow-[0_4px_20px_rgba(0,0,0,0.06)] py-3 sm:py-3.5"
             : "bg-white/85 md:bg-white/40 md:backdrop-blur-sm border-b border-black/5 py-4 sm:py-4.5"

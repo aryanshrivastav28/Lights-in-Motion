@@ -3,6 +3,7 @@
 import prisma from "@/lib/db/prisma";
 import { revalidatePath } from "next/cache";
 import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
+import { hasAdminServerSession } from "@/lib/security/admin-auth";
 
 export interface CreateProductInput {
   name: string;
@@ -89,6 +90,9 @@ export async function getProductById(idOrSlug: string) {
  * Create a new product with default variant and media assets
  */
 export async function createProduct(input: CreateProductInput) {
+  if (!(await hasAdminServerSession())) {
+    return { success: false, error: "Unauthorized" };
+  }
   try {
     const slug = input.slug?.trim() ? generateSlug(input.slug) : generateSlug(input.name);
     const sku = input.sku?.trim() || `LIM-${slug.toUpperCase()}-001`;
@@ -165,6 +169,9 @@ export async function createProduct(input: CreateProductInput) {
  * Update an existing product, its variant pricing, and media
  */
 export async function updateProduct(input: UpdateProductInput) {
+  if (!(await hasAdminServerSession())) {
+    return { success: false, error: "Unauthorized" };
+  }
   try {
     const { id } = input;
     if (!id) return { success: false, error: "Product ID is required" };
@@ -246,6 +253,9 @@ export async function updateProduct(input: UpdateProductInput) {
  * Delete a product
  */
 export async function deleteProduct(id: string) {
+  if (!(await hasAdminServerSession())) {
+    return { success: false, error: "Unauthorized" };
+  }
   try {
     await prisma.product.delete({
       where: { id },

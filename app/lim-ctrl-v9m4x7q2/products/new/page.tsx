@@ -1,14 +1,21 @@
 import React from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ProductForm } from "@/components/admin/ProductForm";
 import { ArrowLeftIcon } from "@/components/ui/Icons";
 import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
+import { hasAdminServerSession } from "@/lib/security/admin-auth";
+
+export const dynamic = "force-dynamic";
 
 export const metadata = {
   title: "New Product | Light in Motion Admin",
 };
 
-export default function NewProductPage() {
+export default async function NewProductPage() {
+  if (!(await hasAdminServerSession())) {
+    redirect(ADMIN_BASE_PATH);
+  }
   return (
     <div className="space-y-6">
       {/* Header */}

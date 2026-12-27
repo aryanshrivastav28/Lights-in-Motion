@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/security/admin-auth";
 import {
   DEFAULT_MEDIA_CHUNK_SIZE,
   saveMediaChunk,
@@ -23,6 +24,8 @@ function inferExtension(filename: string, mimeType: string): string {
 }
 
 export async function POST(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const contentType = request.headers.get("content-type") || "";
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { isAdminPathname } from "@/lib/config/admin-route";
+import { requireAdmin } from "@/lib/security/admin-auth";
 import {
   getLiveSessionStatsAsync,
   recordSessionPingAsync,
@@ -21,7 +22,9 @@ function decodeHeaderValue(val: string | null): string | undefined {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const stats = await getLiveSessionStatsAsync();
     return NextResponse.json({ success: true, stats });

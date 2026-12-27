@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/security/admin-auth";
 import {
   getDiscountsAsync,
   addDiscountAsync,
@@ -22,6 +23,9 @@ export async function GET(req: NextRequest) {
       return NextResponse.json(result);
     }
 
+    const denied = requireAdmin(req);
+    if (denied) return denied;
+
     const discounts = await getDiscountsAsync();
     return NextResponse.json({
       success: true,
@@ -34,6 +38,8 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const { code, type, value, description, minSubtotal } = body;
@@ -77,6 +83,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get("id");
@@ -99,6 +107,8 @@ export async function DELETE(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     if (Array.isArray(body.discounts)) {

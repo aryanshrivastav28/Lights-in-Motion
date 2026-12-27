@@ -1,13 +1,18 @@
 import React from "react";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { getProducts, deleteProduct } from "@/lib/actions/product-actions";
 import { formatINR } from "@/lib/utils/formatters";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@/components/ui/Icons";
 import { ADMIN_BASE_PATH } from "@/lib/config/admin-route";
+import { hasAdminServerSession } from "@/lib/security/admin-auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminProductsPage() {
+  if (!(await hasAdminServerSession())) {
+    redirect(ADMIN_BASE_PATH);
+  }
   const result = await getProducts();
   const products = result.success && result.data ? result.data : [];
 

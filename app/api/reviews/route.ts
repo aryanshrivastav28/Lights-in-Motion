@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
+import { isAdminRequest, requireAdmin } from "@/lib/security/admin-auth";
 import {
   getProductReviewsAsync,
   addProductReviewAsync,
@@ -28,19 +29,32 @@ function revalidateReviewPaths(productIds: (string | undefined)[]) {
 
 export async function GET(request: NextRequest) {
   try {
+    const admin = isAdminRequest(request);
     const { searchParams } = new URL(request.url);
     const productId = searchParams.get("productId");
 
+    const sanitizeList = (list: ExtendedReviewItem[]) =>
+      admin ? list : list.map(({ customerEmail: _omit, ...rest }) => rest);
+
     if (productId) {
       const reviews = await getProductReviewsAsync(productId);
-      return NextResponse.json({ success: true, reviews });
+      return NextResponse.json({ success: true, reviews: sanitizeList(reviews) });
     }
 
     const [reviewsMap, allReviews] = await Promise.all([
       getAllReviewsMapAsync(),
       getAllCombinedReviewsAsync(),
     ]);
-    return NextResponse.json({ success: true, reviewsMap, allReviews });
+    const safeMap = admin
+      ? reviewsMap
+      : Object.fromEntries(
+          Object.entries(reviewsMap).map(([k, list]) => [k, sanitizeList(list)])
+        );
+    return NextResponse.json({
+      success: true,
+      reviewsMap: safeMap,
+      allReviews: sanitizeList(allReviews),
+    });
   } catch (error) {
     console.error("Error fetching reviews:", error);
     return NextResponse.json(
@@ -116,11 +130,16 @@ export async function POST(request: NextRequest) {
     const allReviews = await getAllCombinedReviewsAsync();
     revalidateReviewPaths([productId]);
 
+    const admin = isAdminRequest(request);
+    const sanitizeList = (list: ExtendedReviewItem[]) =>
+      admin ? list : list.map(({ customerEmail: _omit, ...rest }) => rest);
+    const { customerEmail: _omitEmail, ...safeNewReview } = newReview;
+
     return NextResponse.json({
       success: true,
-      review: newReview,
-      reviews: updatedReviews,
-      allReviews,
+      review: admin ? newReview : safeNewReview,
+      reviews: sanitizeList(updatedReviews),
+      allReviews: sanitizeList(allReviews),
     });
   } catch (error) {
     console.error("Error creating review:", error);
@@ -132,6 +151,8 @@ export async function POST(request: NextRequest) {
 }
 
 export async function PATCH(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     const { reviewId, currentProductId, targetProductId, updates } = body;
@@ -185,6 +206,8 @@ export async function PATCH(request: NextRequest) {
 }
 
 export async function DELETE(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(request.url);
     let reviewId = searchParams.get("reviewId");
@@ -218,6 +241,8 @@ export async function DELETE(request: NextRequest) {
 }
 
 export async function PUT(request: NextRequest) {
+  const denied = requireAdmin(request);
+  if (denied) return denied;
   try {
     const body = await request.json();
     if (body.allReviews && typeof body.allReviews === "object") {

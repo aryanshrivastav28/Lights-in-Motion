@@ -3,7 +3,6 @@
 import React, { useState, useRef, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { isAdminPathname } from "@/lib/config/admin-route";
 import { Container } from "@/components/ui/Container";
 import {
   useLocalization,
@@ -82,11 +81,11 @@ export const SiteFooter: React.FC = () => {
     }
   };
 
-  // On checkout or admin pages, suppress the site footer completely
-  if (pathname === "/checkout" || isAdminPathname(pathname)) return null;
+  // On checkout or admin pages (hidden via admin layout CSS), suppress the site footer
+  if (pathname === "/checkout") return null;
 
   return (
-    <footer className="relative w-full bg-transparent text-black select-none overflow-hidden border-t border-black/10">
+    <footer className="lim-public-chrome relative w-full bg-transparent text-black select-none overflow-hidden border-t border-black/10">
       <div className="relative z-10 pt-20 sm:pt-28 pb-12">
         <Container size="wide">
           {/* Top Newsletter Subscription Section */}

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/security/admin-auth";
 import {
   addInquiryAsync,
   deleteInquiryAsync,
@@ -12,7 +13,9 @@ import { getEmailProviderStatus, sendInquiryNotificationEmails } from "@/lib/ema
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const inquiries = await getAllInquiriesAsync();
     const emailStatus = getEmailProviderStatus();
@@ -96,6 +99,8 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const body = await req.json();
     const { ticketId, status, adminNote } = body as {
@@ -121,6 +126,8 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const denied = requireAdmin(req);
+  if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
     const ticketId = searchParams.get("ticketId");
