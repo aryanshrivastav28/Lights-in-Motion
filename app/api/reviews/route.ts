@@ -109,24 +109,9 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    let hasMatchedOrder = false;
     if (!admin && customerUser) {
-      const orders = await getOrdersAsync();
       const verifiedEmail = customerUser.email.trim().toLowerCase();
-      const hasOrdered = orders.some(
-        (o) =>
-          !o.cancelled &&
-          (o.customer?.email || "").trim().toLowerCase() === verifiedEmail
-      );
-      if (!hasOrdered) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "Only customers who have placed an order can submit a product review. Please sign in with the email used on your order.",
-          },
-          { status: 403 }
-        );
-      }
-
       const existingReviews = await getProductReviewsAsync(productId);
       const alreadyReviewed = existingReviews.some(
         (r) =>
@@ -142,6 +127,13 @@ export async function POST(request: NextRequest) {
           { status: 409 }
         );
       }
+
+      const orders = await getOrdersAsync();
+      hasMatchedOrder = orders.some(
+        (o) =>
+          !o.cancelled &&
+          (o.customer?.email || "").trim().toLowerCase() === verifiedEmail
+      );
     }
 
     const formattedDate =
@@ -173,12 +165,11 @@ export async function POST(request: NextRequest) {
             ? String(review.customerEmail).trim()
             : undefined;
 
-    const isVerifiedBuyer =
-      admin
-        ? typeof review.verified === "boolean"
-          ? review.verified
-          : true
-        : true;
+    const isVerifiedBuyer = admin
+      ? typeof review.verified === "boolean"
+        ? review.verified
+        : true
+      : hasMatchedOrder;
 
     const newReview: ExtendedReviewItem = {
       id: admin && review.id ? review.id : `rev-${Date.now()}`,

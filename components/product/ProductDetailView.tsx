@@ -985,7 +985,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
               <div className="my-8 bg-white/95 border border-black/15 rounded-2xl p-6 sm:p-8 shadow-xl max-w-2xl">
                 <h3 className="text-xl font-black text-black">Sign in to Write a Review</h3>
                 <p className="text-xs sm:text-sm text-neutral-600 mt-1.5 leading-relaxed">
-                  Only verified buyers signed in with their order email can publish a review on LightinMotion.
+                  Sign in with Google or email to share your review on LightinMotion.
                 </p>
                 <div className="mt-5 flex flex-wrap gap-3">
                   <button
