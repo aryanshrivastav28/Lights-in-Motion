@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getOrdersAsync, type StoreOrder } from "@/lib/data/orders-store";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import {
   createOrderViewToken,
   sanitizeOrderForCustomerView,
@@ -69,6 +70,12 @@ async function refreshLiveShiprocketIfNeeded(order: StoreOrder): Promise<StoreOr
 }
 
 export async function GET(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "track_get",
+    max: 40,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (limited) return limited;
   try {
     const rawId = req.nextUrl.searchParams.get("id");
     const key = req.nextUrl.searchParams.get("key");
@@ -107,6 +114,12 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "track_post",
+    max: 15,
+    windowMs: 10 * 60 * 1000,
+  });
+  if (limited) return limited;
   try {
     const body = await req.json();
     const rawOrderId = typeof body?.orderId === "string" ? body.orderId.trim() : "";
@@ -144,8 +157,8 @@ export async function POST(req: NextRequest) {
       if (orderEmail && cleanEmail === orderEmail) {
         contactVerified = true;
       } else if (
-        inputDigits.length >= 6 &&
-        orderDigits.length >= 6 &&
+        inputDigits.length >= 8 &&
+        orderDigits.length >= 8 &&
         orderDigits.endsWith(inputDigits.slice(-10))
       ) {
         contactVerified = true;

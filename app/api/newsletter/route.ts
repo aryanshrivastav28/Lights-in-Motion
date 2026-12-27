@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "newsletter_post",
+    max: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
   try {
     const { email } = await req.json();
 

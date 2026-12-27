@@ -1,7 +1,9 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getOrdersAsync } from "@/lib/data/orders-store";
+import { velocity } from "@/lib/shipping/velocity";
 import { applyVelocitySnapshotToOrder } from "@/lib/shipping/velocity-sync";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -52,6 +54,13 @@ function verifyWebhookAuth(req: NextRequest, rawText: string): boolean {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "vel_webhook",
+    max: 120,
+    windowMs: 60 * 1000,
+  });
+  if (limited) return limited;
+
   try {
     const rawText = await req.text().catch(() => "");
     if (!verifyWebhookAuth(req, rawText)) {
@@ -104,18 +113,35 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const res = await applyVelocitySnapshotToOrder(
-      matched,
-      {
-        velocityOrderId: velOrderId || matched.velocityOrderId,
-        velocityShipmentId: velShipmentId || matched.velocityShipmentId,
-        status: statusText,
-        subStatus,
-        awbCode,
-        courierName,
-      },
-      true
-    );
+    let verifiedSnapshot = {
+      velocityOrderId: velOrderId || matched.velocityOrderId,
+      velocityShipmentId: velShipmentId || matched.velocityShipmentId,
+      status: statusText,
+      subStatus,
+      awbCode,
+      courierName,
+    };
+
+    const hasStaticSecret = Boolean((process.env.VELOCITY_WEBHOOK_SECRET || "").trim());
+    const lookupAwb = awbCode || matched.velocityAwbCode || matched.fulfillment.trackingNumber;
+    if (!hasStaticSecret && velocity.isConfigured() && lookupAwb) {
+      const tracks = await velocity.trackAwbs([lookupAwb]).catch(() => []);
+      const liveTr = tracks.find(
+        (t) => t.awbCode.toUpperCase() === lookupAwb.toUpperCase()
+      );
+      if (liveTr) {
+        verifiedSnapshot = {
+          velocityOrderId: liveTr.orderId || verifiedSnapshot.velocityOrderId,
+          velocityShipmentId: liveTr.shipmentId || verifiedSnapshot.velocityShipmentId,
+          status: liveTr.status || verifiedSnapshot.status,
+          subStatus: liveTr.subStatus || verifiedSnapshot.subStatus,
+          awbCode: liveTr.awbCode || verifiedSnapshot.awbCode,
+          courierName: liveTr.courierName || verifiedSnapshot.courierName,
+        };
+      }
+    }
+
+    const res = await applyVelocitySnapshotToOrder(matched, verifiedSnapshot, true);
 
     return NextResponse.json({
       success: true,

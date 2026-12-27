@@ -1,9 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { attachSessionCookie, authenticateCustomer } from "@/lib/data/customers-store";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
+  const limited = enforceRateLimit(request, {
+    keyPrefix: "cust_login",
+    max: 12,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
   try {
     const body = await request.json();
     const email = typeof body?.email === "string" ? body.email : "";

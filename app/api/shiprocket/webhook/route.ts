@@ -1,9 +1,27 @@
+import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getOrdersAsync } from "@/lib/data/orders-store";
+import { shiprocket } from "@/lib/shipping/shiprocket";
 import { applyShiprocketSnapshotToOrder } from "@/lib/shipping/shiprocket-sync";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
+
+function verifyShiprocketWebhookSecret(req: NextRequest): boolean {
+  const secret = (process.env.SHIPROCKET_WEBHOOK_SECRET || "").trim();
+  if (!secret) return true;
+  const provided = (
+    req.headers.get("x-api-key") ||
+    req.headers.get("x-shiprocket-token") ||
+    req.nextUrl.searchParams.get("token") ||
+    ""
+  ).trim();
+  if (!provided) return false;
+  const a = Buffer.from(provided, "utf8");
+  const b = Buffer.from(secret, "utf8");
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
 
 export async function GET() {
   return NextResponse.json({
@@ -14,6 +32,17 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "sr_webhook",
+    max: 120,
+    windowMs: 60 * 1000,
+  });
+  if (limited) return limited;
+
+  if (!verifyShiprocketWebhookSecret(req)) {
+    return NextResponse.json({ success: false, error: "Invalid webhook token" }, { status: 401 });
+  }
+
   try {
     const raw = await req.json().catch(() => null);
     if (!raw || typeof raw !== "object" || Object.keys(raw).length === 0) {
@@ -51,17 +80,35 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    const res = await applyShiprocketSnapshotToOrder(
-      matched,
-      {
-        shiprocketOrderId: srOrderId || matched.shiprocketOrderId,
-        shipmentId: shipmentId || matched.shiprocketShipmentId,
-        status: statusText,
-        awbCode,
-        courierName,
-      },
-      true
-    );
+    // Verify status directly from Shiprocket's authenticated API when no static webhook secret is configured
+    let verifiedSnapshot = {
+      shiprocketOrderId: srOrderId || matched.shiprocketOrderId,
+      shipmentId: shipmentId || matched.shiprocketShipmentId,
+      status: statusText,
+      awbCode,
+      courierName,
+    };
+
+    const hasStaticSecret = Boolean((process.env.SHIPROCKET_WEBHOOK_SECRET || "").trim());
+    const lookupSrId = srOrderId || matched.shiprocketOrderId;
+    if (!hasStaticSecret && shiprocket.isConfigured() && lookupSrId) {
+      const liveSr = await shiprocket.getOrderStatus(lookupSrId).catch(() => null);
+      if (!liveSr || !liveSr.success) {
+        return NextResponse.json(
+          { success: false, error: "Could not verify Shiprocket order status." },
+          { status: 403 }
+        );
+      }
+      verifiedSnapshot = {
+        shiprocketOrderId: lookupSrId,
+        shipmentId: liveSr.shipmentId || verifiedSnapshot.shipmentId,
+        status: liveSr.status || verifiedSnapshot.status,
+        awbCode: liveSr.awbCode || verifiedSnapshot.awbCode,
+        courierName: liveSr.courierName || verifiedSnapshot.courierName,
+      };
+    }
+
+    const res = await applyShiprocketSnapshotToOrder(matched, verifiedSnapshot, true);
 
     return NextResponse.json({
       success: true,

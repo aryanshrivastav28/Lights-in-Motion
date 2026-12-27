@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { isAdminRequest, requireAdmin } from "@/lib/security/admin-auth";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
+import { getOrdersAsync } from "@/lib/data/orders-store";
 import {
   getProductReviewsAsync,
   addProductReviewAsync,
@@ -65,7 +67,14 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const limited = enforceRateLimit(request, {
+    keyPrefix: "reviews_post",
+    max: 12,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
   try {
+    const admin = isAdminRequest(request);
     const body = await request.json();
     const { productId, action, reviewId, review } = body;
 
@@ -105,24 +114,42 @@ export async function POST(request: NextRequest) {
         ? new Date(String(review.createdAt)).toISOString()
         : new Date().toISOString();
 
+    const submittedEmail = review.email
+      ? String(review.email).trim()
+      : review.customerEmail
+        ? String(review.customerEmail).trim()
+        : undefined;
+
+    let isVerifiedBuyer = false;
+    if (admin) {
+      isVerifiedBuyer = typeof review.verified === "boolean" ? review.verified : true;
+    } else if (submittedEmail && submittedEmail.includes("@")) {
+      const orders = await getOrdersAsync();
+      isVerifiedBuyer = orders.some(
+        (o) =>
+          !o.cancelled &&
+          (o.customer?.email || "").trim().toLowerCase() === submittedEmail.toLowerCase()
+      );
+    }
+
     const newReview: ExtendedReviewItem = {
-      id: review.id || `rev-${Date.now()}`,
+      id: admin && review.id ? review.id : `rev-${Date.now()}`,
       productId,
       productName: review.productName ? String(review.productName).trim() : undefined,
       location: location || undefined,
-      author: String(review.author).trim(),
+      author: String(review.author).trim().slice(0, 80),
       rating: Math.min(5, Math.max(1, Number(review.rating) || 5)),
       date: dateWithLocation,
       createdAt,
-      customerEmail: review.email ? String(review.email).trim() : review.customerEmail ? String(review.customerEmail).trim() : undefined,
+      customerEmail: submittedEmail,
       source:
-        review.source === "admin" || review.source === "seed" || review.source === "customer"
+        admin && (review.source === "admin" || review.source === "seed" || review.source === "customer")
           ? review.source
           : "customer",
-      title: (review.title || "").trim(),
-      comment: String(review.comment).trim(),
-      verified: typeof review.verified === "boolean" ? review.verified : true,
-      helpfulCount: Number(review.helpfulCount) || 0,
+      title: (review.title || "").trim().slice(0, 120),
+      comment: String(review.comment).trim().slice(0, 2500),
+      verified: isVerifiedBuyer,
+      helpfulCount: admin ? Number(review.helpfulCount) || 0 : 0,
       media: Array.isArray(review.media) ? review.media : [],
     };
 
@@ -130,7 +157,6 @@ export async function POST(request: NextRequest) {
     const allReviews = await getAllCombinedReviewsAsync();
     revalidateReviewPaths([productId]);
 
-    const admin = isAdminRequest(request);
     const sanitizeList = (list: ExtendedReviewItem[]) =>
       admin ? list : list.map(({ customerEmail: _omit, ...rest }) => rest);
     const { customerEmail: _omitEmail, ...safeNewReview } = newReview;

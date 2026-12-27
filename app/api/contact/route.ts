@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/security/admin-auth";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
 import {
   addInquiryAsync,
   deleteInquiryAsync,
@@ -38,13 +39,26 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "contact_post",
+    max: 10,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
   try {
     const body = await req.json();
     const { type, name, email, phone, company, message, orderId, variant } = body;
 
-    if (!email || !message) {
+    if (
+      !email ||
+      typeof email !== "string" ||
+      !email.includes("@") ||
+      !message ||
+      typeof message !== "string" ||
+      message.trim().length > 4000
+    ) {
       return NextResponse.json(
-        { success: false, error: "Email and message are required." },
+        { success: false, error: "Valid email and message (max 4000 chars) are required." },
         { status: 400 }
       );
     }

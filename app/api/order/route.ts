@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/security/admin-auth";
+import { computeVerifiedCheckoutPricing } from "@/lib/security/checkout-pricing";
+import { enforceRateLimit } from "@/lib/security/rate-limit";
+import { fetchRazorpayOrderById, verifyPaymentSignature } from "@/lib/payments/razorpay";
 import {
   getOrdersAsync,
   addOrderAsync,
@@ -96,6 +99,13 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  const limited = enforceRateLimit(req, {
+    keyPrefix: "order_create",
+    max: 12,
+    windowMs: 15 * 60 * 1000,
+  });
+  if (limited) return limited;
+
   try {
     const body = await req.json();
     const {
@@ -103,12 +113,83 @@ export async function POST(req: NextRequest) {
       delivery,
       paymentMethod,
       items,
-      subtotal,
-      discount,
-      total,
       discountCode,
       paymentDetails,
     } = body;
+
+    const cleanFirstName = String(delivery?.firstName || "").trim();
+    const cleanAddress = String(delivery?.address || "").trim();
+    const cleanCity = String(delivery?.city || "").trim();
+    const cleanState = String(delivery?.state || "").trim();
+    const cleanPinCode = String(delivery?.pinCode || "").trim();
+    const cleanPhone = String(delivery?.phone || "").trim();
+    const cleanEmail = String(contact?.email || "").trim();
+
+    if (!cleanFirstName || !cleanAddress || !cleanCity || !cleanPinCode || !cleanPhone || !cleanEmail.includes("@")) {
+      return NextResponse.json(
+        { success: false, error: "Valid contact and delivery details are required." },
+        { status: 400 }
+      );
+    }
+
+    const pricing = await computeVerifiedCheckoutPricing(items, discountCode);
+    if (!pricing.ok) {
+      return NextResponse.json(
+        { success: false, error: pricing.error },
+        { status: pricing.status }
+      );
+    }
+
+    const verifiedMethod: "cod" | "razorpay" =
+      paymentMethod === "razorpay" ? "razorpay" : "cod";
+
+    let verifiedPaymentStatus: "Paid" | "Pending" = "Pending";
+    let verifiedTransactionId: string | undefined;
+
+    if (verifiedMethod === "razorpay") {
+      const razorpayOrderId = String(paymentDetails?.razorpayOrderId || "").trim();
+      const razorpayPaymentId = String(paymentDetails?.transactionId || "").trim();
+      const razorpaySignature = String(paymentDetails?.razorpaySignature || "").trim();
+
+      if (!razorpayOrderId || !razorpayPaymentId || !razorpaySignature) {
+        return NextResponse.json(
+          { success: false, error: "Missing Razorpay payment verification details." },
+          { status: 400 }
+        );
+      }
+
+      const signatureOk = verifyPaymentSignature({
+        razorpayOrderId,
+        razorpayPaymentId,
+        razorpaySignature,
+      });
+      if (!signatureOk) {
+        return NextResponse.json(
+          { success: false, error: "Razorpay payment signature verification failed." },
+          { status: 400 }
+        );
+      }
+
+      const existingOrders = await getOrdersAsync();
+      if (existingOrders.some((o) => o.payment?.transactionId === razorpayPaymentId)) {
+        return NextResponse.json(
+          { success: false, error: "This Razorpay payment has already been recorded." },
+          { status: 409 }
+        );
+      }
+
+      const rzpOrder = await fetchRazorpayOrderById(razorpayOrderId);
+      const expectedPaisa = Math.round(pricing.total * 100);
+      if (!rzpOrder || Number(rzpOrder.amount) < expectedPaisa) {
+        return NextResponse.json(
+          { success: false, error: "Razorpay payment amount does not match verified order total." },
+          { status: 400 }
+        );
+      }
+
+      verifiedPaymentStatus = "Paid";
+      verifiedTransactionId = razorpayPaymentId;
+    }
 
     const orderId = `LIM-ORD-${Math.floor(100000 + Math.random() * 900000)}`;
 
@@ -119,51 +200,37 @@ export async function POST(req: NextRequest) {
       deliveryMethod: "Normal",
       referrer: "Instagram",
       customer: {
-        firstName: delivery.firstName || "Customer",
-        lastName: delivery.lastName || "",
-        email: contact.email || "",
-        phone: delivery.phone || "",
+        firstName: cleanFirstName,
+        lastName: String(delivery?.lastName || "").trim(),
+        email: cleanEmail,
+        phone: cleanPhone,
       },
       delivery: {
-        country: delivery.country || "India",
-        address: delivery.address || "",
-        apartment: delivery.apartment || "",
-        city: delivery.city || "",
-        state: delivery.state || "",
-        pinCode: delivery.pinCode || "",
+        country: String(delivery?.country || "India").trim() || "India",
+        address: cleanAddress,
+        apartment: String(delivery?.apartment || "").trim(),
+        city: cleanCity,
+        state: cleanState,
+        pinCode: cleanPinCode,
       },
       payment: {
-        method: paymentMethod || "razorpay",
-        status: paymentDetails?.status || (paymentMethod === "razorpay" ? "Paid" : "Pending"),
-        transactionId:
-          paymentDetails?.transactionId ||
-          (paymentMethod === "razorpay"
-            ? `pay_rzp_${Math.random().toString(36).substring(2, 10)}`
-            : undefined),
+        method: verifiedMethod,
+        status: verifiedPaymentStatus,
+        transactionId: verifiedTransactionId,
       },
       fulfillment: {
         status: "Unfulfilled",
       },
-      items: (items || []).map((it: any) => ({
-        id: it.id || `${it.productId}-${it.variantId}`,
-        productId: it.productId || "sync-controller",
-        title: it.title || "LightinMotion Product",
-        variantId: it.variantId || "standard",
-        variantName: it.variantName || "Standard",
-        price: it.price || 0,
-        compareAtPrice: it.compareAtPrice,
-        image: it.image || "/logo.png",
-        quantity: it.quantity || 1,
-      })),
-      subtotal: subtotal || total || 0,
-      discount: discount || 0,
-      discountCode: discountCode || undefined,
-      shipping: 0,
-      total: total || subtotal || 0,
+      items: pricing.items,
+      subtotal: pricing.subtotal,
+      discount: pricing.discount,
+      discountCode: pricing.discountCode,
+      shipping: pricing.shipping,
+      total: pricing.total,
     });
 
-    if (discountCode) {
-      await incrementDiscountUsageAsync(discountCode);
+    if (pricing.discountCode) {
+      await incrementDiscountUsageAsync(pricing.discountCode);
     }
 
     const carrierPayload = {

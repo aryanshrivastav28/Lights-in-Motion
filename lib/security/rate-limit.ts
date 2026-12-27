@@ -1,31 +1,52 @@
-interface RateLimitRecord {
-  count: number;
-  resetAt: number;
+import { NextRequest, NextResponse } from "next/server";
+import { getClientIp } from "./admin-auth";
+
+const globalForRateLimit = globalThis as unknown as {
+  __limRateLimits?: Map<string, { count: number; resetAt: number }>;
+};
+
+if (!globalForRateLimit.__limRateLimits) {
+  globalForRateLimit.__limRateLimits = new Map();
 }
 
-const memoryStore = new Map<string, RateLimitRecord>();
-
-export function checkRateLimit(
-  identifier: string,
-  limit = 20,
-  windowMs = 60 * 1000
-): { allowed: boolean; remaining: number; resetInMs: number } {
+export function enforceRateLimit(
+  req: NextRequest,
+  options: { keyPrefix: string; max: number; windowMs: number }
+): NextResponse | null {
+  const ip = getClientIp(req);
+  const key = `${options.keyPrefix}:${ip}`;
   const now = Date.now();
-  const record = memoryStore.get(identifier);
+  const store = globalForRateLimit.__limRateLimits!;
 
-  if (!record || record.resetAt <= now) {
-    memoryStore.set(identifier, { count: 1, resetAt: now + windowMs });
-    return { allowed: true, remaining: limit - 1, resetInMs: windowMs };
+  if (store.size > 10000) {
+    for (const [k, v] of store.entries()) {
+      if (v.resetAt <= now) store.delete(k);
+    }
   }
 
-  if (record.count >= limit) {
-    return { allowed: false, remaining: 0, resetInMs: record.resetAt - now };
+  const current = store.get(key);
+  if (!current || current.resetAt <= now) {
+    store.set(key, { count: 1, resetAt: now + options.windowMs });
+    return null;
   }
 
-  record.count += 1;
-  return {
-    allowed: true,
-    remaining: limit - record.count,
-    resetInMs: record.resetAt - now,
-  };
+  if (current.count >= options.max) {
+    const retryAfterSec = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
+    return NextResponse.json(
+      {
+        success: false,
+        error: "Too many requests. Please wait a moment and try again.",
+      },
+      {
+        status: 429,
+        headers: {
+          "Cache-Control": "no-store, max-age=0",
+          "Retry-After": String(retryAfterSec),
+        },
+      }
+    );
+  }
+
+  current.count += 1;
+  return null;
 }

@@ -508,7 +508,8 @@ export default function CheckoutPage() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          amount: finalTotal,
+          items: cart,
+          discountCode,
           customerEmail: email,
           customerPhone: phone,
           notes: {
@@ -584,6 +585,7 @@ export default function CheckoutPage() {
                 paymentDetails: {
                   transactionId: response.razorpay_payment_id,
                   razorpayOrderId: response.razorpay_order_id,
+                  razorpaySignature: response.razorpay_signature,
                   status: "Paid",
                 },
                 billingAddress: billingSame ? "Same as shipping" : diffBilling,

@@ -65,10 +65,37 @@ export function verifyPaymentSignature(input: VerifyPaymentInput): boolean {
     .update(`${input.razorpayOrderId}|${input.razorpayPaymentId}`)
     .digest("hex");
 
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedSignature, "utf-8"),
-    Buffer.from(input.razorpaySignature, "utf-8")
-  );
+  const bufExpected = Buffer.from(expectedSignature, "utf-8");
+  const bufProvided = Buffer.from(String(input.razorpaySignature || ""), "utf-8");
+  if (bufExpected.length !== bufProvided.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(bufExpected, bufProvided);
+}
+
+/**
+ * Fetches an existing Razorpay order from Razorpay's API to confirm authentic paid/expected amount.
+ */
+export async function fetchRazorpayOrderById(
+  razorpayOrderId: string
+): Promise<RazorpayOrderResult | null> {
+  try {
+    const { keyId, keySecret } = getRazorpayCredentials();
+    const authHeader = `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString("base64")}`;
+    const res = await fetch(
+      `https://api.razorpay.com/v1/orders/${encodeURIComponent(razorpayOrderId)}`,
+      {
+        method: "GET",
+        headers: { Authorization: authHeader },
+        cache: "no-store",
+      }
+    );
+    if (!res.ok) return null;
+    return (await res.json()) as RazorpayOrderResult;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -84,8 +111,11 @@ export function verifyWebhookSignature(
     .update(rawBody)
     .digest("hex");
 
-  return crypto.timingSafeEqual(
-    Buffer.from(expectedSignature, "utf-8"),
-    Buffer.from(signature, "utf-8")
-  );
+  const bufExpected = Buffer.from(expectedSignature, "utf-8");
+  const bufProvided = Buffer.from(String(signature || ""), "utf-8");
+  if (bufExpected.length !== bufProvided.length) {
+    return false;
+  }
+
+  return crypto.timingSafeEqual(bufExpected, bufProvided);
 }
