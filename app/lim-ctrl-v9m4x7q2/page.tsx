@@ -311,43 +311,23 @@ export default function ShopifyAdminDashboard() {
     }
   };
 
-  // Fetch discounts with persistent cross-deployment auto-restoration
+  // Fetch discounts strictly from server cloud store (never re-seed deleted codes from localStorage)
   const fetchDiscounts = async () => {
     try {
-      const res = await fetch("/api/discounts");
+      const res = await fetch("/api/discounts", { cache: "no-store" });
       const data = await res.json();
       if (data.success && Array.isArray(data.discounts)) {
-        if (data.discounts.length > 0) {
-          setDiscounts(data.discounts);
-          try {
+        setDiscounts(data.discounts);
+        try {
+          if (data.discounts.length === 0) {
+            localStorage.removeItem("lim_persisted_discounts_v1");
+          } else {
             localStorage.setItem("lim_persisted_discounts_v1", JSON.stringify(data.discounts));
-          } catch {}
-        } else {
-          try {
-            const saved = localStorage.getItem("lim_persisted_discounts_v1");
-            if (saved) {
-              const parsed = JSON.parse(saved);
-              if (Array.isArray(parsed) && parsed.length > 0) {
-                setDiscounts(parsed);
-                fetch("/api/discounts", {
-                  method: "PUT",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ discounts: parsed }),
-                }).catch(() => {});
-              }
-            }
-          } catch {}
-        }
+          }
+        } catch {}
       }
     } catch (err) {
       console.error("Error fetching discounts:", err);
-      try {
-        const saved = localStorage.getItem("lim_persisted_discounts_v1");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) setDiscounts(parsed);
-        }
-      } catch {}
     }
   };
 

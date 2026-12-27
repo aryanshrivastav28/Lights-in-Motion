@@ -411,14 +411,8 @@ export default function CheckoutPage() {
         setDiscountMessage(data.message || "Invalid discount code.");
       }
     } catch {
-      // Fallback check
-      if (code === "DIWALI10" || code === "LIGHT10" || code === "WELCOME10") {
-        const discount = Math.round(cartTotal * 0.1);
-        setAppliedDiscount(discount);
-        setDiscountMessage(`Coupon "${code}" applied (-10%)!`);
-      } else {
-        setDiscountMessage("Invalid discount code. Try LIGHT10 for 10% off.");
-      }
+      setAppliedDiscount(0);
+      setDiscountMessage("Unable to verify discount code right now. Please try again.");
     } finally {
       setIsApplyingDiscount(false);
     }

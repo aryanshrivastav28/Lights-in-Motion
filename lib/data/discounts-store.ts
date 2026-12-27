@@ -14,50 +14,21 @@ export interface DiscountCoupon {
 
 const DISCOUNTS_KV_KEY = "lim_discounts_v1";
 
-const DEFAULT_DISCOUNTS: DiscountCoupon[] = [
-  {
-    id: "disc-1",
-    code: "LIGHT10",
-    type: "percentage",
-    value: 10,
-    description: "10% off entire order",
-    minSubtotal: 0,
-    usedCount: 0,
-    createdAt: new Date().toISOString(),
-    isActive: true,
-  },
-  {
-    id: "disc-2",
-    code: "DIWALI10",
-    type: "percentage",
-    value: 10,
-    description: "10% festive ambient sync discount",
-    minSubtotal: 0,
-    usedCount: 0,
-    createdAt: new Date().toISOString(),
-    isActive: true,
-  },
-  {
-    id: "disc-3",
-    code: "WELCOME10",
-    type: "percentage",
-    value: 10,
-    description: "10% off for first-time buyers",
-    minSubtotal: 0,
-    usedCount: 0,
-    createdAt: new Date().toISOString(),
-    isActive: true,
-  },
-];
+const DEFAULT_DISCOUNTS: DiscountCoupon[] = [];
 
 let discountsStore: DiscountCoupon[] = [...DEFAULT_DISCOUNTS];
 
 export async function getDiscountsAsync(): Promise<DiscountCoupon[]> {
   const remote = await getCloudValue<DiscountCoupon[]>(DISCOUNTS_KV_KEY, discountsStore);
-  if (Array.isArray(remote) && remote.length > 0) {
+  if (Array.isArray(remote)) {
     discountsStore = remote;
   }
   return discountsStore;
+}
+
+export async function clearAllDiscountsAsync(): Promise<void> {
+  discountsStore = [];
+  await setCloudValue(DISCOUNTS_KV_KEY, []);
 }
 
 export async function syncDiscountsAsync(incomingDiscounts: DiscountCoupon[]): Promise<DiscountCoupon[]> {

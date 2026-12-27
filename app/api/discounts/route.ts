@@ -4,6 +4,7 @@ import {
   getDiscountsAsync,
   addDiscountAsync,
   deleteDiscountAsync,
+  clearAllDiscountsAsync,
   validateCouponAsync,
   syncDiscountsAsync,
 } from "@/lib/data/discounts-store";
@@ -87,6 +88,15 @@ export async function DELETE(req: NextRequest) {
   if (denied) return denied;
   try {
     const { searchParams } = new URL(req.url);
+    if (searchParams.get("all") === "1") {
+      await clearAllDiscountsAsync();
+      return NextResponse.json({
+        success: true,
+        message: "All discount codes deleted.",
+        discounts: [],
+      });
+    }
+
     const id = searchParams.get("id");
     const code = searchParams.get("code");
 
