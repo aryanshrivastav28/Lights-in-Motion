@@ -47,7 +47,17 @@ export default function CheckoutPage() {
   const [saveInfo, setSaveInfo] = useState(false);
 
   // Payment & Billing State
-  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "cod">("razorpay");
+  const [paymentMethod, setPaymentMethod] = useState<"razorpay" | "emi" | "cod">("razorpay");
+
+  useEffect(() => {
+    try {
+      const pref = sessionStorage.getItem("lim_preferred_payment");
+      if (pref === "emi") {
+        setPaymentMethod("emi");
+        sessionStorage.removeItem("lim_preferred_payment");
+      }
+    } catch {}
+  }, []);
   const [billingSame, setBillingSame] = useState<boolean>(true);
   const [diffBilling, setDiffBilling] = useState({
     firstName: "",
@@ -487,7 +497,14 @@ export default function CheckoutPage() {
       return;
     }
 
-    // Flow 2: Razorpay Secure Payment (UPI, Cards, NetBanking, Wallets)
+    const hasSyncBoxInCart = cart.some(
+      (it) =>
+        it.productId === "sync-box" ||
+        it.slug === "sync-box" ||
+        it.slug === "hdmi-sync-box"
+    );
+
+    // Flow 2: Razorpay Secure Payment (UPI, Cards, NetBanking, Wallets, EMI)
     try {
       // 1. Ensure Razorpay Checkout SDK is loaded
       const scriptLoaded = await loadRazorpayScript();
@@ -511,6 +528,7 @@ export default function CheckoutPage() {
             city,
             state,
             pinCode,
+            preferredMethod: paymentMethod,
           },
         }),
       });
@@ -522,13 +540,16 @@ export default function CheckoutPage() {
         return;
       }
 
-      // 3. Launch Razorpay Checkout Modal
-      const options = {
+      // 3. Launch Razorpay Checkout Modal (prioritize EMI block when EMI selected)
+      const options: Record<string, unknown> = {
         key: orderCreateData.keyId,
         amount: orderCreateData.order.amount,
         currency: orderCreateData.order.currency || "INR",
         name: "LIGHTINMOTION",
-        description: "Official Ambient Lighting Gear",
+        description:
+          paymentMethod === "emi" || hasSyncBoxInCart
+            ? "Official Ambient Lighting Gear (EMI & Cards)"
+            : "Official Ambient Lighting Gear",
         image: "/icon.svg",
         order_id: orderCreateData.order.id,
         prefill: {
@@ -536,6 +557,24 @@ export default function CheckoutPage() {
           email: email,
           contact: phone,
         },
+        ...(paymentMethod === "emi"
+          ? {
+              config: {
+                display: {
+                  blocks: {
+                    emi: {
+                      name: "Pay via Easy EMI",
+                      instruments: [{ method: "emi" }],
+                    },
+                  },
+                  sequence: ["block.emi"],
+                  preferences: {
+                    show_default_blocks: true,
+                  },
+                },
+              },
+            }
+          : {}),
         theme: {
           color: "#000000",
         },
@@ -1024,6 +1063,48 @@ export default function CheckoutPage() {
                   )}
                 </div>
 
+                {/* Easy EMI (Credit/Debit Card & Cardless EMI via Razorpay) */}
+                {(finalTotal >= 3000 ||
+                  cart.some(
+                    (it) =>
+                      it.productId === "sync-box" ||
+                      it.slug === "sync-box" ||
+                      it.slug === "hdmi-sync-box"
+                  )) && (
+                  <div
+                    onClick={() => setPaymentMethod("emi")}
+                    className={`p-4 cursor-pointer transition-colors ${
+                      paymentMethod === "emi" ? "bg-[#f0fdf4]" : "bg-white hover:bg-neutral-50"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <label className="flex items-center gap-3 cursor-pointer text-sm font-semibold text-black">
+                        <input
+                          type="radio"
+                          name="payment"
+                          checked={paymentMethod === "emi"}
+                          onChange={() => setPaymentMethod("emi")}
+                          className="text-emerald-600 focus:ring-emerald-600"
+                        />
+                        <span>Easy EMI (Credit / Debit Card &amp; Cardless EMI)</span>
+                      </label>
+                      <span className="px-2 py-0.5 rounded bg-emerald-100 border border-emerald-200 text-[10px] font-bold text-emerald-800 shrink-0">
+                        From ₹{Math.round((finalTotal * 0.0125 * Math.pow(1.0125, 12)) / (Math.pow(1.0125, 12) - 1)).toLocaleString("en-IN")}/mo
+                      </span>
+                    </div>
+                    {paymentMethod === "emi" && (
+                      <div className="mt-3 pt-3 border-t border-emerald-200/70 text-xs text-neutral-700 pl-7 space-y-1 animate-in fade-in">
+                        <p className="font-semibold text-emerald-900">
+                          3, 6, 9 &amp; 12 Month EMI Plans via Razorpay
+                        </p>
+                        <p className="text-[11px] text-neutral-600">
+                          Select your bank (HDFC, ICICI, SBI, Axis, Kotak, etc.) and preferred EMI tenure inside Razorpay Checkout.
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Cash on Delivery (COD) Option */}
                 <div
                   onClick={() => setPaymentMethod("cod")}
@@ -1176,7 +1257,11 @@ export default function CheckoutPage() {
                 disabled={isSubmitting || cart.length === 0}
                 className="w-full bg-[#005bd3] hover:bg-[#004bb5] text-white font-bold text-base py-3.5 px-6 rounded-xl shadow-md transition-all active:scale-[0.99] cursor-pointer disabled:opacity-50 text-center"
               >
-                {isSubmitting ? "Processing Secure Order..." : "Pay now"}
+                {isSubmitting
+                  ? "Processing Secure Order..."
+                  : paymentMethod === "emi"
+                  ? "Pay with Easy EMI"
+                  : "Pay now"}
               </button>
             </div>
 

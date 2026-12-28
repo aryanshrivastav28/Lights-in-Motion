@@ -152,8 +152,9 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   const [detailsOpen, setDetailsOpen] = useState<boolean>(true);
   const [shippingOpen, setShippingOpen] = useState<boolean>(false);
 
-  // Cart action feedback
+  // Cart action feedback & EMI modal
   const [addedToCartToast, setAddedToCartToast] = useState<boolean>(false);
+  const [emiModalOpen, setEmiModalOpen] = useState<boolean>(false);
 
   // Real Reviews state with SSR initialReviews (sorted newest-first) + server API & localStorage sync
   const [reviews, setReviews] = useState<ReviewItem[]>(() =>
@@ -294,7 +295,7 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
   };
 
   // Buy it now handler -> Navigate straight to Checkout WITHOUT opening cart drawer
-  const handleBuyNow = () => {
+  const handleBuyNow = (preferredPayment?: "emi") => {
     closeCart();
     addToCart({
       productId: product.id,
@@ -308,11 +309,33 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
       quantity: quantity,
     }, false);
     if (typeof window !== "undefined") {
+      try {
+        if (preferredPayment === "emi") {
+          sessionStorage.setItem("lim_preferred_payment", "emi");
+        } else {
+          sessionStorage.removeItem("lim_preferred_payment");
+        }
+      } catch {}
       window.location.href = "/checkout";
     } else {
       router.push("/checkout");
     }
   };
+
+  const isSyncBoxProduct =
+    product.id === "sync-box" ||
+    product.slug === "sync-box" ||
+    product.slug === "hdmi-sync-box" ||
+    currentProduct.id === "sync-box";
+
+  const calcMonthlyEmi = (principal: number, months: number, annualRatePct = 15) => {
+    const r = annualRatePct / 12 / 100;
+    return Math.round(
+      (principal * r * Math.pow(1 + r, months)) / (Math.pow(1 + r, months) - 1)
+    );
+  };
+  const syncBoxTotalINR = selectedVariant.priceInINR * quantity;
+  const startingMonthlyEmi = calcMonthlyEmi(syncBoxTotalINR, 12);
 
   // Handle Review Submission with Photo/Video Media
   const handleReviewSubmit = async (e: React.FormEvent) => {
@@ -608,6 +631,22 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                     {currentProduct.badge}
                   </span>
                 </div>
+
+                {isSyncBoxProduct && (
+                  <div className="mt-3 inline-flex flex-wrap items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs text-emerald-950">
+                    <span className="font-bold text-emerald-700">EMI</span>
+                    <span>
+                      Available from <strong>₹{startingMonthlyEmi.toLocaleString("en-IN")}/mo</strong> (Credit/Debit Card &amp; Cardless EMI)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setEmiModalOpen(true)}
+                      className="font-bold underline text-emerald-800 hover:text-black cursor-pointer"
+                    >
+                      View EMI plans
+                    </button>
+                  </div>
+                )}
               </div>
 
               {/* Variants Selector Pills matching uploaded reference */}
@@ -694,11 +733,24 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
                 {/* Buy it now Button */}
                 <button
                   type="button"
-                  onClick={handleBuyNow}
+                  onClick={() => handleBuyNow()}
                   className="w-full bg-black hover:bg-neutral-800 text-white font-extrabold text-sm sm:text-base py-3.5 px-6 rounded-full shadow-[0_4px_20px_rgba(0,0,0,0.15)] transition-all active:scale-[0.98] cursor-pointer text-center"
                 >
                   Buy it now
                 </button>
+
+                {isSyncBoxProduct && (
+                  <button
+                    type="button"
+                    onClick={() => handleBuyNow("emi")}
+                    className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm sm:text-base py-3 px-6 rounded-full shadow-sm transition-all active:scale-[0.98] cursor-pointer text-center flex items-center justify-center gap-2"
+                  >
+                    <span>Pay with Easy EMI</span>
+                    <span className="text-xs bg-white/20 px-2 py-0.5 rounded-full">
+                      From ₹{startingMonthlyEmi.toLocaleString("en-IN")}/mo
+                    </span>
+                  </button>
+                )}
               </div>
 
               {/* Notification Toast for Add to Cart */}
@@ -1505,6 +1557,80 @@ export const ProductDetailView: React.FC<ProductDetailViewProps> = ({
             <div className="w-full bg-black/80 text-white px-5 py-3 text-xs flex items-center justify-between font-mono border-t border-white/10">
               <span className="font-bold">Setup Photo / Video by {activeMediaModal.author}</span>
               <span className="text-emerald-400">✓ Verified Customer Setup</span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Interactive EMI Plans Modal for HDMI Sync Box */}
+      {isSyncBoxProduct && emiModalOpen && (
+        <div
+          onClick={() => setEmiModalOpen(false)}
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 animate-in fade-in"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-2xl border border-black/15 shadow-2xl overflow-hidden text-black"
+          >
+            <div className="px-6 py-4 bg-neutral-950 text-white flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold">Easy EMI Options</h3>
+                <p className="text-[11px] text-neutral-300 mt-0.5">
+                  {currentProduct.title} ({selectedVariant.name}) • ₹{syncBoxTotalINR.toLocaleString("en-IN")}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEmiModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-white text-sm flex items-center justify-center cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4">
+              <div className="rounded-xl border border-neutral-200 overflow-hidden divide-y divide-neutral-200 text-xs">
+                <div className="grid grid-cols-3 bg-neutral-50 px-3.5 py-2 font-bold text-neutral-600 uppercase text-[10px]">
+                  <span>Tenure</span>
+                  <span>Monthly EMI</span>
+                  <span className="text-right">Est. Total</span>
+                </div>
+                {[3, 6, 9, 12].map((months) => {
+                  const monthly = calcMonthlyEmi(syncBoxTotalINR, months);
+                  const totalCost = monthly * months;
+                  return (
+                    <div key={months} className="grid grid-cols-3 px-3.5 py-2.5 items-center">
+                      <span className="font-bold text-black">{months} Months</span>
+                      <span className="font-extrabold text-emerald-700">
+                        ₹{monthly.toLocaleString("en-IN")}/mo
+                      </span>
+                      <span className="text-right text-neutral-600">
+                        ₹{totalCost.toLocaleString("en-IN")}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="text-[11px] text-neutral-600 space-y-1 bg-neutral-50 p-3 rounded-xl border border-neutral-200/80">
+                <p className="font-semibold text-neutral-800">Supported via Razorpay EMI at Checkout:</p>
+                <p>• Credit Card EMI (HDFC, ICICI, SBI, Axis, Kotak, Citibank, Amex &amp; more)</p>
+                <p>• Debit Card &amp; Cardless EMI where eligible on your bank/account</p>
+                <p className="text-[10px] text-neutral-500 pt-0.5">
+                  Final interest rate (typically ~14–16% p.a. or No-Cost promo if offered by your bank) is shown inside Razorpay Checkout before you pay.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setEmiModalOpen(false);
+                  handleBuyNow("emi");
+                }}
+                className="w-full py-3 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold cursor-pointer transition-colors"
+              >
+                Continue to Checkout with EMI →
+              </button>
             </div>
           </div>
         </div>
