@@ -177,7 +177,7 @@ export const SetupGuideClient: React.FC<SetupGuideClientProps> = ({
               </h2>
             </div>
             <a
-              href="https://lightinmotion-web.vercel.app/#downloads"
+              href="https://app.lightinmotionofficial.com/#downloads"
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center px-5 py-2.5 rounded-xl bg-black text-white text-xs font-bold tracking-wide hover:bg-neutral-800 transition-colors shrink-0"

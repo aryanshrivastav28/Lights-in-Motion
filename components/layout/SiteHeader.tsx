@@ -95,7 +95,7 @@ export const SiteHeader: React.FC<SiteHeaderProps> = ({
     }
   };
 
-  const APP_URL = "https://lightinmotion-web.vercel.app/#downloads";
+  const APP_URL = "https://app.lightinmotionofficial.com/#downloads";
   const INSTAGRAM_URL =
     "https://www.instagram.com/lightinmotionofficial?utm_source=qr&bqrl=MXFjazlocm91NWI3Mw==";
 

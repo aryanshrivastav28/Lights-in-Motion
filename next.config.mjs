@@ -149,7 +149,7 @@ const nextConfig = {
     return [
       {
         source: '/app',
-        destination: 'https://lightinmotion-web.vercel.app/#downloads',
+        destination: 'https://app.lightinmotionofficial.com/#downloads',
         permanent: false,
       },
     ];
