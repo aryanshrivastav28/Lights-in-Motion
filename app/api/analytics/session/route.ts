@@ -26,7 +26,12 @@ export async function GET(req: NextRequest) {
   const denied = requireAdmin(req);
   if (denied) return denied;
   try {
-    const stats = await getLiveSessionStatsAsync();
+    const startParam = req.nextUrl.searchParams.get("start") || undefined;
+    const endParam = req.nextUrl.searchParams.get("end") || undefined;
+    const stats = await getLiveSessionStatsAsync({
+      startDate: startParam,
+      endDate: endParam,
+    });
     return NextResponse.json({ success: true, stats });
   } catch (error) {
     console.error("Failed to load live session stats:", error);

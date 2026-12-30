@@ -82,6 +82,51 @@ export interface LiveSessionStats {
     isLiveNow?: boolean;
   }>;
   liveMarkers: LiveMapMarker[];
+  monthlyBreakdown?: Array<{
+    monthKey: string;
+    label: string;
+    sessions: number;
+    pageViews: number;
+  }>;
+  dailyBreakdown?: Array<{
+    date: string;
+    sessions: number;
+    pageViews: number;
+  }>;
+  appliedRange?: {
+    startDate?: string;
+    endDate?: string;
+  };
+}
+
+export interface LiveSessionQueryOptions {
+  startDate?: string;
+  endDate?: string;
+}
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+function toIstDateKey(ms: number): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(new Date(ms));
+  } catch {
+    return new Date(ms).toISOString().slice(0, 10);
+  }
+}
+
+function formatMonthLabel(monthKey: string): string {
+  const [y, m] = monthKey.split("-").map(Number);
+  if (!y || !m) return monthKey;
+  return new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString("en-US", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 interface MemorySessionRow {
@@ -314,35 +359,83 @@ export async function recordSessionPingAsync(ping: LiveSessionPing): Promise<{
   }
 }
 
-export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
+export async function getLiveSessionStatsAsync(
+  options?: LiveSessionQueryOptions
+): Promise<LiveSessionStats> {
+  const startDate =
+    options?.startDate && DATE_RE.test(options.startDate) ? options.startDate : undefined;
+  const endDate =
+    options?.endDate && DATE_RE.test(options.endDate) ? options.endDate : undefined;
+  const startBoundIso = startDate ? `${startDate}T00:00:00.000+05:30` : undefined;
+  const endBoundIso = endDate ? `${endDate}T23:59:59.999+05:30` : undefined;
+
+  const rangeClauses: string[] = [];
+  const rangeParams: string[] = [];
+  if (startBoundIso) {
+    rangeParams.push(startBoundIso);
+    rangeClauses.push(`first_seen >= $${rangeParams.length}::timestamptz`);
+  }
+  if (endBoundIso) {
+    rangeParams.push(endBoundIso);
+    rangeClauses.push(`first_seen <= $${rangeParams.length}::timestamptz`);
+  }
+  const rangeWhere = rangeClauses.length > 0 ? `WHERE ${rangeClauses.join(" AND ")}` : "";
+
   const { pool } = await resolveWorkingPool();
   if (pool) {
     try {
       await ensureSessionsTable(pool);
 
-      const [totalsRes, trafficRes, channelRes, locRes, recentRes, markersRes] = await Promise.all([
+      const [
+        liveNowRes,
+        totalsRes,
+        trafficRes,
+        channelRes,
+        locRes,
+        recentRes,
+        markersRes,
+        monthlyRes,
+        dailyRes,
+      ] = await Promise.all([
         pool.query(`
           SELECT
-            COUNT(*)::int AS total_sessions,
             COUNT(*) FILTER (WHERE last_seen >= NOW() - INTERVAL '3 minutes')::int AS active_now,
             COUNT(*) FILTER (WHERE first_seen >= NOW() - INTERVAL '24 hours')::int AS today_sessions,
-            COALESCE(SUM(page_views), 0)::int AS total_page_views,
             COUNT(*) FILTER (WHERE last_seen >= NOW() - INTERVAL '3 minutes' AND in_cart = TRUE)::int AS active_carts,
             COUNT(*) FILTER (WHERE last_seen >= NOW() - INTERVAL '3 minutes' AND in_checkout = TRUE)::int AS checking_out
           FROM lim_live_sessions;
         `),
-        pool.query(`
+        pool.query(
+          `
+          SELECT
+            COUNT(*)::int AS total_sessions,
+            COALESCE(SUM(page_views), 0)::int AS total_page_views
+          FROM lim_live_sessions
+          ${rangeWhere};
+          `,
+          rangeParams
+        ),
+        pool.query(
+          `
           SELECT traffic_type, COUNT(*)::int AS cnt
           FROM lim_live_sessions
+          ${rangeWhere}
           GROUP BY traffic_type;
-        `),
-        pool.query(`
+          `,
+          rangeParams
+        ),
+        pool.query(
+          `
           SELECT channel, traffic_type, COUNT(*)::int AS cnt
           FROM lim_live_sessions
+          ${rangeWhere}
           GROUP BY channel, traffic_type
           ORDER BY cnt DESC;
-        `),
-        pool.query(`
+          `,
+          rangeParams
+        ),
+        pool.query(
+          `
           SELECT
             COALESCE(NULLIF(CONCAT_WS(', ', NULLIF(city, ''), NULLIF(region, ''), NULLIF(country, '')), ''), 'Unknown location') AS loc_name,
             MAX(city) AS city,
@@ -352,10 +445,13 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
             AVG(lng) AS lng,
             COUNT(*)::int AS cnt
           FROM lim_live_sessions
+          ${rangeWhere}
           GROUP BY loc_name
           ORDER BY cnt DESC
           LIMIT 8;
-        `),
+          `,
+          rangeParams
+        ),
         pool.query(`
           SELECT
             session_id, path, channel, traffic_type, city, region, country, lat, lng,
@@ -377,8 +473,35 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           ORDER BY last_seen DESC
           LIMIT 60;
         `),
+        pool.query(
+          `
+          SELECT
+            TO_CHAR(first_seen AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM') AS month_key,
+            COUNT(*)::int AS sessions,
+            COALESCE(SUM(page_views), 0)::int AS page_views
+          FROM lim_live_sessions
+          ${rangeWhere}
+          GROUP BY month_key
+          ORDER BY month_key ASC;
+          `,
+          rangeParams
+        ),
+        pool.query(
+          `
+          SELECT
+            TO_CHAR(first_seen AT TIME ZONE 'Asia/Kolkata', 'YYYY-MM-DD') AS date_key,
+            COUNT(*)::int AS sessions,
+            COALESCE(SUM(page_views), 0)::int AS page_views
+          FROM lim_live_sessions
+          ${rangeWhere}
+          GROUP BY date_key
+          ORDER BY date_key ASC;
+          `,
+          rangeParams
+        ),
       ]);
 
+      const ln = liveNowRes.rows[0] || {};
       const t = totalsRes.rows[0] || {};
       const byTrafficType = { organic: 0, direct: 0, paid: 0, unknown: 0 };
       for (const r of trafficRes.rows) {
@@ -430,11 +553,11 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
 
       return {
         totalTrackedSessions: Number(t.total_sessions) || 0,
-        activeVisitorsNow: Number(t.active_now) || 0,
-        todaySessions: Number(t.today_sessions) || 0,
+        activeVisitorsNow: Number(ln.active_now) || 0,
+        todaySessions: Number(ln.today_sessions) || 0,
         totalPageViews: Number(t.total_page_views) || 0,
-        activeCarts: Number(t.active_carts) || 0,
-        checkingOutNow: Number(t.checking_out) || 0,
+        activeCarts: Number(ln.active_carts) || 0,
+        checkingOutNow: Number(ln.checking_out) || 0,
         byTrafficType,
         byChannel: channelRes.rows.map((r) => ({
           channel: String(r.channel),
@@ -485,6 +608,21 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           };
         }),
         liveMarkers,
+        monthlyBreakdown: monthlyRes.rows.map((r) => {
+          const mk = String(r.month_key || "");
+          return {
+            monthKey: mk,
+            label: formatMonthLabel(mk),
+            sessions: Number(r.sessions) || 0,
+            pageViews: Number(r.page_views) || 0,
+          };
+        }),
+        dailyBreakdown: dailyRes.rows.map((r) => ({
+          date: String(r.date_key || ""),
+          sessions: Number(r.sessions) || 0,
+          pageViews: Number(r.page_views) || 0,
+        })),
+        appliedRange: startDate || endDate ? { startDate, endDate } : undefined,
       };
     } catch (err) {
       console.error("[LIVE SESSIONS QUERY ERROR]", err);
@@ -492,12 +630,21 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
   }
 
   // Fallback in-memory aggregation if no DB pool
-  const rows = Array.from(globalForSessions.__limMemorySessions!.values());
+  const allRows = Array.from(globalForSessions.__limMemorySessions!.values());
+  const startMs = startBoundIso ? new Date(startBoundIso).getTime() : null;
+  const endMs = endBoundIso ? new Date(endBoundIso).getTime() : null;
+  const rows = allRows.filter((r) => {
+    if (startMs !== null && r.firstSeen < startMs) return false;
+    if (endMs !== null && r.firstSeen > endMs) return false;
+    return true;
+  });
   const threeMinAgo = Date.now() - 3 * 60 * 1000;
   const oneDayAgo = Date.now() - 24 * 60 * 60 * 1000;
   const byTrafficType = { organic: 0, direct: 0, paid: 0, unknown: 0 };
   const channelMap = new Map<string, { channel: string; trafficType: TrafficType; sessions: number }>();
   const locMap = new Map<string, { count: number; lat?: number; lng?: number }>();
+  const monthlyMap = new Map<string, { sessions: number; pageViews: number }>();
+  const dailyMap = new Map<string, { sessions: number; pageViews: number }>();
 
   let totalPageViews = 0;
   let activeVisitorsNow = 0;
@@ -505,14 +652,27 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
   let activeCarts = 0;
   let checkingOutNow = 0;
 
-  for (const r of rows) {
-    totalPageViews += r.pageViews;
+  for (const r of allRows) {
     if (r.lastSeen >= threeMinAgo) {
       activeVisitorsNow += 1;
       if (r.inCart) activeCarts += 1;
       if (r.inCheckout) checkingOutNow += 1;
     }
     if (r.firstSeen >= oneDayAgo) todaySessions += 1;
+  }
+
+  for (const r of rows) {
+    totalPageViews += r.pageViews;
+    const dateKey = toIstDateKey(r.firstSeen);
+    const monthKey = dateKey.slice(0, 7);
+    const prevMonth = monthlyMap.get(monthKey) || { sessions: 0, pageViews: 0 };
+    prevMonth.sessions += 1;
+    prevMonth.pageViews += r.pageViews;
+    monthlyMap.set(monthKey, prevMonth);
+    const prevDay = dailyMap.get(dateKey) || { sessions: 0, pageViews: 0 };
+    prevDay.sessions += 1;
+    prevDay.pageViews += r.pageViews;
+    dailyMap.set(dateKey, prevDay);
     byTrafficType[r.trafficType] = (byTrafficType[r.trafficType] || 0) + 1;
     const ck = `${r.channel}::${r.trafficType}`;
     const prev = channelMap.get(ck) || { channel: r.channel, trafficType: r.trafficType, sessions: 0 };
@@ -530,41 +690,6 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
     prevLoc.count += 1;
     locMap.set(loc, prevLoc);
   }
-
-  const liveMarkers: LiveMapMarker[] = [...rows]
-    .filter((r) => r.lastSeen >= oneDayAgo)
-    .sort((a, b) => b.lastSeen - a.lastSeen)
-    .slice(0, 60)
-    .map((r): LiveMapMarker | null => {
-      const geo = resolveGeoCoords({
-        lat: r.lat,
-        lng: r.lng,
-        city: r.city,
-        region: r.region,
-        country: r.country,
-      });
-      if (!geo) return null;
-      return {
-        sessionId: r.sessionId,
-        path: r.path,
-        channel: r.channel,
-        trafficType: r.trafficType,
-        location: [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
-        city: r.city,
-        region: r.region,
-        country: r.country,
-        lat: geo.lat,
-        lng: geo.lng,
-        geoSource: r.geoSource,
-        isLiveNow: r.lastSeen >= threeMinAgo,
-        inCart: r.inCart,
-        inCheckout: r.inCheckout,
-        pageViews: r.pageViews,
-        isMobile: r.isMobile,
-        lastSeen: new Date(r.lastSeen).toISOString(),
-      };
-    })
-    .filter((m): m is LiveMapMarker => m !== null);
 
   return {
     totalTrackedSessions: rows.length,
@@ -606,6 +731,55 @@ export async function getLiveSessionStatsAsync(): Promise<LiveSessionStats> {
           isLiveNow: r.lastSeen >= threeMinAgo,
         };
       }),
-    liveMarkers,
+    liveMarkers: allRows
+      .filter((r) => r.lastSeen >= oneDayAgo)
+      .sort((a, b) => b.lastSeen - a.lastSeen)
+      .slice(0, 60)
+      .map((r): LiveMapMarker | null => {
+        const geo = resolveGeoCoords({
+          lat: r.lat,
+          lng: r.lng,
+          city: r.city,
+          region: r.region,
+          country: r.country,
+        });
+        if (!geo) return null;
+        return {
+          sessionId: r.sessionId,
+          path: r.path,
+          channel: r.channel,
+          trafficType: r.trafficType,
+          location: [r.city, r.region, r.country].filter(Boolean).join(", ") || "Direct visitor",
+          city: r.city,
+          region: r.region,
+          country: r.country,
+          lat: geo.lat,
+          lng: geo.lng,
+          geoSource: r.geoSource,
+          isLiveNow: r.lastSeen >= threeMinAgo,
+          inCart: r.inCart,
+          inCheckout: r.inCheckout,
+          pageViews: r.pageViews,
+          isMobile: r.isMobile,
+          lastSeen: new Date(r.lastSeen).toISOString(),
+        };
+      })
+      .filter((m): m is LiveMapMarker => m !== null),
+    monthlyBreakdown: Array.from(monthlyMap.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([monthKey, val]) => ({
+        monthKey,
+        label: formatMonthLabel(monthKey),
+        sessions: val.sessions,
+        pageViews: val.pageViews,
+      })),
+    dailyBreakdown: Array.from(dailyMap.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, val]) => ({
+        date,
+        sessions: val.sessions,
+        pageViews: val.pageViews,
+      })),
+    appliedRange: startDate || endDate ? { startDate, endDate } : undefined,
   };
 }
